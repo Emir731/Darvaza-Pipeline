@@ -1,18 +1,42 @@
-"""Smoke tests for Darvaza pipeline helpers and output contract."""
+"""Unit tests for manifest validation and pipeline metadata helpers."""
 import json
-import os
-import subprocess
 import sys
-import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import discover_scenes as pipeline
+from validate_manifest import validate
 
 
 class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        self.manifest = {
+            "schema_version": "1.0.0",
+            "generated_at": "2026-01-02T03:04:05Z",
+            "is_sample": False,
+            "aoi": {
+                "id": "darvaza-crater", "name": "Darvaza gas crater",
+                "region": "Ahal", "country": "Turkmenistan",
+                "center": {"lat": 40.2525, "lon": 58.4396},
+                "bbox": [58.42, 40.24, 58.46, 40.265], "crs": "EPSG:4326",
+            },
+            "sources": [{
+                "id": "landsat-c2-l2", "name": "Landsat 8/9", "provider": "NASA/USGS",
+                "instrument": "OLI/TIRS", "product_family": "C2 L2",
+                "sensing": "optical_thermal", "has_thermal_band": True,
+                "auth_method": "public STAC", "repository_url": None,
+                "status": "healthy", "last_checked": "2026-01-02T03:04:05Z",
+                "last_successful_acquisition": None, "scene_count": 0,
+            }],
+            "observations": [], "before_after_pairs": [], "change_products": [],
+            "pipeline_runs": [], "time_series": {
+                "thermal_activity": None, "crater_footprint": None, "surface_change": None,
+            },
+        }
+
     def test_iso_normalizes_utc(self):
         self.assertEqual(pipeline.iso("2026-01-02T03:04:05Z"), "2026-01-02T03:04:05Z")
 
@@ -24,11 +48,31 @@ class PipelineTests(unittest.TestCase):
         self.assertLess(west, east)
         self.assertLess(south, north)
 
-    def test_manifest_has_no_fabricated_results(self):
-        # The checked-in fixture is deliberately empty and sample-only.
-        fixture = json.loads((ROOT / "config" / "darvaza-aoi.json").read_text())
-        self.assertEqual(fixture["name"], "Darvaza Gas Crater")
-        self.assertEqual(len(fixture["bbox_wgs84"]), 4)
+    def test_valid_empty_manifest(self):
+        self.assertTrue(validate(self.manifest))
+
+    def test_rejects_unknown_observation_source(self):
+        data = deepcopy(self.manifest)
+        data["observations"] = [{
+            "id": "scene", "source_id": "unknown", "scene_id": "scene",
+            "acquired_at": "2026-01-02T00:00:00Z", "processed_at": None,
+            "processing_version": "discovery", "cloud_cover_pct": None,
+            "valid_pixel_pct": None, "crs": "EPSG:4326", "resolution_m": 30,
+            "quality_flags": [], "assets": [],
+            "provenance": {
+                "pipeline_repository": None, "commit_sha": None, "run_id": None,
+                "processing_version": "discovery", "input_scene_ids": [],
+                "software": [], "published_at": None,
+            },
+        }]
+        with self.assertRaisesRegex(ValueError, "Unknown source id"):
+            validate(data)
+
+    def test_rejects_invalid_bbox(self):
+        data = deepcopy(self.manifest)
+        data["aoi"]["bbox"] = [1, 2, 0, 3]
+        with self.assertRaisesRegex(ValueError, "bbox"):
+            validate(data)
 
 
 if __name__ == "__main__":
