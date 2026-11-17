@@ -22,7 +22,8 @@ from rasterio.vrt import WarpedVRT
 from rasterio.shutil import copy as raster_copy
 from rasterio.windows import from_bounds
 from pyproj import Transformer
-from shapely.geometry import box, mapping
+from shapely.geometry import box, mapping, shape
+from shapely.ops import transform as shapely_transform
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -31,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 AOI = json.loads((ROOT / "config/darvaza-aoi.json").read_text())
 OUT = Path(os.getenv("PROCESS_OUTPUT", "build"))
 BBOX = AOI["bbox_wgs84"]
+AOI_GEOMETRY = AOI.get("geometry")
 TARGET_CRS = "EPSG:32640"
 VERSION = "raster-products/1.1"
 MAX_SCENES = int(os.getenv("PROCESS_MAX_SCENES", "12"))
@@ -39,6 +41,16 @@ MIN_VALID = float(os.getenv("MIN_VALID_PIXEL_PCT", "15"))
 
 def utc_now():
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def aoi_pixel_mask(array_shape, transform):
+    """Return True only for pixel centers inside the configured crater polygon."""
+    if not AOI_GEOMETRY:
+        return np.ones(array_shape, dtype=bool)
+    projector = Transformer.from_crs("EPSG:4326", TARGET_CRS, always_xy=True)
+    projected = shapely_transform(projector.transform, shape(AOI_GEOMETRY))
+    return geometry_mask([mapping(projected)], out_shape=array_shape,
+                         transform=transform, invert=True, all_touched=False)
 
 
 def asset_map(obs):
@@ -213,8 +225,9 @@ def process_observation(obs, warnings=None):
         )
         arrays[key] = arr
 
+    inside_aoi = aoi_pixel_mask(arrays[required[0]].shape, transform)
     if source == "landsat-c2-l2":
-        clear = landsat_clear_mask(arrays["qa_pixel"])
+        clear = landsat_clear_mask(arrays["qa_pixel"]) & inside_aoi
         green = arrays["green"] * 0.0000275 - 0.2
         swir = arrays["swir16"] * 0.0000275 - 0.2
         mndwi = calculate_mndwi(green, swir)
@@ -244,7 +257,8 @@ def process_observation(obs, warnings=None):
                     bands["qa_pixel"], BBOX, thermal_resolution, Resampling.nearest, masked=False
                 )
                 temperature_k = calculate_landsat_surface_temperature(thermal_dn)
-                thermal_valid = landsat_clear_mask(thermal_qa) & np.isfinite(temperature_k)
+                thermal_inside_aoi = aoi_pixel_mask(temperature_k.shape, thermal_transform)
+                thermal_valid = landsat_clear_mask(thermal_qa) & np.isfinite(temperature_k) & thermal_inside_aoi
                 products.append(write_product(
                     obs, "SURFACE_TEMPERATURE", "K", temperature_k, thermal_valid,
                     thermal_transform, thermal_resolution, "inferno", (250, 340),
@@ -267,7 +281,7 @@ def process_observation(obs, warnings=None):
                              "product": "SURFACE_TEMPERATURE", "reason": "ST_B10/lwir11 asset unavailable"})
 
     elif source == "sentinel-2-l2a":
-        clear = sentinel2_clear_mask(arrays["scl"])
+        clear = sentinel2_clear_mask(arrays["scl"]) & inside_aoi
         mndwi = calculate_mndwi(arrays["b03"], arrays["b11"])
         valid = clear & np.isfinite(mndwi)
         try:
@@ -283,7 +297,7 @@ def process_observation(obs, warnings=None):
 
     else:
         vv_db = calculate_vv_db(arrays["vv"])
-        valid = np.isfinite(vv_db)
+        valid = np.isfinite(vv_db) & inside_aoi
         try:
             products.append(write_product(
                 obs, "VV_BACKSCATTER", "dB", vv_db, valid, transform, resolution,
