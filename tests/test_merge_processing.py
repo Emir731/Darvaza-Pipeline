@@ -1,0 +1,76 @@
+"""Ensure discovery refreshes do not erase published raster products."""
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
+from merge_processing import merge
+from test_publishing import PublishingTests
+
+
+class MergeProcessingTests(unittest.TestCase):
+    def test_preserves_processed_fields_assets_and_pipeline_runs(self):
+        fixture = PublishingTests().manifest()
+        previous = fixture
+        old = previous["observations"][0]
+        old.update({
+            "processed_at": "2026-11-17T19:59:00Z",
+            "processing_version": "landsat-environmental/0.2",
+            "valid_pixel_pct": 95.5,
+            "optical_valid_pixel_pct": 95.5,
+            "thermal_valid_pixel_pct": 94.2,
+            "quality_flags": [
+                {"code": "QA_PIXEL_SCREENED", "severity": "info", "message": "QA applied"},
+                {"code": "LAND_SURFACE_TEMP_NOT_FIRE_TEMP", "severity": "warning", "message": "LST caveat"},
+            ],
+            "assets": [
+                {"id": "scene-1-thumbnail", "role": "thumbnail", "href": "thumb.jpg", "media_type": "image/jpeg"},
+                {"id": "scene-1-ndvi-preview", "role": "preview", "href": "assets/ndvi.png", "media_type": "image/png"},
+                {"id": "scene-1-ndvi-cog", "role": "cog", "href": "assets/ndvi.tif", "media_type": "image/tiff"},
+            ],
+        })
+        old["provenance"]["processing_version"] = "landsat-environmental/0.2"
+        old["provenance"]["published_at"] = "2026-11-17T19:59:00Z"
+        previous["pipeline_runs"] = [{
+            "id": "landsat-run-1", "source_id": "landsat-c2-l2",
+            "started_at": "2026-11-17T19:50:00Z", "finished_at": "2026-11-17T19:59:00Z",
+            "status": "partial", "stage_reached": "raster_processing",
+            "scenes_discovered": 6, "scenes_published": 5,
+            "processing_version": "landsat-environmental/0.2", "errors": [],
+        }]
+
+        current = PublishingTests().manifest()
+        current_obs = current["observations"][0]
+        current_obs["assets"] = [
+            {"id": "scene-1-new-thumbnail", "role": "thumbnail", "href": "new-thumb.jpg", "media_type": "image/jpeg"}
+        ]
+        result = merge(previous, current)
+
+        merged = result["manifest"]
+        obs = merged["observations"][0]
+        self.assertEqual(result["preserved_observations"], 1)
+        self.assertEqual(obs["processing_version"], "landsat-environmental/0.2")
+        self.assertEqual(obs["thermal_valid_pixel_pct"], 94.2)
+        self.assertEqual({x["role"] for x in obs["assets"]}, {"thumbnail", "preview", "cog"})
+        self.assertNotIn("DISCOVERY_ONLY", [x["code"] for x in obs["quality_flags"]])
+        self.assertEqual(merged["pipeline_runs"][0]["id"], "landsat-run-1")
+
+    def test_retains_processed_scene_missing_from_new_catalogue(self):
+        previous = PublishingTests().manifest()
+        old = previous["observations"][0]
+        old["processed_at"] = "2026-11-17T19:59:00Z"
+        old["processing_version"] = "landsat-environmental/0.2"
+        old["assets"] = [
+            {"id": "scene-1-preview", "role": "preview", "href": "assets/p.png", "media_type": "image/png"}
+        ]
+        current = PublishingTests().manifest()
+        current["observations"] = []
+        result = merge(previous, current)
+        self.assertEqual(result["appended_historical_observations"], 1)
+        self.assertEqual(current["observations"][0]["scene_id"], "scene-1")
+
+
+if __name__ == "__main__":
+    unittest.main()
