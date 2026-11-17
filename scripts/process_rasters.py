@@ -129,6 +129,15 @@ def calculate_mndwi(green, swir):
     return result
 
 
+def calculate_landsat_surface_temperature(dn):
+    """Convert Landsat Collection 2 ST_B10 DN to Kelvin; zero is fill."""
+    dn = np.asarray(dn, dtype="float32")
+    result = np.full(dn.shape, np.nan, dtype="float32")
+    valid = np.isfinite(dn) & (dn > 0)
+    result[valid] = dn[valid] * 0.00341802 + 149.0
+    return result
+
+
 def calculate_vv_db(vv):
     vv = np.asarray(vv, dtype="float32")
     valid = np.isfinite(vv) & (vv > 0) & (vv != -32768)
@@ -221,8 +230,8 @@ def process_observation(obs):
                 thermal_dn, thermal_transform, _ = read_band(
                     bands["lwir11"], BBOX, resolution, Resampling.bilinear, masked=True
                 )
-                thermal_valid = clear & np.isfinite(thermal_dn) & (thermal_dn > 0)
-                temperature_k = thermal_dn * 0.00341802 + 149.0
+                temperature_k = calculate_landsat_surface_temperature(thermal_dn)
+                thermal_valid = clear & np.isfinite(temperature_k)
                 products.append(write_product(
                     obs, "SURFACE_TEMPERATURE", "K", temperature_k, thermal_valid,
                     thermal_transform, resolution, "inferno", (250, 340),
@@ -348,7 +357,7 @@ def main():
             data["change_products"].append(product_entry)
             data["before_after_pairs"].append({"id":slug,"source_id":source_id,
                 "before_scene_id":first["scene_id"],"after_scene_id":last["scene_id"],
-                "method":"same-sensor pixel-aligned index/backscatter difference"})
+                "method":"same-sensor pixel-aligned same-product difference"})
     data["generated_at"] = utc_now()
     run_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     for source_id in sorted({x["source_id"] for x in candidates}):
