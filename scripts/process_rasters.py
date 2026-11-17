@@ -37,6 +37,7 @@ TARGET_CRS = "EPSG:32640"
 VERSION = "raster-products/1.2"
 MAX_SCENES = int(os.getenv("PROCESS_MAX_SCENES", "12"))
 MIN_VALID = float(os.getenv("MIN_VALID_PIXEL_PCT", "15"))
+MIN_CHANGE_PIXELS = int(os.getenv("MIN_CHANGE_PIXELS", "20"))
 
 
 def utc_now():
@@ -182,6 +183,7 @@ def calculate_change(before, after, nodata=-9999.0):
     delta = np.where(valid, after - before, np.nan).astype("float32")
     values = delta[valid]
     stats = {
+        "valid_pixel_count": int(valid.sum()),
         "mean": round(float(np.mean(values)), 6),
         "median": round(float(np.median(values)), 6),
         "standard_deviation": round(float(np.std(values)), 6),
@@ -448,6 +450,7 @@ def main():
             obs["assets"].extend(a for p in matching for a in p["assets"])
     data["change_products"] = []
     data["before_after_pairs"] = []
+    data["change_analysis_skips"] = []
     # A change product is emitted only after two processed rasters share sensor/product/grid.
     grouped = {}
     for p in processed:
@@ -481,7 +484,22 @@ def main():
                 continue
             delta = np.where(mask, delta, np.nan).astype("float32")
             valid_pct = float(mask.sum() / max(int(inside_aoi.sum()), 1) * 100)
-            if valid_pct < MIN_VALID: continue
+            if int(mask.sum()) < MIN_CHANGE_PIXELS:
+                data["change_analysis_skips"].append({
+                    "source_id": source_id, "product": product,
+                    "from_scene": first["scene_id"], "to_scene": last["scene_id"],
+                    "valid_pixel_count": int(mask.sum()), "required_pixel_count": MIN_CHANGE_PIXELS,
+                    "reason": "Too few common valid pixels inside the study polygon for a meaningful comparison."
+                })
+                continue
+            if valid_pct < MIN_VALID:
+                data["change_analysis_skips"].append({
+                    "source_id": source_id, "product": product,
+                    "from_scene": first["scene_id"], "to_scene": last["scene_id"],
+                    "valid_pixel_count": int(mask.sum()), "required_pixel_count": MIN_CHANGE_PIXELS,
+                    "reason": f"Common valid coverage {valid_pct:.1f}% is below the {MIN_VALID:.1f}% minimum."
+                })
+                continue
             slug = source_id+"-"+product.lower()+"-change"
             rel = Path("assets")/"products"/"change"/(slug+".tif")
             save_raster(OUT/rel,delta,a.transform,first["resolution_m"],
@@ -495,6 +513,8 @@ def main():
                 "method":"last minus previous","from_scene":first["scene_id"],"to_scene":last["scene_id"],
                 "from_date":first["acquired_at"],"to_date":last["acquired_at"],
                 "valid_pixel_pct":round(valid_pct,3),
+                "valid_pixel_count": int(mask.sum()),
+                "required_pixel_count": MIN_CHANGE_PIXELS,
                 "units": first["units"], "statistics": delta_stats,
                 "comparison_group": first.get("comparison_group"),
                 "co_registration_status": "not_independently_assessed",
