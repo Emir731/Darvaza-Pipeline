@@ -197,6 +197,7 @@ def write_product(obs, product_name, units, array, valid, transform, resolution,
         "processed_at": utc_now(), "processing_version": VERSION,
         "product": product_name, "units": units,
         "valid_pixel_pct": round(valid_pct, 3), "resolution_m": resolution,
+        "comparison_group": obs.get("comparison_group"),
         "quality": {
             "st_qa_status": (tags or {}).get("st_qa_status"),
             "interpretation": (tags or {}).get("interpretation"),
@@ -449,26 +450,41 @@ def main():
         with rasterio.open(p1) as a, rasterio.open(p2) as b:
             if a.shape != b.shape or a.transform != b.transform or a.crs != b.crs: continue
             x, y = a.read(1), b.read(1)
-            mask = (x != -9999) & (y != -9999)
-            if mask.mean()*100 < MIN_VALID: continue
+            mask = np.isfinite(x) & np.isfinite(y) & (x != -9999) & (y != -9999)
+            valid_pct = float(mask.mean() * 100)
+            if valid_pct < MIN_VALID: continue
             delta = np.where(mask,y-x,np.nan).astype("float32")
+            valid_delta = delta[mask]
+            delta_stats = {
+                "mean": round(float(np.mean(valid_delta)), 6),
+                "median": round(float(np.median(valid_delta)), 6),
+                "standard_deviation": round(float(np.std(valid_delta)), 6),
+                "mean_absolute_change": round(float(np.mean(np.abs(valid_delta))), 6),
+                "p95_absolute_change": round(float(np.percentile(np.abs(valid_delta), 95)), 6),
+            }
             slug = source_id+"-"+product.lower()+"-change"
             rel = Path("assets")/"products"/"change"/(slug+".tif")
             save_raster(OUT/rel,delta,a.transform,first["resolution_m"],
-                        {"method":"last minus previous","input_scenes":first["scene_id"]+","+last["scene_id"]})
+                        {"method":"last minus previous","input_scenes":first["scene_id"]+","+last["scene_id"],
+                         "comparison_group": first.get("comparison_group") or "",
+                         "interval_days": str((datetime.fromisoformat(last["acquired_at"].replace("Z","+00:00")) -
+                                               datetime.fromisoformat(first["acquired_at"].replace("Z","+00:00"))).total_seconds()/86400)})
             pngrel = rel.with_suffix(".png")
             save_preview(OUT/pngrel,delta,f"{source_id} · {product} change", "RdBu_r")
             product_entry = {"id":slug,"source_id":source_id,"product":product,
                 "method":"last minus previous","from_scene":first["scene_id"],"to_scene":last["scene_id"],
                 "from_date":first["acquired_at"],"to_date":last["acquired_at"],
-                "valid_pixel_pct":round(float(mask.mean()*100),3),
-                "units": first["units"],
+                "valid_pixel_pct":round(valid_pct,3),
+                "units": first["units"], "statistics": delta_stats,
+                "comparison_group": first.get("comparison_group"),
+                "co_registration_status": "not_independently_assessed",
+                "noise_floor_status": "not_estimated_from_stable_reference_targets",
                 "assets":[{"id":slug+"-raster","role":"change","href":rel.as_posix(),
                            "media_type":"image/tiff","title":"Difference raster"},
                           {"id":slug+"-preview","role":"preview","href":pngrel.as_posix(),
                            "media_type":"image/png","title":"Difference preview"}],
-                "validation_status":"not_independently_validated",
-                "caveat":"Exploratory pixel-value difference only. Same grid and same tile/orbit do not prove sub-pixel co-registration or physical environmental change."}
+                "validation_status":"exploratory_only",
+                "caveat":"Exploratory pixel-value difference only. Same grid and same tile/orbit do not prove sub-pixel co-registration or physical environmental change. Statistics describe the raster difference, not validated environmental change."}
             data["change_products"].append(product_entry)
             data["before_after_pairs"].append({"id":slug,"source_id":source_id,
                 "before_scene_id":first["scene_id"],"after_scene_id":last["scene_id"],
