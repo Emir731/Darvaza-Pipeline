@@ -3,6 +3,7 @@ import json
 import sys
 import unittest
 import os
+import numpy as np
 import tempfile
 from unittest.mock import patch
 from copy import deepcopy
@@ -78,6 +79,18 @@ class PipelineTests(unittest.TestCase):
         self.assertAlmostEqual(float(result[0]), 0.5, places=5)
         self.assertAlmostEqual(float(result[1]), -0.5, places=5)
         self.assertTrue(__import__("numpy").isnan(result[2]))
+
+    def test_raster_writer_creates_cloud_optimized_geotiff(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sample.tif"
+            values = np.arange(10000, dtype="float32").reshape(100, 100)
+            raster_pipeline.save_raster(
+                path, values, raster_pipeline.from_origin(500000, 4500000, 30, 30), 30,
+                {"test": "COG validation"},
+            )
+            with raster_pipeline.rasterio.open(path) as dataset:
+                self.assertEqual(dataset.tags(ns="IMAGE_STRUCTURE").get("LAYOUT"), "COG")
+                self.assertEqual(dataset.crs.to_string(), "EPSG:32640")
 
     def test_vv_backscatter_converts_linear_power_to_db(self):
         result = raster_pipeline.calculate_vv_db([1.0, 0.1, 0.0, -32768.0, float("nan")])
