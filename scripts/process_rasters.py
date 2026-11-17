@@ -58,7 +58,7 @@ def read_band(href, bounds, resolution, resampling=Resampling.bilinear):
             with WarpedVRT(src, crs=TARGET_CRS, transform=transform,
                            width=width, height=height, resampling=resampling) as vrt:
                 data = vrt.read(1, masked=True)
-                return np.asarray(data.filled(np.nan), dtype="float32"), transform, vrt.nodata
+                return np.ma.asarray(data, dtype="float32").filled(np.nan), transform, vrt.nodata
 
 
 def save_raster(path, array, transform, resolution, tags=None):
@@ -110,7 +110,7 @@ def process_observation(obs):
         arrays[key] = arr
     valid = np.ones_like(arrays[required[0]], dtype=bool)
     if source == "landsat-c2-l2":
-        qa = arrays["qa_pixel"].astype("uint16")
+        qa = np.nan_to_num(arrays["qa_pixel"], nan=1).astype("uint16")
         # QA_PIXEL: fill, dilated cloud, cirrus, cloud, cloud shadow, snow.
         valid &= np.isfinite(qa) & ((qa & 63) == 0)
         red = arrays["red"] * 0.0000275 - 0.2
@@ -121,7 +121,7 @@ def process_observation(obs):
         product_name, units, cmap, limits = "MNDWI", "unitless", "BrBG", (-1,1)
         valid &= np.isfinite(index) & (green+swir > 0)
     elif source == "sentinel-2-l2a":
-        scl = arrays["scl"].astype("uint8")
+        scl = np.nan_to_num(arrays["scl"], nan=0).astype("uint8")
         valid &= np.isfinite(scl) & ~np.isin(scl, [0,1,3,8,9,10,11])
         red, green, nir, swir = (arrays[k] for k in ("b04","b03","b08","b11"))
         index = (green-swir) / (green+swir+1e-6)
@@ -129,7 +129,7 @@ def process_observation(obs):
         valid &= np.isfinite(index)
     else:
         vv = arrays["vv"]
-        valid &= np.isfinite(vv) & (vv > 0)
+        valid &= np.isfinite(vv) & (vv > 0) & (vv != -32768)
         index = 10*np.log10(np.maximum(vv,1e-8))
         product_name, units, cmap, limits = "VV_BACKSCATTER", "dB", "gray", (-25,5)
     result = np.where(valid, index, np.nan).astype("float32")
