@@ -9,7 +9,7 @@ on:
       days_back:
         description: Catalogue lookback window
         required: false
-        default: "2920"
+        default: "180"
       max_scenes:
         description: Maximum scenes to process per verification pass
         required: false
@@ -50,12 +50,12 @@ jobs:
           done
       - name: Process real Landsat scenes
         env:
-          DAYS_BACK: ${{ inputs.days_back || '2920' }}
+          DAYS_BACK: ${{ inputs.days_back || '180' }}
           MAX_SCENES: ${{ inputs.max_scenes || '12' }}
           CLOUD_MAX: "35"
           PROCESSING_OUTPUT: build/processing
         run: python scripts/process_landsat.py
-      - name: Validate generated processing report and rasters
+      - name: Validate generated processing report and COGs
         run: |
           python - <<'PY'
           import json
@@ -67,15 +67,16 @@ jobs:
           assert report["processed_count"] > 0, "No scenes were processed"
           assert report["processed_count"] == len(report["results"])
           for row in report["results"]:
-              tif = root / row["geotiff"]
+              tif = root / row["cog"]
               png = root / row["preview"]
-              assert tif.is_file() and tif.stat().st_size > 0, f"Missing raster: {tif}"
+              assert tif.is_file() and tif.stat().st_size > 0, f"Missing COG: {tif}"
               assert png.is_file() and png.stat().st_size > 0, f"Missing preview: {png}"
               with rasterio.open(tif) as ds:
                   assert ds.count == 1 and ds.width > 0 and ds.height > 0
                   assert ds.crs is not None and ds.nodata == -9999.0
                   assert ds.tags().get("product") == "MNDWI"
-          print(f"PASS: validated {report['processed_count']} real scene rasters")
+                  assert ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") == "COG"
+          print(f"PASS: validated {report['processed_count']} real COG products")
           PY
       - name: Upload raster products and report
         uses: actions/upload-artifact@v4
@@ -84,3 +85,57 @@ jobs:
           path: build/processing/
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    name: Publish products to Darvaza Watch data repository
+    needs: process
+    if: ${{ needs.process.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pipeline code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: pipeline
+      - name: Download first successful verification artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: darvaza-landsat-processing-pass-1-${{ github.run_id }}
+          path: build/processing
+      - name: Check central publishing configuration
+        id: central
+        env:
+          DATA_REPOSITORY: ${{ vars.DATA_REPOSITORY }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          if [ -n "$DATA_REPOSITORY" ] && [ -n "$DATA_REPO_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Central publishing skipped: DATA_REPOSITORY and DATA_REPO_TOKEN are required."
+          fi
+      - name: Check out central data repository
+        if: steps.central.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DATA_REPOSITORY }}
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: central-data
+          persist-credentials: true
+      - name: Update manifest and publish previews/COGs
+        if: steps.central.outputs.enabled == 'true'
+        run: |
+          python pipeline/scripts/publish_processing.py \
+            --manifest central-data/manifest.json \
+            --report build/processing/processing-report.json \
+            --source-dir build/processing \
+            --asset-dir central-data/assets/landsat-processing
+          git -C central-data config user.name "github-actions[bot]"
+          git -C central-data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C central-data add manifest.json assets/landsat-processing
+          if git -C central-data diff --cached --quiet; then
+            echo "No new processing products to publish."
+          else
+            git -C central-data commit -m "data: publish exploratory Darvaza Landsat MNDWI products"
+            git -C central-data push
+          fi
