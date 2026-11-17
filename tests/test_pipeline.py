@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import discover_scenes as pipeline
 import process_rasters as raster_pipeline
 import update_fire_history as fire_history
+import process_rasters as raster_pipeline
 from validate_manifest import validate
 
 
@@ -151,6 +152,20 @@ class PipelineTests(unittest.TestCase):
     def test_landsat_st_qa_applies_project_uncertainty_screen(self):
         result = raster_pipeline.landsat_st_uncertainty_mask([0, 100, 300, 301, -9999, float("nan")])
         self.assertEqual(result.tolist(), [True, True, True, False, False, False])
+
+    def test_change_calculation_masks_nodata_and_reports_statistics(self):
+        before = np.array([[1.0, 2.0, -9999.0], [4.0, np.nan, 6.0]], dtype=np.float32)
+        after = np.array([[2.0, 4.0, 3.0], [7.0, 5.0, 8.0]], dtype=np.float32)
+        delta, valid, stats = raster_pipeline.calculate_change(before, after)
+        self.assertEqual(valid.tolist(), [[True, True, False], [True, False, True]])
+        self.assertTrue(np.isnan(delta[0, 2]))
+        self.assertEqual(stats["mean"], 2.0)
+        self.assertEqual(stats["median"], 2.0)
+        self.assertEqual(stats["mean_absolute_change"], 2.0)
+
+    def test_change_calculation_rejects_misaligned_arrays(self):
+        with self.assertRaisesRegex(ValueError, "identical array shapes"):
+            raster_pipeline.calculate_change(np.ones((2, 2)), np.ones((3, 2)))
 
     def test_firms_history_keeps_checked_zero_detection_days(self):
         with tempfile.TemporaryDirectory() as directory:
