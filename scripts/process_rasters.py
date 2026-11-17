@@ -1,7 +1,8 @@
 """Download and process real AOI raster windows from discovered STAC assets.
 
-Only products with successfully read source pixels are emitted. This first production
-adapter supports Landsat C2 L2, Sentinel-2 L2A and Sentinel-1 RTC COG assets.
+Only products with successfully read source pixels are emitted. Products include
+Landsat C2 surface reflectance indices and ST_B10 surface temperature, Sentinel-2
+indices, and Sentinel-1 RTC backscatter.
 """
 from __future__ import annotations
 
@@ -136,84 +137,131 @@ def calculate_vv_db(vv):
     return result
 
 
+def write_product(obs, product_name, units, array, valid, transform, resolution, cmap, limits, tags=None):
+    """Write one independently quality-screened raster product and preview."""
+    result = np.where(valid, array, np.nan).astype("float32")
+    valid_pct = float(valid.mean() * 100)
+    if valid_pct < MIN_VALID:
+        raise ValueError(f"{product_name}: valid AOI pixels {valid_pct:.1f}% below threshold {MIN_VALID:.1f}%")
+    slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in obs["scene_id"])
+    product_slug = product_name.lower().replace(" ", "_")
+    stem = f"{slug}_{product_slug}"
+    rel = Path("assets") / "products" / obs["source_id"] / stem
+    tif, png = OUT / rel.with_suffix(".tif"), OUT / rel.with_suffix(".png")
+    product_tags = {
+        "source_id": obs["source_id"], "scene_id": obs["scene_id"],
+        "product": product_name, "units": units,
+        "processing_version": VERSION, "valid_pixel_pct": f"{valid_pct:.3f}",
+    }
+    product_tags.update(tags or {})
+    save_raster(tif, result, transform, resolution, product_tags)
+    save_preview(png, result, f"{obs['source_id']} · {product_name} · {obs['acquired_at']}", cmap, *limits)
+    return {
+        "observation_id": obs["id"], "source_id": obs["source_id"],
+        "scene_id": obs["scene_id"], "acquired_at": obs["acquired_at"],
+        "processed_at": utc_now(), "processing_version": VERSION,
+        "product": product_name, "units": units,
+        "valid_pixel_pct": round(valid_pct, 3), "resolution_m": resolution,
+        "assets": [
+            {"id": stem + "-raster", "role": "cog", "href": rel.with_suffix(".tif").as_posix(),
+             "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+             "title": product_name + " raster"},
+            {"id": stem + "-preview", "role": "preview", "href": rel.with_suffix(".png").as_posix(),
+             "media_type": "image/png", "title": product_name + " preview"},
+        ],
+    }
+
+
 def process_observation(obs):
     source = obs["source_id"]
     bands = asset_map(obs)
+    products = []
     if source == "landsat-c2-l2":
-        required = ("red","green","nir08","swir16","qa_pixel")
+        required = ("red", "green", "nir08", "swir16", "qa_pixel")
         resolution = 30
     elif source == "sentinel-2-l2a":
-        required = ("b04","b03","b08","b11","scl")
+        required = ("b04", "b03", "b08", "b11", "scl")
         resolution = 10
     elif source == "sentinel-1-rtc":
         required = ("vv",)
         resolution = 10
     else:
-        return None
+        return products
     if any(k not in bands for k in required):
-        return None
-    arrays = {}
-    transform = None
+        return products
+
+    arrays, transform = {}, None
     for key in required:
         arr, transform, _ = read_band(
             bands[key], BBOX, resolution,
-            Resampling.nearest if key in ("qa_pixel", "SCL") else Resampling.bilinear,
+            Resampling.nearest if key in ("qa_pixel", "scl") else Resampling.bilinear,
             masked=(key != "qa_pixel"),
         )
         arrays[key] = arr
-    valid = np.ones_like(arrays[required[0]], dtype=bool)
+
     if source == "landsat-c2-l2":
-        # QA_PIXEL: fill, dilated cloud, cirrus, cloud, cloud shadow, snow.
-        valid &= landsat_clear_mask(arrays["qa_pixel"])
-        red = arrays["red"] * 0.0000275 - 0.2
+        clear = landsat_clear_mask(arrays["qa_pixel"])
         green = arrays["green"] * 0.0000275 - 0.2
-        nir = arrays["nir08"] * 0.0000275 - 0.2
         swir = arrays["swir16"] * 0.0000275 - 0.2
-        index = calculate_mndwi(green, swir)
-        product_name, units, cmap, limits = "MNDWI", "unitless", "BrBG", (-1,1)
-        valid &= np.isfinite(index)
+        mndwi = calculate_mndwi(green, swir)
+        mndwi_valid = clear & np.isfinite(mndwi)
+        try:
+            products.append(write_product(
+                obs, "MNDWI", "unitless", mndwi, mndwi_valid, transform, resolution,
+                "BrBG", (-1, 1),
+                {"method": "Landsat Collection 2 surface reflectance; (Green-SWIR1)/(Green+SWIR1)"},
+            ))
+        except ValueError as exc:
+            print(f"PRODUCT-SKIP {obs['scene_id']} MNDWI: {exc}")
+
+        # Planetary Computer's lwir11 asset is Landsat Collection 2 ST_B10.
+        # USGS scaling: Kelvin = DN * 0.00341802 + 149.0; zero is fill.
+        if "lwir11" in bands:
+            try:
+                thermal_dn, thermal_transform, _ = read_band(
+                    bands["lwir11"], BBOX, resolution, Resampling.bilinear, masked=True
+                )
+                thermal_valid = clear & np.isfinite(thermal_dn) & (thermal_dn > 0)
+                temperature_k = thermal_dn * 0.00341802 + 149.0
+                products.append(write_product(
+                    obs, "SURFACE_TEMPERATURE", "K", temperature_k, thermal_valid,
+                    thermal_transform, resolution, "inferno", (250, 340),
+                    {
+                        "input_band": "ST_B10 (Planetary Computer lwir11)",
+                        "scale_factor": "0.00341802", "additive_offset_k": "149.0",
+                        "method": "USGS Landsat Collection 2 Level-2 surface temperature scaling",
+                        "interpretation": "Land surface temperature; not fire temperature or a direct crater-core temperature measurement",
+                    },
+                ))
+            except Exception as exc:
+                # A missing/invalid ST product must not discard a valid optical index.
+                print(f"THERMAL-SKIP {obs['scene_id']}: {type(exc).__name__}: {str(exc)[:180]}")
+
     elif source == "sentinel-2-l2a":
-        valid &= sentinel2_clear_mask(arrays["scl"])
-        red, green, nir, swir = (arrays[k] for k in ("b04","b03","b08","b11"))
-        index = calculate_mndwi(green, swir)
-        product_name, units, cmap, limits = "MNDWI", "unitless", "BrBG", (-1,1)
-        valid &= np.isfinite(index)
+        clear = sentinel2_clear_mask(arrays["scl"])
+        mndwi = calculate_mndwi(arrays["b03"], arrays["b11"])
+        valid = clear & np.isfinite(mndwi)
+        try:
+            products.append(write_product(
+                obs, "MNDWI", "unitless", mndwi, valid, transform, resolution,
+                "BrBG", (-1, 1),
+                {"method": "Sentinel-2 L2A; (Green-SWIR1)/(Green+SWIR1)"},
+            ))
+        except ValueError as exc:
+            print(f"PRODUCT-SKIP {obs['scene_id']} MNDWI: {exc}")
+
     else:
-        vv = arrays["vv"]
-        index = calculate_vv_db(vv)
-        valid &= np.isfinite(index)
-        product_name, units, cmap, limits = "VV_BACKSCATTER", "dB", "gray", (-25,5)
-    result = np.where(valid, index, np.nan).astype("float32")
-    valid_pct = float(valid.mean()*100)
-    if valid_pct < MIN_VALID:
-        if source == "landsat-c2-l2":
-            qa_values = arrays["qa_pixel"]
-            qa_pct = float(landsat_clear_mask(qa_values).mean() * 100)
-            qa_finite_pct = float(np.isfinite(qa_values).mean() * 100)
-            qa_sample = np.unique(qa_values[np.isfinite(qa_values)].astype("uint16"))[:8]
-            index_pct = float(np.isfinite(calculate_mndwi(
-                arrays["green"] * 0.0000275 - 0.2,
-                arrays["swir16"] * 0.0000275 - 0.2)).mean() * 100)
-            print(f"DIAGNOSTIC {obs['scene_id']}: QA-finite={qa_finite_pct:.2f}%, QA-clear={qa_pct:.2f}%, QA-sample={qa_sample.tolist()}, MNDWI-finite={index_pct:.2f}%, final-valid={valid_pct:.2f}%")
-        raise ValueError(f"Valid AOI pixels {valid_pct:.1f}% below threshold {MIN_VALID:.1f}%")
-    slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in obs["scene_id"])
-    rel = Path("assets") / "products" / source / slug
-    tif = OUT / rel.with_suffix(".tif")
-    png = OUT / rel.with_suffix(".png")
-    save_raster(tif, result, transform, resolution,
-                {"source_id":source,"scene_id":obs["scene_id"],"index":product_name,
-                 "units":units,"processing_version":VERSION,"valid_pixel_pct":f"{valid_pct:.3f}"})
-    save_preview(png, result, f"{source} · {product_name} · {obs['acquired_at']}", cmap, *limits)
-    return {"observation_id":obs["id"],"source_id":source,"scene_id":obs["scene_id"],
-            "acquired_at":obs["acquired_at"],"processed_at":utc_now(),
-            "processing_version":VERSION,"product":product_name,"units":units,
-            "valid_pixel_pct":round(valid_pct,3),"resolution_m":resolution,
-            "assets":[
-                {"id":slug+"-raster","role":"cog","href":rel.with_suffix(".tif").as_posix(),
-                 "media_type":"image/tiff; application=geotiff; profile=cloud-optimized","title":product_name+" raster"},
-                {"id":slug+"-preview","role":"preview","href":rel.with_suffix(".png").as_posix(),
-                 "media_type":"image/png","title":product_name+" preview"}
-            ]}
+        vv_db = calculate_vv_db(arrays["vv"])
+        valid = np.isfinite(vv_db)
+        try:
+            products.append(write_product(
+                obs, "VV_BACKSCATTER", "dB", vv_db, valid, transform, resolution,
+                "gray", (-25, 5),
+                {"method": "Sentinel-1 RTC VV linear power converted to dB"},
+            ))
+        except ValueError as exc:
+            print(f"PRODUCT-SKIP {obs['scene_id']} VV_BACKSCATTER: {exc}")
+    return products
 
 
 def main():
@@ -230,31 +278,38 @@ def main():
         seen.add(key)
         if not asset_map(obs): continue
         try:
-            result = process_observation(obs)
-            if result: processed.append(result)
+            results = process_observation(obs)
+            if results: processed.extend(results)
         except Exception as exc:
             errors.append({"scene_id":obs["scene_id"],"source_id":obs["source_id"],
                            "error":f"{type(exc).__name__}: {str(exc)[:220]}"})
             print(f"PROCESS-FAIL {obs['source_id']} {obs['scene_id']}: {type(exc).__name__}: {exc}")
-        if len(processed) >= MAX_SCENES: break
+        if len({x["observation_id"] for x in processed}) >= MAX_SCENES: break
     products_dir = OUT / "products"
     products_dir.mkdir(parents=True, exist_ok=True)
     (products_dir/"index.json").write_text(json.dumps(
         {"generated_at":utc_now(),"processing_version":VERSION,
-         "processed_count":len(processed),"products":processed,"errors":errors},
+         "processed_count":len(processed),
+         "processed_scene_count":len({x["observation_id"] for x in processed}),
+         "products":processed,"errors":errors},
         indent=2)+"\n")
     # Update only observations for which real raster output exists.
     by_id = {x["observation_id"]:x for x in processed}
     for obs in data["observations"]:
         result = by_id.get(obs["id"])
         if result:
-            obs["processed_at"] = result["processed_at"]
+            matching = [p for p in processed if p["observation_id"] == obs["id"]]
+            obs["processed_at"] = max(p["processed_at"] for p in matching)
             obs["processing_version"] = VERSION
-            obs["valid_pixel_pct"] = result["valid_pixel_pct"]
+            obs["products"] = [{
+                "product": p["product"], "units": p["units"],
+                "valid_pixel_pct": p["valid_pixel_pct"], "resolution_m": p["resolution_m"],
+            } for p in matching]
+            obs["valid_pixel_pct"] = min(p["valid_pixel_pct"] for p in matching)
             obs["quality_flags"] = [f for f in obs.get("quality_flags",[]) if f.get("code")!="DISCOVERY_ONLY"]
             obs["quality_flags"].append({"code":"PROCESSED_RASTER","severity":"info",
-                "message":f"AOI raster processed; {result['valid_pixel_pct']}% valid pixels."})
-            obs["assets"].extend(result["assets"])
+                "message":"AOI raster products processed: " + ", ".join(p["product"] for p in matching)})
+            obs["assets"].extend(a for p in matching for a in p["assets"])
     data["change_products"] = []
     data["before_after_pairs"] = []
     # A change product is emitted only after two processed rasters share sensor/product/grid.
@@ -284,6 +339,7 @@ def main():
                 "method":"last minus previous","from_scene":first["scene_id"],"to_scene":last["scene_id"],
                 "from_date":first["acquired_at"],"to_date":last["acquired_at"],
                 "valid_pixel_pct":round(float(mask.mean()*100),3),
+                "units": first["units"],
                 "assets":[{"id":slug+"-raster","role":"change","href":rel.as_posix(),
                            "media_type":"image/tiff","title":"Difference raster"},
                           {"id":slug+"-preview","role":"preview","href":pngrel.as_posix(),
@@ -304,11 +360,11 @@ def main():
             "id": f"raster-{source_id}-{run_stamp}", "source_id": source_id,
             "started_at": utc_now(), "finished_at": utc_now(), "status": run_status,
             "stage_reached": "raster_processing", "scenes_discovered": len(source_candidates),
-            "scenes_published": len(source_processed), "processing_version": VERSION,
+            "scenes_published": len({x["observation_id"] for x in source_processed}), "processing_version": VERSION,
             "errors": source_errors,
         })
     manifest_path.write_text(json.dumps(data,indent=2,ensure_ascii=False)+"\n")
-    print(f"Raster processing complete: {len(processed)} scenes, {len(data['change_products'])} change products, {len(errors)} errors.")
+    print(f"Raster processing complete: {len({x['observation_id'] for x in processed})} scenes, {len(processed)} raster products, {len(data['change_products'])} change products, {len(errors)} scene errors.")
     return 0 if processed else 2
 
 
