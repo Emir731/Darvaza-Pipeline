@@ -18,6 +18,7 @@ from rasterio.enums import Resampling
 from rasterio.features import geometry_mask
 from rasterio.transform import from_origin
 from rasterio.vrt import WarpedVRT
+from rasterio.shutil import copy as raster_copy
 from rasterio.windows import from_bounds
 from pyproj import Transformer
 from shapely.geometry import box, mapping
@@ -82,9 +83,15 @@ def save_raster(path, array, transform, resolution, tags=None):
     profile = {"driver":"GTiff","height":array.shape[0],"width":array.shape[1],
                "count":1,"dtype":"float32","crs":TARGET_CRS,"transform":transform,
                "nodata":-9999.0,"compress":"deflate","predictor":3,"tiled":True}
-    with rasterio.open(path,"w",**profile) as dst:
+    temporary = path.with_name(path.stem + ".source.tif")
+    with rasterio.open(temporary,"w",**profile) as dst:
         dst.write(np.where(valid,array,-9999).astype("float32"),1)
         dst.update_tags(**(tags or {}))
+    try:
+        raster_copy(temporary, path, driver="COG", compress="DEFLATE",
+                    blocksize=256, overview_resampling="AVERAGE")
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def save_preview(path, array, title, cmap="viridis", vmin=None, vmax=None):
