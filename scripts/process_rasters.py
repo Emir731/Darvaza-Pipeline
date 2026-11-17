@@ -34,7 +34,7 @@ OUT = Path(os.getenv("PROCESS_OUTPUT", "build"))
 BBOX = AOI["bbox_wgs84"]
 AOI_GEOMETRY = AOI.get("geometry")
 TARGET_CRS = "EPSG:32640"
-VERSION = "raster-products/1.1"
+VERSION = "raster-products/1.2"
 MAX_SCENES = int(os.getenv("PROCESS_MAX_SCENES", "12"))
 MIN_VALID = float(os.getenv("MIN_VALID_PIXEL_PCT", "15"))
 
@@ -141,6 +141,17 @@ def calculate_mndwi(green, swir):
     return result
 
 
+def landsat_st_uncertainty_mask(qa, max_uncertainty_k=3.0):
+    """Keep ST pixels with uncertainty <= project-selected 3 K screen.
+
+    USGS ST_QA is stored in Kelvin with a 0.01 scale factor. The 3 K
+    cutoff is a project QC choice, not an official USGS validity threshold.
+    """
+    qa = np.asarray(qa, dtype="float32")
+    uncertainty_k = qa * 0.01
+    return np.isfinite(qa) & (qa >= 0) & (uncertainty_k <= max_uncertainty_k)
+
+
 def calculate_landsat_surface_temperature(dn):
     """Convert Landsat Collection 2 ST_B10 DN to Kelvin; zero is fill."""
     dn = np.asarray(dn, dtype="float32")
@@ -159,10 +170,11 @@ def calculate_vv_db(vv):
     return result
 
 
-def write_product(obs, product_name, units, array, valid, transform, resolution, cmap, limits, tags=None):
+def write_product(obs, product_name, units, array, valid, transform, resolution, cmap, limits, tags=None, aoi_mask=None):
     """Write one independently quality-screened raster product and preview."""
     result = np.where(valid, array, np.nan).astype("float32")
-    valid_pct = float(valid.mean() * 100)
+    denominator = int(np.count_nonzero(aoi_mask)) if aoi_mask is not None else valid.size
+    valid_pct = float(np.count_nonzero(valid) / max(denominator, 1) * 100)
     if valid_pct < MIN_VALID:
         raise ValueError(f"{product_name}: valid AOI pixels {valid_pct:.1f}% below threshold {MIN_VALID:.1f}%")
     slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in obs["scene_id"])
@@ -204,7 +216,7 @@ def process_observation(obs, warnings=None):
         resolution = 30
     elif source == "sentinel-2-l2a":
         required = ("b04", "b03", "b08", "b11", "scl")
-        resolution = 10
+        resolution = 20  # MNDWI uses B11, whose native Sentinel-2 resolution is 20 m.
     elif source == "sentinel-1-rtc":
         required = ("vv",)
         resolution = 10
@@ -237,6 +249,7 @@ def process_observation(obs, warnings=None):
                 obs, "MNDWI", "unitless", mndwi, mndwi_valid, transform, resolution,
                 "BrBG", (-1, 1),
                 {"method": "Landsat Collection 2 surface reflectance; (Green-SWIR1)/(Green+SWIR1)"},
+                aoi_mask=inside_aoi,
             ))
         except ValueError as exc:
             warnings.append({"scene_id": obs["scene_id"], "source_id": source,
@@ -245,7 +258,7 @@ def process_observation(obs, warnings=None):
 
         # Planetary Computer's lwir11 asset is Landsat Collection 2 ST_B10.
         # USGS scaling: Kelvin = DN * 0.00341802 + 149.0; zero is fill.
-        if "lwir11" in bands:
+        if "lwir11" in bands and "st_qa" in bands:
             try:
                 # Landsat TIRS has ~100 m native thermal resolution; do not
                 # misrepresent the 30 m resampled delivery grid as 30 m thermal detail.
@@ -256,9 +269,14 @@ def process_observation(obs, warnings=None):
                 thermal_qa, _, _ = read_band(
                     bands["qa_pixel"], BBOX, thermal_resolution, Resampling.nearest, masked=False
                 )
+                st_qa, _, _ = read_band(
+                    bands["st_qa"], BBOX, thermal_resolution, Resampling.nearest, masked=True
+                )
                 temperature_k = calculate_landsat_surface_temperature(thermal_dn)
                 thermal_inside_aoi = aoi_pixel_mask(temperature_k.shape, thermal_transform)
-                thermal_valid = landsat_clear_mask(thermal_qa) & np.isfinite(temperature_k) & thermal_inside_aoi
+                uncertainty_ok = landsat_st_uncertainty_mask(st_qa)
+                thermal_valid = (landsat_clear_mask(thermal_qa) & np.isfinite(temperature_k)
+                                 & uncertainty_ok & thermal_inside_aoi)
                 products.append(write_product(
                     obs, "SURFACE_TEMPERATURE", "K", temperature_k, thermal_valid,
                     thermal_transform, thermal_resolution, "inferno", (250, 340),
@@ -268,7 +286,10 @@ def process_observation(obs, warnings=None):
                         "scale_factor": "0.00341802", "additive_offset_k": "149.0",
                         "method": "USGS Landsat Collection 2 Level-2 surface temperature scaling",
                         "interpretation": "Land surface temperature; not fire temperature or a direct crater-core temperature measurement",
+                        "st_qa_scale": "0.01 K",
+                        "project_uncertainty_screen": "ST_QA <= 3.0 K; project QC threshold, not an official USGS threshold",
                     },
+                    aoi_mask=thermal_inside_aoi,
                 ))
             except Exception as exc:
                 # A missing/invalid ST product must not discard a valid optical index.
@@ -277,8 +298,10 @@ def process_observation(obs, warnings=None):
                                  "reason": f"{type(exc).__name__}: {str(exc)[:180]}"})
                 print(f"THERMAL-SKIP {obs['scene_id']}: {type(exc).__name__}: {str(exc)[:180]}")
         else:
+            missing_thermal = [name for name in ("lwir11", "st_qa") if name not in bands]
             warnings.append({"scene_id": obs["scene_id"], "source_id": source,
-                             "product": "SURFACE_TEMPERATURE", "reason": "ST_B10/lwir11 asset unavailable"})
+                             "product": "SURFACE_TEMPERATURE",
+                             "reason": "Required thermal asset(s) unavailable: " + ", ".join(missing_thermal)})
 
     elif source == "sentinel-2-l2a":
         clear = sentinel2_clear_mask(arrays["scl"]) & inside_aoi
@@ -288,7 +311,8 @@ def process_observation(obs, warnings=None):
             products.append(write_product(
                 obs, "MNDWI", "unitless", mndwi, valid, transform, resolution,
                 "BrBG", (-1, 1),
-                {"method": "Sentinel-2 L2A; (Green-SWIR1)/(Green+SWIR1)"},
+                {"method": "Sentinel-2 L2A; (Green-SWIR1)/(Green+SWIR1); output grid follows 20 m SWIR1 band"},
+                aoi_mask=inside_aoi,
             ))
         except ValueError as exc:
             warnings.append({"scene_id": obs["scene_id"], "source_id": source,
@@ -303,6 +327,7 @@ def process_observation(obs, warnings=None):
                 obs, "VV_BACKSCATTER", "dB", vv_db, valid, transform, resolution,
                 "gray", (-25, 5),
                 {"method": "Sentinel-1 RTC VV linear power converted to dB"},
+                aoi_mask=inside_aoi,
             ))
         except ValueError as exc:
             warnings.append({"scene_id": obs["scene_id"], "source_id": source,
@@ -366,9 +391,18 @@ def main():
         grouped.setdefault((p["source_id"],p["product"]),[]).append(p)
     for (source_id, product), items in grouped.items():
         items.sort(key=lambda x:x["acquired_at"])
-        if len(items) < 2: continue
-        # Read only our own local rasters; refuse comparison if grids differ.
-        first, last = items[-2], items[-1]
+        # Grid equality alone is insufficient: require same Landsat path/row,
+        # Sentinel-2 tile, or Sentinel-1 relative orbit/pass metadata.
+        by_geometry = {}
+        for item in items:
+            group = item.get("comparison_group")
+            if group:
+                by_geometry.setdefault(group, []).append(item)
+        comparable = [group_items for group_items in by_geometry.values() if len(group_items) >= 2]
+        if not comparable:
+            continue
+        pair_group = max(comparable, key=lambda group_items: max(x["acquired_at"] for x in group_items))
+        first, last = sorted(pair_group, key=lambda x:x["acquired_at"])[-2:]
         p1 = OUT / next(a["href"] for a in first["assets"] if a["role"]=="cog")
         p2 = OUT / next(a["href"] for a in last["assets"] if a["role"]=="cog")
         with rasterio.open(p1) as a, rasterio.open(p2) as b:
@@ -392,11 +426,29 @@ def main():
                            "media_type":"image/tiff","title":"Difference raster"},
                           {"id":slug+"-preview","role":"preview","href":pngrel.as_posix(),
                            "media_type":"image/png","title":"Difference preview"}],
-                "caveat":"Pixel-value difference only; not a validated physical-change or crater-temperature estimate."}
+                "validation_status":"not_independently_validated",
+                "caveat":"Exploratory pixel-value difference only. Same grid and same tile/orbit do not prove sub-pixel co-registration or physical environmental change."}
             data["change_products"].append(product_entry)
             data["before_after_pairs"].append({"id":slug,"source_id":source_id,
                 "before_scene_id":first["scene_id"],"after_scene_id":last["scene_id"],
                 "method":"same-sensor pixel-aligned same-product difference"})
+    data["scientific_validation"] = {
+        "temperature": {
+            "status": "not_independently_validated",
+            "method": "Landsat Collection 2 ST_B10 with ST_QA uncertainty screening",
+            "note": "No in-situ crater-surface temperature logger or scale-matched independent reference is currently available. Coarse MODIS/ERA5-Land context must not be treated as point validation for this small AOI."
+        },
+        "boundary": {
+            "status": "visual_review_only",
+            "method": "User-supplied GeoJSON polygon displayed over satellite imagery",
+            "note": "No field-surveyed control points or authoritative surveyed crater boundary has been supplied."
+        },
+        "change_detection": {
+            "status": "exploratory_only",
+            "method": "Same-sensor, same-product, same-tile/orbit pixel differences",
+            "note": "Sub-pixel co-registration, stable-target noise characterization and independent reference validation are still required."
+        }
+    }
     data["generated_at"] = utc_now()
     run_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     for source_id in sorted({x["source_id"] for x in candidates}):
