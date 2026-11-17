@@ -2,6 +2,9 @@
 import json
 import sys
 import unittest
+import os
+import tempfile
+from unittest.mock import patch
 from copy import deepcopy
 from pathlib import Path
 
@@ -83,6 +86,30 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(__import__("numpy").isnan(result[2]))
         self.assertTrue(__import__("numpy").isnan(result[3]))
         self.assertTrue(__import__("numpy").isnan(result[4]))
+
+    def test_firms_csv_is_written_inside_publishable_assets_directory(self):
+        class FakeResponse:
+            text = ("latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,"
+                    "satellite,instrument,confidence,version,bright_ti5,frp,daynight\\n"
+                    "40.25,58.44,320,0.4,0.4,2026-11-16,1200,N,VIIRS,n,2,280,1.2,D\\n")
+            def raise_for_status(self):
+                return None
+
+        class FakeSession:
+            def get(self, *args, **kwargs):
+                return FakeResponse()
+
+        with tempfile.TemporaryDirectory() as directory:
+            asset_root = Path(directory) / "build" / "assets"
+            asset_root.mkdir(parents=True)
+            with patch.object(pipeline, "ASSET_ROOT", asset_root), \\
+                 patch.object(pipeline, "SESSION", FakeSession()), \\
+                 patch.dict(os.environ, {"FIRMS_MAP_KEY": "test-key"}):
+                observations, error = pipeline.discover_firms("viirs-375m", "VIIRS_SNPP_NRT", 375)
+            self.assertIsNone(error)
+            self.assertEqual(len(observations), 1)
+            relative = observations[0]["assets"][0]["href"]
+            self.assertTrue((Path(directory) / "build" / relative).is_file())
 
     def test_valid_empty_manifest(self):
         self.assertTrue(validate(self.manifest))
