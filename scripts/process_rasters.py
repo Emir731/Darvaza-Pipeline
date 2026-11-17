@@ -45,7 +45,7 @@ def asset_map(obs):
             if a.get("band") and a.get("href")}
 
 
-def read_band(href, bounds, resolution, resampling=Resampling.bilinear):
+def read_band(href, bounds, resolution, resampling=Resampling.bilinear, masked=True):
     # Retry transient object-store/CDN failures up to five times per asset.
     last_error = None
     for attempt in range(5):
@@ -62,7 +62,7 @@ def read_band(href, bounds, resolution, resampling=Resampling.bilinear):
                     transform = from_origin(left, top, resolution, resolution)
                     with WarpedVRT(src, crs=TARGET_CRS, transform=transform,
                                    width=width, height=height, resampling=resampling) as vrt:
-                        data = vrt.read(1, masked=True)
+                        data = vrt.read(1, masked=masked)
                         # Cast the masked array before filling; integer nodata arrays
                         # cannot accept NaN as a fill value.
                         data = np.ma.asarray(data).astype("float32")
@@ -155,8 +155,11 @@ def process_observation(obs):
     arrays = {}
     transform = None
     for key in required:
-        arr, transform, _ = read_band(bands[key], BBOX, resolution,
-             Resampling.nearest if key in ("qa_pixel","SCL") else Resampling.bilinear)
+        arr, transform, _ = read_band(
+            bands[key], BBOX, resolution,
+            Resampling.nearest if key in ("qa_pixel", "SCL") else Resampling.bilinear,
+            masked=(key != "qa_pixel"),
+        )
         arrays[key] = arr
     valid = np.ones_like(arrays[required[0]], dtype=bool)
     if source == "landsat-c2-l2":
@@ -184,11 +187,14 @@ def process_observation(obs):
     valid_pct = float(valid.mean()*100)
     if valid_pct < MIN_VALID:
         if source == "landsat-c2-l2":
-            qa_pct = float(landsat_clear_mask(arrays["qa_pixel"]).mean() * 100)
+            qa_values = arrays["qa_pixel"]
+            qa_pct = float(landsat_clear_mask(qa_values).mean() * 100)
+            qa_finite_pct = float(np.isfinite(qa_values).mean() * 100)
+            qa_sample = np.unique(qa_values[np.isfinite(qa_values)].astype("uint16"))[:8]
             index_pct = float(np.isfinite(calculate_mndwi(
                 arrays["green"] * 0.0000275 - 0.2,
                 arrays["swir16"] * 0.0000275 - 0.2)).mean() * 100)
-            print(f"DIAGNOSTIC {obs['scene_id']}: QA-clear={qa_pct:.2f}%, MNDWI-finite={index_pct:.2f}%, final-valid={valid_pct:.2f}%")
+            print(f"DIAGNOSTIC {obs['scene_id']}: QA-finite={qa_finite_pct:.2f}%, QA-clear={qa_pct:.2f}%, QA-sample={qa_sample.tolist()}, MNDWI-finite={index_pct:.2f}%, final-valid={valid_pct:.2f}%")
         raise ValueError(f"Valid AOI pixels {valid_pct:.1f}% below threshold {MIN_VALID:.1f}%")
     slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in obs["scene_id"])
     rel = Path("assets") / "products" / source / slug
