@@ -40,3 +40,6 @@ Every observation carries the pipeline repository URL, commit SHA, Actions run I
 - Optical change requires cloud/shadow masking and season/date matching.
 - SAR change requires calibration, terrain handling, speckle-aware comparison and co-registration.
 - Current difference products are exploratory pixel-value differences only. No physical-change metric, crater-temperature estimate, or forecast is published.
+
+
+`aoi.geometry` contains the configured GeoJSON Polygon in EPSG:4326. `aoi.bbox` is only the discovery envelope; raster products are pixel-masked to the polygon itself.
