@@ -96,6 +96,40 @@ def select_date_spread(items):
     return chosen
 
 
+def write_cog(mndwi, valid, transform, crs, output_path: Path, scene_id: str):
+    """Write a tiled Cloud Optimized GeoTIFF and verify GDAL reports COG layout."""
+    raw_path = output_path.with_name(output_path.stem + "_temporary.tif")
+    profile = {
+        "driver": "GTiff", "height": mndwi.shape[0], "width": mndwi.shape[1],
+        "count": 1, "dtype": "float32", "crs": crs, "transform": transform,
+        "nodata": -9999.0, "compress": "deflate", "tiled": True,
+    }
+    try:
+        with rasterio.open(raw_path, "w", **profile) as dst:
+            dst.write(np.where(valid, mndwi, -9999.0).astype("float32"), 1)
+            dst.update_tags(
+                product="MNDWI",
+                method="(Green - SWIR1) / (Green + SWIR1)",
+                reflectance_scaling="DN * 0.0000275 - 0.2",
+                qa_pixel_mask="bits 0-5",
+                scientific_status="exploratory_not_independently_validated",
+                source_scene_id=scene_id,
+            )
+        rio_copy(
+            raw_path, output_path, driver="COG",
+            compress="DEFLATE", blocksize=512,
+            overview_resampling="NEAREST",
+        )
+    finally:
+        raw_path.unlink(missing_ok=True)
+    with rasterio.open(output_path) as check:
+        if check.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") != "COG":
+            raise RuntimeError("Output is not recognized as a Cloud Optimized GeoTIFF")
+        if check.count != 1 or check.crs is None or check.nodata != -9999.0:
+            raise RuntimeError("COG output metadata validation failed")
+    return output_path
+
+
 def process_scene(original):
     item = planetary_computer.sign(original)
     required = ("green", "swir16", "qa_pixel")
@@ -122,35 +156,8 @@ def process_scene(original):
     date = acquired.date().isoformat()
     stem = f"{date}_{original.id}".replace("/", "_")
     OUT.mkdir(parents=True, exist_ok=True)
-    raw_path = OUT / f"{stem}_temporary.tif"
     tif_path = OUT / f"{stem}_mndwi_cog.tif"
-    profile = {
-        "driver": "GTiff", "height": mndwi.shape[0], "width": mndwi.shape[1],
-        "count": 1, "dtype": "float32", "crs": crs, "transform": transform,
-        "nodata": -9999.0, "compress": "deflate", "tiled": True,
-    }
-    with rasterio.open(raw_path, "w", **profile) as dst:
-        dst.write(np.where(valid, mndwi, -9999.0).astype("float32"), 1)
-        dst.update_tags(
-            product="MNDWI",
-            method="(Green - SWIR1) / (Green + SWIR1)",
-            reflectance_scaling="DN * 0.0000275 - 0.2",
-            qa_pixel_mask="bits 0-5",
-            scientific_status="exploratory_not_independently_validated",
-            source_scene_id=original.id,
-        )
-    try:
-        rio_copy(
-            raw_path, tif_path, driver="COG",
-            compress="DEFLATE", blocksize=512,
-            overview_resampling="NEAREST",
-        )
-    finally:
-        raw_path.unlink(missing_ok=True)
-    with rasterio.open(tif_path) as check:
-        layout = check.tags(ns="IMAGE_STRUCTURE").get("LAYOUT")
-        if layout != "COG":
-            raise RuntimeError(f"Output is not recognized as a Cloud Optimized GeoTIFF: {layout!r}")
+    write_cog(mndwi, valid, transform, crs, tif_path, original.id)
 
     preview = OUT / f"{stem}_preview.png"
     display = np.ma.masked_where(~valid, mndwi)
