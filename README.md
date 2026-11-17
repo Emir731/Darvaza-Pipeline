@@ -1,65 +1,66 @@
-# Darvaza Pipeline
+# Darvaza Watch — processing pipeline
 
-Private automation repository for discovering and publishing satellite observations around the Darvaza gas crater.
-
-## Current automation
-
-The GitHub Actions workflow runs daily at 05:17 UTC and can also be started manually. It currently:
-
-1. Searches Microsoft Planetary Computer for Landsat Collection 2 Level-2 scenes.
-2. Searches Copernicus Data Space STAC for Sentinel-1 GRD and Sentinel-2 L2A scenes.
-3. Optionally retrieves recent VIIRS and MODIS active-fire point detections from NASA FIRMS.
-4. Creates a manifest compatible with the Darvaza Watch frontend.
-5. Validates the manifest and uploads it with any small FIRMS CSV metadata as a workflow artifact.
-6. Publishes the manifest to a separate central data repository when the publishing settings are configured.
-
-**Scientific limitation:** this is discovery and metadata retrieval only. It does not yet download/calibrate full raster scenes, co-register images, create cloud/shadow masks, produce COGs, calculate change maps, or validate change products. The generated manifest records this honestly: `processed_at` is null, `scenes_published` is zero, and change products/time series remain empty. Do not present discovered scenes as processed imagery.
-
-## Required setup for automatic public website feed
-
-Create a separate central data repository (for example `Emir731/Darvaza-Data`) and make it public if the website needs unauthenticated access to its raw manifest. Then open **Settings → Secrets and variables → Actions** in this private pipeline repository and add:
-
-- Repository variable `DATA_REPOSITORY`: central repository in `owner/name` format.
-- Repository secret `DATA_REPO_TOKEN`: fine-grained token with Contents: Read and write access to that central repository only.
-
-Until both exist, the workflow still produces a downloadable manifest artifact but skips central publishing.
-
-Optional:
-- Secret `FIRMS_MAP_KEY`: free NASA FIRMS MAP_KEY. Without it, VIIRS/MODIS FIRMS detection retrieval is skipped while Landsat and Sentinel catalogue searches continue.
-
-The separate `Provider credentials check` workflow is a diagnostic only. CDSE OAuth and NASA Earthdata credentials are not yet used for catalogue discovery. They will be needed when authenticated full-product downloads are implemented.
+Automated discovery and first-pass raster processing for the Darvaza gas crater study area in Turkmenistan. The workflow publishes a manifest and raster products to `Emir731/Darvaza-Data`.
 
 ## Data sources
 
-| Source | Discovery | Current processing |
+| Source | Catalogue / provider | Implemented use |
 |---|---|---|
-| Landsat 8/9 | Public Planetary Computer STAC | Discovery only |
-| Sentinel-1 | Copernicus Data Space STAC | Discovery only; OAuth required for protected product downloads |
-| Sentinel-2 | Copernicus Data Space STAC | Discovery only; OAuth required for protected product downloads |
-| VIIRS | Optional FIRMS NRT point detections | Hotspot CSV only, not a thermal raster |
-| MODIS | Optional FIRMS NRT point detections | Hotspot CSV only, not a thermal raster |
+| Landsat 8/9 Collection 2 Level-2 | Microsoft Planetary Computer | Surface-reflectance MNDWI; QA_PIXEL masking |
+| Sentinel-1 RTC | Microsoft Planetary Computer | VV backscatter converted from linear power to dB |
+| Sentinel-2 L2A | Microsoft Planetary Computer | MNDWI; SCL cloud/shadow/snow masking |
+| VIIRS | NASA FIRMS | Active-fire point detections as CSV metadata, when returned |
+| MODIS | NASA FIRMS | Active-fire point detections as CSV metadata, when returned |
 
-Authentication is provider-specific; Earthdata Login is not universal. Sentinel-2 MSI is optical and has no thermal infrared sensor. FIRMS hotspot detections are not a substitute for calibrated thermal imagery or a crater-temperature estimate.
+NISAR is not used. The `MUSA-ANN1/DancingWithTheSARs` repository is reference material only and is not modified or copied.
 
-## Local run
+## Automated workflow
+
+The daily workflow (`05:17 UTC`) and manual dispatch:
+
+1. Searches STAC catalogues for scenes intersecting the configured AOI.
+2. Signs Planetary Computer asset links and records scene provenance.
+3. Queries the four FIRMS feeds (three VIIRS platforms and MODIS); records empty, unavailable and successful feeds distinctly.
+4. Downloads only the AOI raster windows for up to 12 most recent unique scenes.
+5. Reprojects bands to a common local UTM grid, applies sensor-specific quality masks and calculates MNDWI or Sentinel-1 VV backscatter.
+6. Writes GeoTIFF rasters and PNG previews; records valid-pixel coverage and processing metadata.
+7. Creates last-two-scene pixel-difference products only when sensor, product and raster grid match.
+8. Validates the manifest, runs unit tests, uploads a workflow artifact and publishes manifest plus assets to the data repository feature branch.
+
+## Current scientific limitations
+
+- The AOI is an approximate bounding box and should be refined against authoritative crater geometry before interpreting local measurements.
+- Processing is first-pass. Cloud masks and radiometric handling need independent scientific review.
+- Difference rasters are experimental pixel-value differences, **not validated environmental-change measurements**.
+- Sentinel-1 VV backscatter is not a thermal measurement.
+- FIRMS VIIRS/MODIS detections are coarse-resolution point detections, not calibrated crater-temperature measurements. An empty feed is reported as `no_detections`, not as evidence that the crater is inactive.
+- No thermal time series, crater-temperature estimate, or validated forecast is currently produced.
+- Raster assets are AOI subsets, not complete satellite scenes.
+
+## Repository configuration
+
+In **Settings → Secrets and variables → Actions**:
+
+- Variable `DATA_REPOSITORY`: `Emir731/Darvaza-Data`
+- Secret `DATA_REPO_TOKEN`: fine-grained token with Contents read/write permission on the data repository
+- Secret `FIRMS_MAP_KEY`: NASA FIRMS MAP_KEY
+
+The workflow publishes to `feature/darvaza-3d-observatory`; it does not write to either repository's `main` branch.
+
+## Local checks
 
 ```bash
 python -m pip install -r requirements.txt
 python scripts/discover_scenes.py
 python scripts/validate_manifest.py build/manifest.json
+python scripts/process_rasters.py
+python scripts/validate_manifest.py build/manifest.json
 python -m unittest discover -s tests -v
 ```
 
-Environment variables: `DAYS_BACK` (7–730, default 180), `STAC_LIMIT` (1–500, default 100), `FIRMS_MAP_KEY`, `MANIFEST_OUTPUT`, and `ASSET_OUTPUT`.
+## Outputs
 
-## Website integration
-
-The website reads only the central repository's `manifest.json` through `VITE_DATA_MANIFEST_URL`. It must not call satellite providers directly or contain provider credentials. Relative asset links resolve from the manifest directory. See [docs/manifest-schema.md](docs/manifest-schema.md).
-
-## Security and storage
-
-- Never commit API keys, tokens, passwords, or `.env` files.
-- Store credentials only in GitHub Actions secrets.
-- The workflow never prints credential values or embeds the FIRMS key in public output.
-- Do not commit raw satellite scenes or large rasters to Git. Store COGs in external object storage.
-- Every observation carries scene/source identifiers and provenance.
+- `build/manifest.json`: observations, source health, processing provenance and product references
+- `build/assets/products/<source>/`: AOI GeoTIFFs and PNG previews
+- `build/assets/products/change/`: experimental same-sensor pixel-difference products
+- `build/products/index.json`: processing inventory and per-scene failures
