@@ -294,11 +294,19 @@ def main():
                 "before_scene_id":first["scene_id"],"after_scene_id":last["scene_id"],
                 "method":"same-sensor pixel-aligned index/backscatter difference"})
     data["generated_at"] = utc_now()
-    data["pipeline_runs"].append({"id":"raster-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
-        "source_id":"landsat-c2-l2","started_at":utc_now(),"finished_at":utc_now(),
-        "status":"success" if processed else "partial","stage_reached":"raster_processing",
-        "scenes_discovered":len(candidates),"scenes_published":len(processed),
-        "processing_version":VERSION,"errors":errors})
+    run_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for source_id in sorted({x["source_id"] for x in candidates}):
+        source_candidates = [x for x in candidates if x["source_id"] == source_id]
+        source_processed = [x for x in processed if x["source_id"] == source_id]
+        source_errors = [x for x in errors if x["source_id"] == source_id]
+        run_status = "success" if not source_errors else ("partial" if source_processed else "failed")
+        data["pipeline_runs"].append({
+            "id": f"raster-{source_id}-{run_stamp}", "source_id": source_id,
+            "started_at": utc_now(), "finished_at": utc_now(), "status": run_status,
+            "stage_reached": "raster_processing", "scenes_discovered": len(source_candidates),
+            "scenes_published": len(source_processed), "processing_version": VERSION,
+            "errors": source_errors,
+        })
     manifest_path.write_text(json.dumps(data,indent=2,ensure_ascii=False)+"\n")
     print(f"Raster processing complete: {len(processed)} scenes, {len(data['change_products'])} change products, {len(errors)} errors.")
     return 0 if processed else 2
