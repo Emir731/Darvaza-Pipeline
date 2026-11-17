@@ -320,6 +320,7 @@ def main() -> int:
         ("modis-thermal", "MODIS_NRT", 1000),
     ]
     firms_success_sources = set()
+    firms_failed_sources = set()
     firms_started = datetime.now(timezone.utc)
     for source_id, api_source, resolution in firms_jobs:
         try:
@@ -329,13 +330,17 @@ def main() -> int:
             print(f"OK FIRMS {api_source}: {len(found)} detections")
         except Exception as exc:
             # Never persist request exception text: HTTP errors may include the credential-bearing URL.
+            firms_failed_sources.add(source_id)
             errors.append({"stage": "discovery", "message": f"FIRMS {api_source}: {type(exc).__name__}; request details withheld.", "scene_id": None})
             print(f"FAIL FIRMS {api_source}: {type(exc).__name__}")
     for source_id in ("viirs-375m", "modis-thermal"):
         subset = [x for x in observations if x["source_id"] == source_id and x["processing_version"] == "firms-discovery/0.1"]
         if source_id in firms_success_sources:
-            source_status = "healthy" if subset else "no_detections"
-            run_status = "success" if subset else "empty"
+            if source_id in firms_failed_sources:
+                source_status, run_status = "degraded", "partial"
+            else:
+                source_status = "healthy" if subset else "no_detections"
+                run_status = "success" if subset else "empty"
         elif not os.getenv("FIRMS_MAP_KEY", "").strip():
             source_status, run_status = "not_configured", "skipped"
             print(f"SKIP FIRMS {source_id}: FIRMS_MAP_KEY not configured")
