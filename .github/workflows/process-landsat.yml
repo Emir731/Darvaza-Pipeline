@@ -1,0 +1,49 @@
+name: Process Darvaza Landsat optical scenes
+
+on:
+  workflow_dispatch:
+    inputs:
+      days_back:
+        description: Catalogue lookback window
+        required: false
+        default: "2920"
+      max_scenes:
+        description: Maximum scenes to process
+        required: false
+        default: "12"
+  schedule:
+    - cron: "41 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darvaza-landsat-processing
+  cancel-in-progress: false
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install raster processing dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Process Landsat scenes
+        env:
+          DAYS_BACK: ${{ inputs.days_back || '2920' }}
+          MAX_SCENES: ${{ inputs.max_scenes || '12' }}
+          CLOUD_MAX: "35"
+          PROCESSING_OUTPUT: build/processing
+        run: python scripts/process_landsat.py
+      - name: Upload raster products and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: darvaza-landsat-processing-${{ github.run_id }}
+          path: build/processing/
+          if-no-files-found: error
+          retention-days: 30
