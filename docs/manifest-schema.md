@@ -10,7 +10,7 @@ The website consumes one JSON document named `manifest.json` from the central da
 - `aoi`: AOI identity, WGS84 center and bbox, CRS.
 - `sources`: provider/instrument catalogue and runtime connection status.
 - `observations`: individual scene or explicitly labelled FIRMS detection-day records.
-- `before_after_pairs`, `change_products`: empty until validated raster analysis exists.
+- `before_after_pairs`, `change_products`: same-sensor, same-product, grid-aligned experimental pixel-difference products. They are not scientifically validated environmental-change measurements.
 - `pipeline_runs`: stage, status, counts and errors.
 - `time_series`: null until a validated product produces a time series.
 
@@ -18,9 +18,9 @@ The website consumes one JSON document named `manifest.json` from the central da
 
 Each observation includes `id`, `source_id`, `scene_id`, `acquired_at`, `processed_at`, `processing_version`, cloud and valid-pixel percentages (nullable), CRS, native resolution, quality flags, assets, and provenance.
 
-A catalogue-discovered scene has `processed_at: null`, processing version `catalogue-discovery/0.1`, and a `DISCOVERY_ONLY` quality flag. It must not be presented as a processed or analysed scene.
+A catalogue-discovered scene has `processed_at: null`, processing version `catalogue-discovery/0.1`, and a `DISCOVERY_ONLY` quality flag. A raster-processed scene has a non-null `processed_at`, a processing version, valid-pixel percentage and `PROCESSED_RASTER` flag. Raster processing is first-pass and does not imply independent scientific validation.
 
-FIRMS records are daily point-detection CSVs stored as `metadata` assets. Their quality flag states that they are not a calibrated thermal raster. They must never be interpreted as crater temperature.
+FIRMS records are daily point-detection CSVs stored as `metadata` assets. Their quality flag states that they are not a calibrated thermal raster. They must never be interpreted as crater temperature. A successful query returning no rows is represented as source status `no_detections`; missing credentials use `not_configured`.
 
 ## Asset roles
 
@@ -37,4 +37,4 @@ Every observation carries the pipeline repository URL, commit SHA, Actions run I
 - The Darvaza crater is much smaller than many thermal pixels. Mixed-pixel effects prevent direct interpretation as crater temperature.
 - Optical change requires cloud/shadow masking and season/date matching.
 - SAR change requires calibration, terrain handling, speckle-aware comparison and co-registration.
-- No change product or numerical metric may be published without a documented method, valid-pixel mask, uncertainty note and independent validation.
+- Current difference products are exploratory pixel-value differences only. No physical-change metric, crater-temperature estimate, or forecast is published.
