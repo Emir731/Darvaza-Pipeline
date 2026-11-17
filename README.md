@@ -6,7 +6,7 @@ Automated discovery and first-pass raster processing for the Darvaza gas crater 
 
 | Source | Catalogue / provider | Implemented use |
 |---|---|---|
-| Landsat 8/9 Collection 2 Level-2 | Microsoft Planetary Computer | Surface-reflectance MNDWI and ST_B10 land-surface temperature (Kelvin); QA_PIXEL masking |
+| Landsat 8/9 Collection 2 Level-2 | Microsoft Planetary Computer | Surface-reflectance MNDWI and ST_B10 land-surface temperature (Kelvin, 100 m native thermal grid); QA_PIXEL masking |
 | Sentinel-1 RTC | Microsoft Planetary Computer | VV backscatter converted from linear power to dB |
 | Sentinel-2 L2A | Microsoft Planetary Computer | MNDWI; SCL cloud/shadow/snow masking |
 | VIIRS | NASA FIRMS | Active-fire point detections as CSV metadata, when returned |
@@ -22,7 +22,7 @@ The daily workflow (`05:17 UTC`) and manual dispatch:
 2. Signs Planetary Computer asset links and records scene provenance.
 3. Queries the four FIRMS feeds (three VIIRS platforms and MODIS); records empty, unavailable and successful feeds distinctly.
 4. Downloads only the AOI raster windows for up to 12 most recent unique scenes.
-5. Reprojects bands to a common local UTM grid, applies sensor-specific quality masks and calculates Landsat/Sentinel-2 MNDWI, Landsat ST_B10 surface temperature (Kelvin), or Sentinel-1 VV backscatter.
+5. Reprojects bands to local UTM grids, applies sensor-specific quality masks and calculates Landsat/Sentinel-2 MNDWI, Landsat ST_B10 surface temperature (Kelvin at 100 m native thermal resolution), or Sentinel-1 VV backscatter.
 6. Writes GeoTIFF rasters and PNG previews; records valid-pixel coverage and processing metadata.
 7. Creates last-two-scene pixel-difference products only when sensor, product and raster grid match.
 8. Validates the manifest, runs unit tests, uploads a workflow artifact and publishes manifest plus assets to the data repository feature branch.
