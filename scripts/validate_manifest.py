@@ -9,7 +9,7 @@ REQUIRED_TOP = {"schema_version", "generated_at", "is_sample", "aoi", "sources",
 REQUIRED_SOURCE = {"id", "name", "provider", "instrument", "product_family", "sensing", "has_thermal_band", "auth_method", "repository_url", "status", "last_checked", "last_successful_acquisition", "scene_count"}
 REQUIRED_OBSERVATION = {"id", "source_id", "scene_id", "acquired_at", "processed_at", "processing_version", "cloud_cover_pct", "valid_pixel_pct", "crs", "resolution_m", "quality_flags", "assets", "provenance"}
 REQUIRED_PROVENANCE = {"pipeline_repository", "commit_sha", "run_id", "processing_version", "input_scene_ids", "software", "published_at"}
-VALID_STATUSES = {"not_connected", "pending", "healthy", "degraded", "failing"}
+VALID_STATUSES = {"not_connected", "not_configured", "pending", "healthy", "no_detections", "degraded", "failing"}
 VALID_SENSING = {"optical", "sar", "thermal", "optical_thermal"}
 VALID_ASSET_ROLES = {"thumbnail", "preview", "cog", "mask", "change", "metadata"}
 
@@ -66,7 +66,7 @@ def validate(data):
     for run in data["pipeline_runs"]:
         if run.get("source_id") not in source_ids:
             raise ValueError(f"Unknown source id in pipeline run: {run.get('id')}")
-        if run.get("status") not in {"success", "partial", "failed", "running", "skipped"}:
+        if run.get("status") not in {"success", "partial", "failed", "running", "skipped", "empty"}:
             raise ValueError(f"Invalid pipeline run status: {run.get('id')}")
     return True
 
