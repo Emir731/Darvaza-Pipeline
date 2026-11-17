@@ -65,28 +65,20 @@ def stac_search(endpoint: str, collection: str, *, cloud_max: float | None = Non
         body["query"] = {"eo:cloud_cover": {"lte": cloud_max}}
     url = endpoint.rstrip("/") + "/search"
     items: list[dict] = []
-    for _ in range(3):
-        payload = get_json(url, body=body)
+    request_body: dict | None = body
+    for _ in range(5):
+        payload = get_json(url, body=request_body)
         features = payload.get("features", [])
         if isinstance(features, list):
             items.extend(x for x in features if isinstance(x, dict))
         next_link = next((x for x in payload.get("links", []) if x.get("rel") == "next"), None)
         if not next_link or not next_link.get("href"):
             break
-        # STAC next links may be GET URLs or POST links with a body.
+        url = next_link["href"]
         if next_link.get("method", "GET").upper() == "POST":
-            url = next_link["href"]
-            body = next_link.get("body", {})
+            request_body = next_link.get("body") or {}
         else:
-            payload = get_json(next_link["href"])
-            features = payload.get("features", [])
-            if isinstance(features, list):
-                items.extend(x for x in features if isinstance(x, dict))
-            next_link = next((x for x in payload.get("links", []) if x.get("rel") == "next"), None)
-            if not next_link:
-                break
-            url = next_link["href"]
-            body = {}
+            request_body = None
     # Stable de-duplication by STAC item id.
     return list({str(x.get("id")): x for x in items if x.get("id")}.values())
 
@@ -332,14 +324,14 @@ def main() -> int:
 
     # Discovery success is not processing success: processed count remains zero.
     for source in sources.values():
-        source["repository_url"] = "https://github.com/Emir731/Darvaza-Pipeline"
+        source[repository_url"] = None
     observations.sort(key=lambda x: x["acquired_at"], reverse=True)
     manifest = {
         "schema_version": "1.0.0", "generated_at": iso(datetime.now(timezone.utc)), "is_sample": False,
         "aoi": {
             "id": "darvaza-crater", "name": "Darvaza gas crater", "region": "Ahal",
             "country": "Turkmenistan",
-            "center": {"lat": 40.2525, "lon": 58.4396},
+            "center": {"lat": CONFIG["center"]["latitude"], "lon": CONFIG["center"]["longitude"]},
             "bbox": BBOX, "crs": "EPSG:4326",
         },
         "sources": list(sources.values()), "observations": observations,
