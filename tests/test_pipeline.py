@@ -159,7 +159,7 @@ class PipelineTests(unittest.TestCase):
         class FakeResponse:
             text = ("latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,"
                     "satellite,instrument,confidence,version,bright_ti5,frp,daynight\n"
-                    "40.25,58.44,320,0.4,0.4,2026-11-16,1200,N,VIIRS,n,2,280,1.2,D\n")
+                    "40.2525,58.4396,320,0.4,0.4,2026-11-16,1200,N,VIIRS,n,2,280,1.2,D\n")
             def raise_for_status(self):
                 return None
 
