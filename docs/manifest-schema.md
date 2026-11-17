@@ -18,7 +18,9 @@ The website consumes one JSON document named `manifest.json` from the central da
 
 Each observation includes `id`, `source_id`, `scene_id`, `acquired_at`, `processed_at`, `processing_version`, cloud and valid-pixel percentages (nullable), CRS, native resolution, quality flags, assets, and provenance.
 
-A catalogue-discovered scene has `processed_at: null`, processing version `catalogue-discovery/0.1`, and a `DISCOVERY_ONLY` quality flag. A raster-processed scene has a non-null `processed_at`, a processing version, valid-pixel percentage and `PROCESSED_RASTER` flag. Raster processing is first-pass and does not imply independent scientific validation.
+A catalogue-discovered scene has `processed_at: null`, processing version `catalogue-discovery/0.1`, and a `DISCOVERY_ONLY` quality flag. A raster-processed scene has a non-null `processed_at`, a processing version, valid-pixel percentage, a `products` array, and a `PROCESSED_RASTER` flag. Each product entry reports its name, units, valid-pixel percentage and output grid resolution. Raster processing is first-pass and does not imply independent scientific validation.
+
+Landsat 8/9 scenes may publish both MNDWI and `SURFACE_TEMPERATURE`. The temperature product uses the USGS Collection 2 ST_B10 scale factor (0.00341802) and additive offset (149 K), rejects invalid DN values, and applies the QA_PIXEL clear-sky mask. The output is generated on a 100 m grid to reflect the TIRS native thermal resolution. It represents land-surface temperature, not flame, subsurface-gas, or crater-core temperature. Scenes without valid ST_B10 data may still publish optical products.
 
 FIRMS records are daily point-detection CSVs stored as `metadata` assets. Their quality flag states that they are not a calibrated thermal raster. They must never be interpreted as crater temperature. A successful query returning no rows is represented as source status `no_detections`; missing credentials use `not_configured`.
 
@@ -33,7 +35,7 @@ Every observation carries the pipeline repository URL, commit SHA, Actions run I
 ## Scientific constraints
 
 - Sentinel-2 MSI is multispectral optical imagery; it has no thermal infrared band.
-- Landsat TIRS, VIIRS and MODIS thermal observations have different native spatial resolutions.
+- Landsat TIRS ST_B10 surface temperature is processed at 100 m native thermal resolution; VIIRS and MODIS FIRMS detections are coarse-resolution point observations.
 - The Darvaza crater is much smaller than many thermal pixels. Mixed-pixel effects prevent direct interpretation as crater temperature.
 - Optical change requires cloud/shadow masking and season/date matching.
 - SAR change requires calibration, terrain handling, speckle-aware comparison and co-registration.
