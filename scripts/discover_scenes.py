@@ -1,8 +1,7 @@
 """Discover Darvaza-area satellite observations and emit the public manifest.
 
-This stage performs catalogue discovery only. It deliberately does not claim that scenes
-were downloaded, calibrated, co-registered, or analysed. Those stages remain pending until
-a separately validated raster-processing implementation is added.
+This module performs catalogue discovery and optional FIRMS point-detection retrieval.
+Raster downloads and first-pass processing are handled by scripts/process_rasters.py.
 """
 from __future__ import annotations
 
@@ -230,7 +229,7 @@ def discover_firms(source_id: str, api_source: str, resolution: int) -> tuple[li
         if not day:
             continue
         relative = Path("assets") / "firms" / source_id / f"{date}.csv"
-        path = OUT.parent / relative
+        path = ASSET_ROOT.parent / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         # Persist only the returned AOI CSV; the API key is never written to the output.
         with path.open("w", newline="", encoding="utf-8") as handle:
