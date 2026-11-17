@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+import planetary_computer
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / "config" / "darvaza-aoi.json").read_text())
@@ -278,6 +279,8 @@ def main() -> int:
         started = datetime.now(timezone.utc)
         try:
             items = stac_search(endpoint, collection, cloud_max=cloud)
+            if source_id == "landsat-c2-l2":
+                items = [planetary_computer.sign(i) for i in items]
             found = [x for x in (observation_from_stac(i, source_id, resolution) for i in items) if x]
             observations.extend(found)
             source = sources[source_id]
