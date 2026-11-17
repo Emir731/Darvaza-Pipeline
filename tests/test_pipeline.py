@@ -14,7 +14,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import discover_scenes as pipeline
 import process_rasters as raster_pipeline
 import update_fire_history as fire_history
-import process_rasters as raster_pipeline
 from validate_manifest import validate
 
 
