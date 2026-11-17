@@ -197,6 +197,11 @@ def write_product(obs, product_name, units, array, valid, transform, resolution,
         "processed_at": utc_now(), "processing_version": VERSION,
         "product": product_name, "units": units,
         "valid_pixel_pct": round(valid_pct, 3), "resolution_m": resolution,
+        "quality": {
+            "st_qa_status": (tags or {}).get("st_qa_status"),
+            "interpretation": (tags or {}).get("interpretation"),
+            "uncertainty_screen": (tags or {}).get("project_uncertainty_screen"),
+        },
         "assets": [
             {"id": stem + "-raster", "role": "cog", "href": rel.with_suffix(".tif").as_posix(),
              "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
