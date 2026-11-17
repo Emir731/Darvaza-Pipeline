@@ -1,33 +1,65 @@
 # Darvaza Pipeline
 
-Private automation repository for the Darvaza Watch satellite-data pipeline.
+Private automation repository for discovering and publishing satellite observations around the Darvaza gas crater.
 
-## Security
+## Current automation
 
-- Never commit API keys, access tokens, passwords, or local `.env` files.
-- Store credentials as GitHub Actions repository secrets.
-- Workflows must never print secret values.
-- Public outputs belong in the separate Darvaza data repository, not here.
+The GitHub Actions workflow runs daily at 05:17 UTC and can also be started manually. It currently:
 
-## Planned data sources
+1. Searches Microsoft Planetary Computer for Landsat Collection 2 Level-2 scenes.
+2. Searches Copernicus Data Space STAC for Sentinel-1 GRD and Sentinel-2 L2A scenes.
+3. Optionally retrieves recent VIIRS and MODIS active-fire point detections from NASA FIRMS.
+4. Creates a manifest compatible with the Darvaza Watch frontend.
+5. Validates the manifest and uploads it with any small FIRMS CSV metadata as a workflow artifact.
+6. Publishes the manifest to a separate central data repository when the publishing settings are configured.
 
-| Source | Access | Purpose |
+**Scientific limitation:** this is discovery and metadata retrieval only. It does not yet download/calibrate full raster scenes, co-register images, create cloud/shadow masks, produce COGs, calculate change maps, or validate change products. The generated manifest records this honestly: `processed_at` is null, `scenes_published` is zero, and change products/time series remain empty. Do not present discovered scenes as processed imagery.
+
+## Required setup for automatic public website feed
+
+Create a separate central data repository (for example `Emir731/Darvaza-Data`) and make it public if the website needs unauthenticated access to its raw manifest. Then open **Settings → Secrets and variables → Actions** in this private pipeline repository and add:
+
+- Repository variable `DATA_REPOSITORY`: central repository in `owner/name` format.
+- Repository secret `DATA_REPO_TOKEN`: fine-grained token with Contents: Read and write access to that central repository only.
+
+Until both exist, the workflow still produces a downloadable manifest artifact but skips central publishing.
+
+Optional:
+- Secret `FIRMS_MAP_KEY`: free NASA FIRMS MAP_KEY. Without it, VIIRS/MODIS FIRMS detection retrieval is skipped while Landsat and Sentinel catalogue searches continue.
+
+The separate `Provider credentials check` workflow is a diagnostic only. CDSE OAuth and NASA Earthdata credentials are not yet used for catalogue discovery. They will be needed when authenticated full-product downloads are implemented.
+
+## Data sources
+
+| Source | Discovery | Current processing |
 |---|---|---|
-| Landsat 8/9 | Public STAC / cloud-hosted Collection 2 | Optical and thermal observations |
-| Sentinel-1 | Copernicus Data Space | SAR observations |
-| Sentinel-2 | Copernicus Data Space | Optical observations |
-| VIIRS / MODIS | NASA Earthdata / LAADS | Thermal and fire products |
-| NASA FIRMS | MAP_KEY API | Active-fire detections |
+| Landsat 8/9 | Public Planetary Computer STAC | Discovery only |
+| Sentinel-1 | Copernicus Data Space STAC | Discovery only; OAuth required for protected product downloads |
+| Sentinel-2 | Copernicus Data Space STAC | Discovery only; OAuth required for protected product downloads |
+| VIIRS | Optional FIRMS NRT point detections | Hotspot CSV only, not a thermal raster |
+| MODIS | Optional FIRMS NRT point detections | Hotspot CSV only, not a thermal raster |
 
-## Required repository secrets
+Authentication is provider-specific; Earthdata Login is not universal. Sentinel-2 MSI is optical and has no thermal infrared sensor. FIRMS hotspot detections are not a substitute for calibrated thermal imagery or a crater-temperature estimate.
 
-- `EARTHDATA_TOKEN`
-- `CDSE_CLIENT_ID`
-- `CDSE_CLIENT_SECRET`
-- `FIRMS_MAP_KEY`
+## Local run
 
-The first workflow will only check whether credentials are configured and validate authentication without downloading large imagery.
+```bash
+python -m pip install -r requirements.txt
+python scripts/discover_scenes.py
+python scripts/validate_manifest.py build/manifest.json
+python -m unittest discover -s tests -v
+```
 
-## Status
+Environment variables: `DAYS_BACK` (7–730, default 180), `STAC_LIMIT` (1–500, default 100), `FIRMS_MAP_KEY`, `MANIFEST_OUTPUT`, and `ASSET_OUTPUT`.
 
-Scaffold stage. No satellite scenes have been downloaded or analyzed by this repository yet.
+## Website integration
+
+The website reads only the central repository's `manifest.json` through `VITE_DATA_MANIFEST_URL`. It must not call satellite providers directly or contain provider credentials. Relative asset links resolve from the manifest directory. See [docs/manifest-schema.md](docs/manifest-schema.md).
+
+## Security and storage
+
+- Never commit API keys, tokens, passwords, or `.env` files.
+- Store credentials only in GitHub Actions secrets.
+- The workflow never prints credential values or embeds the FIRMS key in public output.
+- Do not commit raw satellite scenes or large rasters to Git. Store COGs in external object storage.
+- Every observation carries scene/source identifiers and provenance.
