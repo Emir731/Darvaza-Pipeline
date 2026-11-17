@@ -145,7 +145,7 @@ def process_observation(obs):
     elif source == "sentinel-2-l2a":
         required = ("b04","b03","b08","b11","scl")
         resolution = 10
-    elif source == "sentinel-1-grd":
+    elif source == "sentinel-1-rtc":
         required = ("vv",)
         resolution = 10
     else:
@@ -220,7 +220,7 @@ def main():
     manifest_path = Path(os.getenv("MANIFEST_INPUT","build/manifest.json"))
     data = json.loads(manifest_path.read_text())
     candidates = [x for x in data["observations"] if x.get("source_id") in
-                  ("landsat-c2-l2","sentinel-2-l2a","sentinel-1-grd")]
+                  ("landsat-c2-l2","sentinel-2-l2a","sentinel-1-rtc")]
     candidates.sort(key=lambda x: x["acquired_at"], reverse=True)
     processed, errors = [], []
     seen = set()
