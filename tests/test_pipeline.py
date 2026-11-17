@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import discover_scenes as pipeline
 import process_rasters as raster_pipeline
+import update_fire_history as fire_history
 from validate_manifest import validate
 
 
@@ -146,6 +147,40 @@ class PipelineTests(unittest.TestCase):
         result = raster_pipeline.calculate_landsat_surface_temperature([45000])
         self.assertGreater(float(result[0]), 290.0)
         self.assertLess(float(result[0]), 310.0)
+
+    def test_landsat_st_qa_applies_project_uncertainty_screen(self):
+        result = raster_pipeline.landsat_st_uncertainty_mask([0, 100, 300, 301, -9999, float("nan")])
+        self.assertEqual(result.tolist(), [True, True, True, False, False, False])
+
+    def test_firms_history_keeps_checked_zero_detection_days(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "manifest.json"
+            previous = root / "previous.json"
+            output = root / "history.json"
+            manifest.write_text(json.dumps({
+                "fire_detection_summary": {
+                    "checked_at": "2026-11-17T05:00:00Z",
+                    "feeds": {
+                        "VIIRS_SNPP_NRT": {
+                            "status": "checked",
+                            "daily": [
+                                {"date": "2026-11-16", "detections": 0},
+                                {"date": "2026-11-17", "detections": 2}
+                            ]
+                        },
+                        "MODIS_NRT": {"status": "failed"}
+                    }
+                }
+            }), encoding="utf-8")
+            previous.write_text(json.dumps({"feeds": {"VIIRS_SNPP_NRT": [
+                {"date": "2026-11-15", "detections": 1}
+            ]}}), encoding="utf-8")
+            result = fire_history.update_history(manifest, previous, output)
+            rows = result["feeds"]["VIIRS_SNPP_NRT"]
+            self.assertEqual([row["detections"] for row in rows], [1, 0, 2])
+            self.assertNotIn("MODIS_NRT", result["feeds"])
+            self.assertTrue(output.is_file())
 
     def test_vv_backscatter_converts_linear_power_to_db(self):
         result = raster_pipeline.calculate_vv_db([1.0, 0.1, 0.0, -32768.0, float("nan")])
