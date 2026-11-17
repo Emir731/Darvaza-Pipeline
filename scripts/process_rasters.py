@@ -389,14 +389,15 @@ def main():
         source_candidates = [x for x in candidates if x["source_id"] == source_id]
         source_processed = [x for x in processed if x["source_id"] == source_id]
         source_errors = [x for x in errors if x["source_id"] == source_id]
-        run_status = "success" if not source_errors else ("partial" if source_processed else "failed")
+        source_warnings = [w for w in warnings if w["source_id"] == source_id]
+        run_status = "success" if not source_errors and not source_warnings else ("partial" if source_processed else "failed")
         data["pipeline_runs"].append({
             "id": f"raster-{source_id}-{run_stamp}", "source_id": source_id,
             "started_at": utc_now(), "finished_at": utc_now(), "status": run_status,
             "stage_reached": "raster_processing", "scenes_discovered": len(source_candidates),
             "scenes_published": len({x["observation_id"] for x in source_processed}), "processing_version": VERSION,
             "errors": source_errors,
-            "warnings": [w for w in warnings if w["source_id"] == source_id],
+            "warnings": source_warnings,
         })
     manifest_path.write_text(json.dumps(data,indent=2,ensure_ascii=False)+"\n")
     print(f"Raster processing complete: {len({x['observation_id'] for x in processed})} scenes, {len(processed)} raster products, {len(data['change_products'])} change products, {len(errors)} scene errors, {len(warnings)} product warnings.")
