@@ -475,7 +475,12 @@ def main():
                 delta, mask, delta_stats = calculate_change(x, y)
             except ValueError:
                 continue
-            valid_pct = float(mask.mean() * 100)
+            inside_aoi = aoi_pixel_mask(a.shape, a.transform)
+            mask &= inside_aoi
+            if not mask.any():
+                continue
+            delta = np.where(mask, delta, np.nan).astype("float32")
+            valid_pct = float(mask.sum() / max(int(inside_aoi.sum()), 1) * 100)
             if valid_pct < MIN_VALID: continue
             slug = source_id+"-"+product.lower()+"-change"
             rel = Path("assets")/"products"/"change"/(slug+".tif")
@@ -507,8 +512,8 @@ def main():
     data["scientific_validation"] = {
         "temperature": {
             "status": "not_independently_validated",
-            "method": "Landsat Collection 2 ST_B10 with ST_QA uncertainty screening",
-            "note": "No in-situ crater-surface temperature logger or scale-matched independent reference is currently available. Coarse MODIS/ERA5-Land context must not be treated as point validation for this small AOI."
+            "method": "Landsat Collection 2 ST_B10; ST_QA screening only when the catalogue exposes the uncertainty asset",
+            "note": "No in-situ crater-surface temperature logger or scale-matched independent reference is currently available. Some catalogue scenes do not expose ST_QA, so those products are not uncertainty-screened. Coarse MODIS/ERA5-Land context must not be treated as point validation for this small AOI."
         },
         "boundary": {
             "status": "visual_review_only",
