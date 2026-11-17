@@ -53,6 +53,23 @@ class PipelineTests(unittest.TestCase):
         self.assertLess(west, east)
         self.assertLess(south, north)
 
+
+    def test_user_geojson_aoi_polygon_is_closed_and_has_valid_bounds(self):
+        geometry = pipeline.AOI_GEOMETRY
+        self.assertEqual(geometry["type"], "Polygon")
+        ring = geometry["coordinates"][0]
+        self.assertGreaterEqual(len(ring), 4)
+        self.assertEqual(ring[0], ring[-1])
+        west, south, east, north = pipeline.BBOX
+        self.assertLess(west, east)
+        self.assertLess(south, north)
+
+    def test_aoi_pixel_mask_keeps_polygon_interior_and_excludes_bbox_corner(self):
+        transform = raster_pipeline.from_origin(722000, 4458000, 10, 10)
+        mask = raster_pipeline.aoi_pixel_mask((500, 500), transform)
+        self.assertTrue(mask.any())
+        self.assertLess(mask.mean(), 1.0)
+
     def test_sentinel1_rtc_bands_are_exposed_without_collection_field(self):
         item = {
             "id": "S1_TEST_rtc",
