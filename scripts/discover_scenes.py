@@ -103,7 +103,7 @@ def thumbnail_asset(item: dict, source_id: str) -> list[dict]:
                 break
     # Keep only named scientific bands; never publish arbitrary ancillary assets.
     band_names = {
-        "landsat-c2-l2": {"red", "green", "blue", "nir08", "swir16", "swir22", "qa_pixel", "qa_radsat", "lwir11"},
+        "landsat-c2-l2": {"red", "green", "blue", "nir08", "swir16", "swir22", "qa_pixel", "qa_radsat", "lwir11", "ST_QA", "st_qa"},
         "sentinel-2-l2a": {"B02", "B03", "B04", "B08", "B11", "B12", "SCL", "AOT", "WVP"},
         "sentinel-1-rtc": {"VV", "VH", "vv", "vh"},
     }
@@ -128,6 +128,26 @@ def observation_from_stac(item: dict, source_id: str, resolution: int) -> dict |
     scene_id = str(item.get("id") or "")
     if not acquired or not scene_id:
         return None
+    # STAC bbox searches can return scenes that only overlap the rectangle.
+    # Drop scenes whose actual footprint misses the user-drawn crater polygon.
+    geometry = item.get("geometry")
+    if AOI_SHAPE is not None and isinstance(geometry, dict):
+        try:
+            if not AOI_SHAPE.intersects(shape(geometry)):
+                return None
+        except Exception:
+            pass
+    if source_id == "landsat-c2-l2":
+        parts = scene_id.split("_")
+        tile = parts[2] if len(parts) > 2 else "unknown"
+        comparison_group = "landsat-wrs-" + tile
+    elif source_id == "sentinel-2-l2a":
+        tile = next((part for part in scene_id.split("_") if len(part) == 6 and part.startswith("T")), None)
+        comparison_group = "sentinel2-" + tile if tile else None
+    else:
+        relative = props.get("sat:relative_orbit")
+        direction = props.get("sat:orbit_state")
+        comparison_group = "sentinel1-" + str(relative) + "-" + str(direction) if relative is not None and direction else None
     cloud = props.get("eo:cloud_cover")
     try:
         cloud = float(cloud) if cloud is not None else None
@@ -146,6 +166,7 @@ def observation_from_stac(item: dict, source_id: str, resolution: int) -> dict |
         "valid_pixel_pct": None,
         "crs": crs,
         "resolution_m": resolution,
+        "comparison_group": comparison_group,
         "quality_flags": [{
             "code": "DISCOVERY_ONLY",
             "severity": "info",
@@ -330,16 +351,23 @@ def main() -> int:
     ]
     firms_success_sources = set()
     firms_failed_sources = set()
+    firms_feed_results = {}
     firms_started = datetime.now(timezone.utc)
     for source_id, api_source, resolution in firms_jobs:
         try:
             found, skipped = discover_firms(source_id, api_source, resolution)
+            if skipped:
+                firms_feed_results[api_source] = {"status": "not_configured", "detections": None}
+                print(f"SKIP FIRMS {api_source}: {skipped}")
+                continue
             observations.extend(found)
             firms_success_sources.add(source_id)
+            firms_feed_results[api_source] = {"status": "checked", "detections": len(found)}
             print(f"OK FIRMS {api_source}: {len(found)} detections")
         except Exception as exc:
             # Never persist request exception text: HTTP errors may include the credential-bearing URL.
             firms_failed_sources.add(source_id)
+            firms_feed_results[api_source] = {"status": "failed", "detections": None}
             errors.append({"stage": "discovery", "message": f"FIRMS {api_source}: {type(exc).__name__}; request details withheld.", "scene_id": None})
             print(f"FAIL FIRMS {api_source}: {type(exc).__name__}")
     for source_id in ("viirs-375m", "modis-thermal"):
@@ -369,6 +397,22 @@ def main() -> int:
             "errors": [],
         })
 
+    # Explicit daily zero/non-zero counts distinguish "checked, no detections"
+    # from a feed that was not checked or was unavailable.
+    checked_dates = [(NOW.date() - timedelta(days=offset)).isoformat() for offset in reversed(range(5))]
+    for source_id, api_source, _resolution in firms_jobs:
+        result = firms_feed_results.get(api_source, {"status": "not_configured", "detections": None})
+        if result["status"] == "checked":
+            result["daily"] = []
+            for date in checked_dates:
+                count = sum(1 for obs in observations
+                            if obs["source_id"] == source_id
+                            and obs["scene_id"].startswith(api_source + "-")
+                            and obs["acquired_at"].startswith(date))
+                result["daily"].append({"date": date, "detections": count})
+        result["source_id"] = source_id
+        firms_feed_results[api_source] = result
+
     # Discovery success is not processing success: processed count remains zero.
     observations.sort(key=lambda x: x["acquired_at"], reverse=True)
     manifest = {
@@ -380,6 +424,10 @@ def main() -> int:
             "bbox": BBOX, "geometry": AOI_GEOMETRY, "crs": "EPSG:4326",
         },
         "sources": list(sources.values()), "observations": observations,
+        "fire_detection_summary": {
+            "checked_at": iso(NOW), "lookback_days": 5,
+            "feeds": firms_feed_results
+        },
         "before_after_pairs": [], "change_products": [], "pipeline_runs": runs,
         "time_series": {"thermal_activity": None, "crater_footprint": None, "surface_change": None},
     }
