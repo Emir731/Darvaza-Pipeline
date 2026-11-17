@@ -101,7 +101,7 @@ def thumbnail_asset(item: dict, source_id: str) -> list[dict]:
     band_names = {
         "landsat-c2-l2": {"red", "green", "blue", "nir08", "swir16", "swir22", "qa_pixel", "qa_radsat", "lwir11"},
         "sentinel-2-l2a": {"B02", "B03", "B04", "B08", "B11", "B12", "SCL", "AOT", "WVP"},
-        "sentinel-1-grd": {"VV", "VH", "vv", "vh"},
+        "sentinel-1-rtc": {"VV", "VH", "vv", "vh"},
     }
     # STAC search responses may omit the collection field on individual items;
     # use the collection selected by the discovery job rather than relying on it.
