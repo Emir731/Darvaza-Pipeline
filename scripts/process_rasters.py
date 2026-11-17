@@ -170,13 +170,14 @@ def calculate_vv_db(vv):
     return result
 
 
-def write_product(obs, product_name, units, array, valid, transform, resolution, cmap, limits, tags=None, aoi_mask=None):
+def write_product(obs, product_name, units, array, valid, transform, resolution, cmap, limits, tags=None, aoi_mask=None, diagnostic=None):
     """Write one independently quality-screened raster product and preview."""
     result = np.where(valid, array, np.nan).astype("float32")
     denominator = int(np.count_nonzero(aoi_mask)) if aoi_mask is not None else valid.size
     valid_pct = float(np.count_nonzero(valid) / max(denominator, 1) * 100)
     if valid_pct < MIN_VALID:
-        raise ValueError(f"{product_name}: valid AOI pixels {valid_pct:.1f}% below threshold {MIN_VALID:.1f}%")
+        detail = f"; {diagnostic}" if diagnostic else ""
+        raise ValueError(f"{product_name}: valid AOI pixels {valid_pct:.1f}% below threshold {MIN_VALID:.1f}%{detail}")
     slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in obs["scene_id"])
     product_slug = product_name.lower().replace(" ", "_")
     stem = f"{slug}_{product_slug}"
@@ -244,12 +245,20 @@ def process_observation(obs, warnings=None):
         swir = arrays["swir16"] * 0.0000275 - 0.2
         mndwi = calculate_mndwi(green, swir)
         mndwi_valid = clear & np.isfinite(mndwi)
+        aoi_count = max(int(inside_aoi.sum()), 1)
+        source_coverage = 100 * float((np.isfinite(arrays["green"]) & np.isfinite(arrays["swir16"]) & inside_aoi).sum()) / aoi_count
+        clear_coverage = 100 * float(clear.sum()) / aoi_count
+        mndwi_diagnostic = (
+            f"source-data coverage inside boundary={source_coverage:.1f}%; "
+            f"clear-pixel coverage after QA mask={clear_coverage:.1f}%. "
+            "Low source coverage suggests scene-edge/nodata overlap; good source coverage but low clear coverage suggests cloud/shadow/snow/fill masking."
+        )
         try:
             products.append(write_product(
                 obs, "MNDWI", "unitless", mndwi, mndwi_valid, transform, resolution,
                 "BrBG", (-1, 1),
                 {"method": "Landsat Collection 2 surface reflectance; (Green-SWIR1)/(Green+SWIR1)"},
-                aoi_mask=inside_aoi,
+                aoi_mask=inside_aoi, diagnostic=mndwi_diagnostic,
             ))
         except ValueError as exc:
             warnings.append({"scene_id": obs["scene_id"], "source_id": source,
@@ -275,8 +284,17 @@ def process_observation(obs, warnings=None):
                 temperature_k = calculate_landsat_surface_temperature(thermal_dn)
                 thermal_inside_aoi = aoi_pixel_mask(temperature_k.shape, thermal_transform)
                 uncertainty_ok = landsat_st_uncertainty_mask(st_qa)
-                thermal_valid = (landsat_clear_mask(thermal_qa) & np.isfinite(temperature_k)
-                                 & uncertainty_ok & thermal_inside_aoi)
+                thermal_clear = landsat_clear_mask(thermal_qa) & thermal_inside_aoi
+                thermal_valid = thermal_clear & np.isfinite(temperature_k) & uncertainty_ok
+                thermal_count = max(int(thermal_inside_aoi.sum()), 1)
+                thermal_source_pct = 100 * float((np.isfinite(thermal_dn) & thermal_inside_aoi).sum()) / thermal_count
+                thermal_clear_pct = 100 * float(thermal_clear.sum()) / thermal_count
+                thermal_uncertainty_pct = 100 * float((uncertainty_ok & thermal_inside_aoi).sum()) / thermal_count
+                thermal_diagnostic = (
+                    f"thermal source coverage={thermal_source_pct:.1f}%; clear QA coverage={thermal_clear_pct:.1f}%; "
+                    f"ST_QA <= 3 K coverage={thermal_uncertainty_pct:.1f}%. "
+                    "This separates missing source pixels, cloud/quality masking and high uncertainty."
+                )
                 products.append(write_product(
                     obs, "SURFACE_TEMPERATURE", "K", temperature_k, thermal_valid,
                     thermal_transform, thermal_resolution, "inferno", (250, 340),
@@ -289,7 +307,7 @@ def process_observation(obs, warnings=None):
                         "st_qa_scale": "0.01 K",
                         "project_uncertainty_screen": "ST_QA <= 3.0 K; project QC threshold, not an official USGS threshold",
                     },
-                    aoi_mask=thermal_inside_aoi,
+                    aoi_mask=thermal_inside_aoi, diagnostic=thermal_diagnostic,
                 ))
             except Exception as exc:
                 # A missing/invalid ST product must not discard a valid optical index.
@@ -307,12 +325,20 @@ def process_observation(obs, warnings=None):
         clear = sentinel2_clear_mask(arrays["scl"]) & inside_aoi
         mndwi = calculate_mndwi(arrays["b03"], arrays["b11"])
         valid = clear & np.isfinite(mndwi)
+        aoi_count = max(int(inside_aoi.sum()), 1)
+        source_coverage = 100 * float((np.isfinite(arrays["b03"]) & np.isfinite(arrays["b11"]) & inside_aoi).sum()) / aoi_count
+        clear_coverage = 100 * float(clear.sum()) / aoi_count
+        mndwi_diagnostic = (
+            f"source-data coverage inside boundary={source_coverage:.1f}%; "
+            f"clear-pixel coverage after SCL mask={clear_coverage:.1f}%. "
+            "Low source coverage suggests scene-edge/nodata overlap; low clear coverage suggests cloud, shadow, snow or invalid SCL classes."
+        )
         try:
             products.append(write_product(
                 obs, "MNDWI", "unitless", mndwi, valid, transform, resolution,
                 "BrBG", (-1, 1),
                 {"method": "Sentinel-2 L2A; (Green-SWIR1)/(Green+SWIR1); output grid follows 20 m SWIR1 band"},
-                aoi_mask=inside_aoi,
+                aoi_mask=inside_aoi, diagnostic=mndwi_diagnostic,
             ))
         except ValueError as exc:
             warnings.append({"scene_id": obs["scene_id"], "source_id": source,
