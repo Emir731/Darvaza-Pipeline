@@ -39,7 +39,7 @@ def utc_now():
 
 
 def asset_map(obs):
-    return {a.get("band"): a.get("href") for a in obs.get("assets", [])
+    return {str(a.get("band")).lower(): a.get("href") for a in obs.get("assets", [])
             if a.get("band") and a.get("href")}
 
 
@@ -95,7 +95,7 @@ def process_observation(obs):
         required = ("red","green","nir08","swir16","qa_pixel")
         resolution = 30
     elif source == "sentinel-2-l2a":
-        required = ("B04","B03","B08","B11","SCL")
+        required = ("b04","b03","b08","b11","scl")
         resolution = 10
     elif source == "sentinel-1-grd":
         required = ("vv",)
@@ -123,9 +123,9 @@ def process_observation(obs):
         product_name, units, cmap, limits = "MNDWI", "unitless", "BrBG", (-1,1)
         valid &= np.isfinite(index) & (green+swir > 0)
     elif source == "sentinel-2-l2a":
-        scl = arrays["SCL"].astype("uint8")
+        scl = arrays["scl"].astype("uint8")
         valid &= np.isfinite(scl) & ~np.isin(scl, [0,1,3,8,9,10,11])
-        red, green, nir, swir = (arrays[k] for k in ("B04","B03","B08","B11"))
+        red, green, nir, swir = (arrays[k] for k in ("b04","b03","b08","b11"))
         index = (green-swir) / (green+swir+1e-6)
         product_name, units, cmap, limits = "MNDWI", "unitless", "BrBG", (-1,1)
         valid &= np.isfinite(index)
