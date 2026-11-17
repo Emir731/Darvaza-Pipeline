@@ -99,6 +99,36 @@ def save_preview(path, array, title, cmap="viridis", vmin=None, vmax=None):
     plt.close(fig)
 
 
+def landsat_clear_mask(qa):
+    qa = np.asarray(qa, dtype="float32")
+    qa_bits = np.nan_to_num(qa, nan=1).astype("uint16")
+    return np.isfinite(qa) & ((qa_bits & 63) == 0)
+
+
+def sentinel2_clear_mask(scl):
+    scl = np.asarray(scl, dtype="float32")
+    classes = np.nan_to_num(scl, nan=0).astype("uint8")
+    return np.isfinite(scl) & ~np.isin(classes, [0, 1, 3, 8, 9, 10, 11])
+
+
+def calculate_mndwi(green, swir):
+    green = np.asarray(green, dtype="float32")
+    swir = np.asarray(swir, dtype="float32")
+    denominator = green + swir
+    result = np.full(np.broadcast_shapes(green.shape, swir.shape), np.nan, dtype="float32")
+    valid = np.isfinite(green) & np.isfinite(swir) & np.isfinite(denominator) & (np.abs(denominator) > 1e-6)
+    np.divide(green - swir, denominator, out=result, where=valid)
+    return result
+
+
+def calculate_vv_db(vv):
+    vv = np.asarray(vv, dtype="float32")
+    valid = np.isfinite(vv) & (vv > 0) & (vv != -32768)
+    result = np.full(vv.shape, np.nan, dtype="float32")
+    result[valid] = 10 * np.log10(vv[valid])
+    return result
+
+
 def process_observation(obs):
     source = obs["source_id"]
     bands = asset_map(obs)
@@ -123,31 +153,35 @@ def process_observation(obs):
         arrays[key] = arr
     valid = np.ones_like(arrays[required[0]], dtype=bool)
     if source == "landsat-c2-l2":
-        qa = np.nan_to_num(arrays["qa_pixel"], nan=1).astype("uint16")
         # QA_PIXEL: fill, dilated cloud, cirrus, cloud, cloud shadow, snow.
-        valid &= np.isfinite(qa) & ((qa & 63) == 0)
+        valid &= landsat_clear_mask(arrays["qa_pixel"])
         red = arrays["red"] * 0.0000275 - 0.2
         green = arrays["green"] * 0.0000275 - 0.2
         nir = arrays["nir08"] * 0.0000275 - 0.2
         swir = arrays["swir16"] * 0.0000275 - 0.2
-        index = (green-swir) / (green+swir+1e-6)
+        index = calculate_mndwi(green, swir)
         product_name, units, cmap, limits = "MNDWI", "unitless", "BrBG", (-1,1)
-        valid &= np.isfinite(index) & (green+swir > 0)
+        valid &= np.isfinite(index)
     elif source == "sentinel-2-l2a":
-        scl = np.nan_to_num(arrays["scl"], nan=0).astype("uint8")
-        valid &= np.isfinite(scl) & ~np.isin(scl, [0,1,3,8,9,10,11])
+        valid &= sentinel2_clear_mask(arrays["scl"])
         red, green, nir, swir = (arrays[k] for k in ("b04","b03","b08","b11"))
-        index = (green-swir) / (green+swir+1e-6)
+        index = calculate_mndwi(green, swir)
         product_name, units, cmap, limits = "MNDWI", "unitless", "BrBG", (-1,1)
         valid &= np.isfinite(index)
     else:
         vv = arrays["vv"]
-        valid &= np.isfinite(vv) & (vv > 0) & (vv != -32768)
-        index = 10*np.log10(np.maximum(vv,1e-8))
+        index = calculate_vv_db(vv)
+        valid &= np.isfinite(index)
         product_name, units, cmap, limits = "VV_BACKSCATTER", "dB", "gray", (-25,5)
     result = np.where(valid, index, np.nan).astype("float32")
     valid_pct = float(valid.mean()*100)
     if valid_pct < MIN_VALID:
+        if source == "landsat-c2-l2":
+            qa_pct = float(landsat_clear_mask(arrays["qa_pixel"]).mean() * 100)
+            index_pct = float(np.isfinite(calculate_mndwi(
+                arrays["green"] * 0.0000275 - 0.2,
+                arrays["swir16"] * 0.0000275 - 0.2)).mean() * 100)
+            print(f"DIAGNOSTIC {obs['scene_id']}: QA-clear={qa_pct:.2f}%, MNDWI-finite={index_pct:.2f}%, final-valid={valid_pct:.2f}%")
         raise ValueError(f"Valid AOI pixels {valid_pct:.1f}% below threshold {MIN_VALID:.1f}%")
     slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in obs["scene_id"])
     rel = Path("assets") / "products" / source / slug
