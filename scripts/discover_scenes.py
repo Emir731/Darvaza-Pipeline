@@ -308,7 +308,8 @@ def main() -> int:
             observations.extend(found)
             firms_ok = True
         except Exception as exc:
-            errors.append({"stage": "discovery", "message": f"FIRMS {api_source}: {type(exc).__name__}: {str(exc)[:200]}", "scene_id": None})
+            # Never persist request exception text: HTTP errors may include the credential-bearing URL.
+            errors.append({"stage": "discovery", "message": f"FIRMS {api_source}: {type(exc).__name__}; request details withheld.", "scene_id": None})
             print(f"FAIL FIRMS {api_source}: {type(exc).__name__}")
     if firms_ok:
         for source_id in ("viirs-375m", "modis-thermal"):
