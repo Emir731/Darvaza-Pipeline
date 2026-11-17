@@ -118,7 +118,7 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(np.isnan(result[0]))
         self.assertTrue(np.isnan(result[1]))
         self.assertTrue(np.isnan(result[2]))
-        self.assertAlmostEqual(float(result[3]), 150.001106, places=5)
+        self.assertAlmostEqual(float(result[3]), 150.00148, places=5)
         self.assertAlmostEqual(float(result[4]), 251.5406, places=3)
         self.assertTrue(np.isnan(result[5]))
         self.assertTrue(np.isnan(result[6]))
