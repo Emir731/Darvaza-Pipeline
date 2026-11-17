@@ -44,8 +44,12 @@ def compute_mndwi(green_dn, swir_dn, qa_pixel):
     g_mask = np.ma.getmaskarray(green_ma)
     s_mask = np.ma.getmaskarray(swir_ma)
     q_mask = np.ma.getmaskarray(qa_ma)
-    g = np.asarray(green_ma.filled(np.nan), dtype=np.float32) * 0.0000275 - 0.2
-    s = np.asarray(swir_ma.filled(np.nan), dtype=np.float32) * 0.0000275 - 0.2
+    g = np.asarray(green_ma.data, dtype=np.float32).copy()
+    s = np.asarray(swir_ma.data, dtype=np.float32).copy()
+    g[g_mask] = np.nan
+    s[s_mask] = np.nan
+    g = g * 0.0000275 - 0.2
+    s = s * 0.0000275 - 0.2
     qa = np.asarray(qa_ma.filled(1), dtype=np.uint16)
 
     bad_qa = np.zeros(qa.shape, dtype=bool)
