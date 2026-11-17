@@ -44,23 +44,21 @@ def asset_map(obs):
 
 
 def read_band(href, bounds, resolution, resampling=Resampling.bilinear):
-    with rasterio.Env(AWS_NO_SIGN_REQUEST="YES"):\n      with rasterio.open(href) as src:
-        transformer = Transformer.from_crs("EPSG:4326", src.crs, always_xy=True)
-        west, south = transformer.transform(bounds[0], bounds[1])
-        east, north = transformer.transform(bounds[2], bounds[3])
-        # Reproject to one fixed local grid so date pairs are pixel-aligned.
-        tw = Transformer.from_crs("EPSG:4326", TARGET_CRS, always_xy=True)
-        x0, y0 = tw.transform(bounds[0], bounds[1])
-        x1, y1 = tw.transform(bounds[2], bounds[3])
-        left, right = min(x0, x1), max(x0, x1)
-        bottom, top = min(y0, y1), max(y0, y1)
-        width = max(1, int(np.ceil((right-left)/resolution)))
-        height = max(1, int(np.ceil((top-bottom)/resolution)))
-        transform = from_origin(left, top, resolution, resolution)
-        with WarpedVRT(src, crs=TARGET_CRS, transform=transform,
-                       width=width, height=height, resampling=resampling) as vrt:
-            data = vrt.read(1, masked=True)
-            return np.asarray(data.filled(np.nan), dtype="float32"), transform, vrt.nodata
+    # Sentinel-1 COGs are public S3 objects; Landsat URLs are signed at discovery.
+    with rasterio.Env(AWS_NO_SIGN_REQUEST="YES"):
+        with rasterio.open(href) as src:
+            tw = Transformer.from_crs("EPSG:4326", TARGET_CRS, always_xy=True)
+            x0, y0 = tw.transform(bounds[0], bounds[1])
+            x1, y1 = tw.transform(bounds[2], bounds[3])
+            left, right = min(x0, x1), max(x0, x1)
+            bottom, top = min(y0, y1), max(y0, y1)
+            width = max(1, int(np.ceil((right-left)/resolution)))
+            height = max(1, int(np.ceil((top-bottom)/resolution)))
+            transform = from_origin(left, top, resolution, resolution)
+            with WarpedVRT(src, crs=TARGET_CRS, transform=transform,
+                           width=width, height=height, resampling=resampling) as vrt:
+                data = vrt.read(1, masked=True)
+                return np.asarray(data.filled(np.nan), dtype="float32"), transform, vrt.nodata
 
 
 def save_raster(path, array, transform, resolution, tags=None):
