@@ -90,6 +90,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ vars.DATA_REPOSITORY }}
+          ref: feature/darvaza-3d-observatory
           token: ${{ secrets.DATA_REPO_TOKEN }}
           path: central-data
           persist-credentials: true
