@@ -165,15 +165,15 @@ SOURCE_BASE = [
         "id": "landsat-c2-l2", "name": "Landsat 8/9", "provider": "USGS / NASA",
         "instrument": "OLI / TIRS (OLI-2 / TIRS-2)", "product_family": "Collection 2 Level-2",
         "sensing": "optical_thermal", "has_thermal_band": True,
-        "auth_method": "Public STAC catalogue; scene downloads may require provider access",
+        "auth_method": "Microsoft Planetary Computer STAC; signed public COG assets",
         "repository_url": None, "status": "not_connected", "last_checked": None,
         "last_successful_acquisition": None, "scene_count": None, "native_resolution_m": 30,
     },
     {
-        "id": "sentinel-1-grd", "name": "Sentinel-1", "provider": "ESA / Copernicus",
-        "instrument": "C-SAR", "product_family": "IW GRD (VV/VH)",
+        "id": "sentinel-1-rtc", "name": "Sentinel-1", "provider": "ESA / Copernicus",
+        "instrument": "C-SAR", "product_family": "RTC backscatter (VV/VH)",
         "sensing": "sar", "has_thermal_band": False,
-        "auth_method": "Copernicus Data Space STAC catalogue; product download may require OAuth2",
+        "auth_method": "Microsoft Planetary Computer STAC; signed public COG assets",
         "repository_url": None, "status": "not_connected", "last_checked": None,
         "last_successful_acquisition": None, "scene_count": None, "native_resolution_m": 10,
     },
@@ -273,7 +273,7 @@ def main() -> int:
 
     jobs = [
         ("landsat-c2-l2", "https://planetarycomputer.microsoft.com/api/stac/v1", "landsat-c2-l2", 30, 80),
-        ("sentinel-1-grd", "https://planetarycomputer.microsoft.com/api/stac/v1", "sentinel-1-rtc", 10, None),
+        ("sentinel-1-rtc", "https://planetarycomputer.microsoft.com/api/stac/v1", "sentinel-1-rtc", 10, None),
         ("sentinel-2-l2a", "https://planetarycomputer.microsoft.com/api/stac/v1", "sentinel-2-l2a", 10, 80),
     ]
     for source_id, endpoint, collection, resolution, cloud in jobs:
