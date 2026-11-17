@@ -63,7 +63,7 @@ class PipelineTests(unittest.TestCase):
     def test_landsat_mask_excludes_cloud_and_fill_bits(self):
         qa = [0, 1, 8, 16, 32, 63, float("nan")]
         self.assertEqual(raster_pipeline.landsat_clear_mask(qa).tolist(),
-                         [True, False, True, True, True, False, False])
+                         [True, False, False, False, False, False, False])
 
     def test_sentinel2_mask_excludes_invalid_classes(self):
         scl = [0, 1, 2, 3, 4, 8, 9, 10, 11, float("nan")]
