@@ -48,6 +48,17 @@ class PipelineTests(unittest.TestCase):
         self.assertLess(west, east)
         self.assertLess(south, north)
 
+    def test_sentinel1_rtc_bands_are_exposed_without_collection_field(self):
+        item = {
+            "id": "S1_TEST_rtc",
+            "assets": {
+                "vv": {"href": "https://example.invalid/vv.tif", "type": "image/tiff"},
+                "vh": {"href": "https://example.invalid/vh.tif", "type": "image/tiff"},
+            },
+        }
+        assets = pipeline.thumbnail_asset(item, "sentinel-1-grd")
+        self.assertEqual({x["band"] for x in assets}, {"vv", "vh"})
+
     def test_valid_empty_manifest(self):
         self.assertTrue(validate(self.manifest))
 
