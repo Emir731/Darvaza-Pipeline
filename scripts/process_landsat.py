@@ -19,6 +19,7 @@ import planetary_computer
 import rasterio
 from pystac_client import Client
 from rasterio.mask import mask
+from rasterio.shutil import copy as rio_copy
 from rasterio.warp import transform_geom
 from shapely.geometry import box, mapping
 
@@ -121,13 +122,14 @@ def process_scene(original):
     date = acquired.date().isoformat()
     stem = f"{date}_{original.id}".replace("/", "_")
     OUT.mkdir(parents=True, exist_ok=True)
-    tif_path = OUT / f"{stem}_mndwi.tif"
+    raw_path = OUT / f"{stem}_temporary.tif"
+    tif_path = OUT / f"{stem}_mndwi_cog.tif"
     profile = {
         "driver": "GTiff", "height": mndwi.shape[0], "width": mndwi.shape[1],
         "count": 1, "dtype": "float32", "crs": crs, "transform": transform,
         "nodata": -9999.0, "compress": "deflate", "tiled": True,
     }
-    with rasterio.open(tif_path, "w", **profile) as dst:
+    with rasterio.open(raw_path, "w", **profile) as dst:
         dst.write(np.where(valid, mndwi, -9999.0).astype("float32"), 1)
         dst.update_tags(
             product="MNDWI",
@@ -137,6 +139,18 @@ def process_scene(original):
             scientific_status="exploratory_not_independently_validated",
             source_scene_id=original.id,
         )
+    try:
+        rio_copy(
+            raw_path, tif_path, driver="COG",
+            compress="DEFLATE", blocksize=512,
+            overview_resampling="NEAREST",
+        )
+    finally:
+        raw_path.unlink(missing_ok=True)
+    with rasterio.open(tif_path) as check:
+        layout = check.tags(ns="IMAGE_STRUCTURE").get("LAYOUT")
+        if layout != "COG":
+            raise RuntimeError(f"Output is not recognized as a Cloud Optimized GeoTIFF: {layout!r}")
 
     preview = OUT / f"{stem}_preview.png"
     display = np.ma.masked_where(~valid, mndwi)
@@ -154,7 +168,7 @@ def process_scene(original):
         "acquired_at": acquired.isoformat(),
         "cloud_cover_pct": original.properties.get("eo:cloud_cover"),
         "valid_pixel_pct": round(valid_pct, 2),
-        "geotiff": tif_path.name,
+        "cog": tif_path.name,
         "preview": preview.name,
         "method": "Landsat C2 L2 green/SWIR1 MNDWI; QA_PIXEL bits 0-5 masked",
         "status": "exploratory_optical_index",
