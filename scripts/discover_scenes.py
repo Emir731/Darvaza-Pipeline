@@ -84,23 +84,37 @@ def stac_search(endpoint: str, collection: str, *, cloud_max: float | None = Non
 
 
 def thumbnail_asset(item: dict) -> list[dict]:
+    """Expose browse assets plus source raster assets needed by the processing stage."""
     assets = item.get("assets") or {}
+    output: list[dict] = []
     for key in ("thumbnail", "rendered_preview", "preview", "visual"):
         asset = assets.get(key)
+        if isinstance(asset, dict) and asset.get("href"):
+            href = str(asset["href"])
+            media = str(asset.get("type") or "").lower()
+            if media.startswith("image/") or href.lower().split("?")[0].endswith((".jpg", ".jpeg", ".png", ".webp")):
+                output.append({"id": f"{item.get('id')}-{key}", "role": "thumbnail",
+                    "href": href, "media_type": media or "image/jpeg",
+                    "title": f"Catalogue thumbnail ({key})"})
+                break
+    # Keep only named scientific bands; never publish arbitrary ancillary assets.
+    band_names = {
+        "landsat-c2-l2": {"red", "green", "blue", "nir08", "swir16", "swir22", "qa_pixel", "qa_radsat", "lwir11"},
+        "sentinel-2-l2a": {"B02", "B03", "B04", "B08", "B11", "B12", "SCL", "AOT", "WVP"},
+        "sentinel-1-grd": {" VV", "VH", "vv", "vh", "measurement", "data"},
+    }
+    collection = str(item.get("collection") or "")
+    for key, asset in assets.items():
         if not isinstance(asset, dict) or not asset.get("href"):
             continue
-        media = str(asset.get("type") or "").lower()
-        href = str(asset["href"])
-        if media.startswith("image/") or href.lower().split("?")[0].endswith((".jpg", ".jpeg", ".png", ".webp")):
-            return [{
-                "id": f"{item.get('id')}-{key}",
-                "role": "thumbnail",
-                "href": href,
-                "media_type": media or "image/jpeg",
-                "title": f"Catalogue thumbnail ({key})",
-            }]
-    return []
-
+        normalized = str(key).strip()
+        allowed = band_names.get(collection, set())
+        if normalized not in allowed:
+            continue
+        output.append({"id": f"{item.get('id')}-{normalized}", "role": "metadata",
+            "href": str(asset["href"]), "media_type": str(asset.get("type") or "image/tiff"),
+            "title": f"Source raster asset ({normalized})", "band": normalized})
+    return output
 
 def observation_from_stac(item: dict, source_id: str, resolution: int) -> dict | None:
     props = item.get("properties") or {}
