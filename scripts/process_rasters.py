@@ -198,7 +198,10 @@ def process_observation(obs, warnings=None):
         resolution = 10
     else:
         return products
-    if any(k not in bands for k in required):
+    missing = [k for k in required if k not in bands]
+    if missing:
+        warnings.append({"scene_id": obs["scene_id"], "source_id": source,
+                         "product": "SCENE", "reason": "Missing required assets: " + ", ".join(missing)})
         return products
 
     arrays, transform = {}, None
@@ -259,6 +262,9 @@ def process_observation(obs, warnings=None):
                                  "product": "SURFACE_TEMPERATURE",
                                  "reason": f"{type(exc).__name__}: {str(exc)[:180]}"})
                 print(f"THERMAL-SKIP {obs['scene_id']}: {type(exc).__name__}: {str(exc)[:180]}")
+        else:
+            warnings.append({"scene_id": obs["scene_id"], "source_id": source,
+                             "product": "SURFACE_TEMPERATURE", "reason": "ST_B10/lwir11 asset unavailable"})
 
     elif source == "sentinel-2-l2a":
         clear = sentinel2_clear_mask(arrays["scl"])
