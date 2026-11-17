@@ -74,6 +74,25 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(raster_pipeline.sentinel2_clear_mask(scl).tolist(),
                          [False, False, True, False, True, False, False, False, False, False])
 
+    def test_unmasked_landsat_qa_read_preserves_zero_clear_pixels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "qa.tif"
+            profile = {
+                "driver": "GTiff", "height": 100, "width": 100, "count": 1,
+                "dtype": "uint16", "crs": "EPSG:4326",
+                "transform": raster_pipeline.from_origin(58.40, 40.28, 0.0008, 0.0006),
+                "nodata": 0,
+            }
+            with raster_pipeline.rasterio.open(path, "w", **profile) as dataset:
+                dataset.write(np.zeros((100, 100), dtype="uint16"), 1)
+            values, _, _ = raster_pipeline.read_band(
+                str(path), [58.40, 40.22, 58.48, 40.28], 30,
+                raster_pipeline.Resampling.nearest, masked=False,
+            )
+            self.assertTrue(np.isfinite(values).any())
+            self.assertTrue(np.all(values[np.isfinite(values)] == 0))
+            self.assertTrue(raster_pipeline.landsat_clear_mask(values).any())
+
     def test_mndwi_uses_valid_denominator(self):
         result = raster_pipeline.calculate_mndwi([0.3, 0.1, 0.2], [0.1, 0.3, -0.2])
         self.assertAlmostEqual(float(result[0]), 0.5, places=5)
