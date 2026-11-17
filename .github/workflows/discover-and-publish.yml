@@ -98,13 +98,17 @@ jobs:
       - name: Publish manifest to central repository
         if: steps.central.outputs.configured == 'true'
         run: |
-          mkdir -p central-data/assets
+          mkdir -p central-data/assets central-data/products
           cp build/manifest.json central-data/manifest.json
+          # Remove stale raster products from older runs before publishing the
+          # exact product set referenced by this manifest.
+          rm -rf central-data/assets/products
           if [ -d build/assets ]; then cp -R build/assets/. central-data/assets/; fi
+          if [ -f build/products/index.json ]; then cp build/products/index.json central-data/products/index.json; fi
           cd central-data
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add manifest.json assets
+          git add manifest.json assets products
           if git diff --cached --quiet; then
             echo "No manifest changes to publish."
           else
