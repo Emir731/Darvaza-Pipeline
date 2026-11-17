@@ -66,17 +66,22 @@ jobs:
           report = json.loads((root / "processing-report.json").read_text())
           assert report["processed_count"] > 0, "No scenes were processed"
           assert report["processed_count"] == len(report["results"])
+          product_count = 0
           for row in report["results"]:
-              tif = root / row["cog"]
-              png = root / row["preview"]
-              assert tif.is_file() and tif.stat().st_size > 0, f"Missing COG: {tif}"
-              assert png.is_file() and png.stat().st_size > 0, f"Missing preview: {png}"
-              with rasterio.open(tif) as ds:
-                  assert ds.count == 1 and ds.width > 0 and ds.height > 0
-                  assert ds.crs is not None and ds.nodata == -9999.0
-                  assert ds.tags().get("product") == "MNDWI"
-                  assert ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") == "COG"
-          print(f"PASS: validated {report['processed_count']} real COG products")
+              assert row["products"], f"No products recorded for {row['scene_id']}"
+              for key, product in row["products"].items():
+                  tif = root / product["cog"]
+                  png = root / product["preview"]
+                  assert tif.is_file() and tif.stat().st_size > 0, f"Missing COG: {tif}"
+                  assert png.is_file() and png.stat().st_size > 0, f"Missing preview: {png}"
+                  with rasterio.open(tif) as ds:
+                      assert ds.count == 1 and ds.width > 0 and ds.height > 0
+                      assert ds.crs is not None and ds.nodata == -9999.0
+                      assert ds.tags().get("product") == product["label"].upper().replace(" ", "_")
+                      assert ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") == "COG"
+                  product_count += 1
+          assert product_count > report["processed_count"], "Expected multiple products per processed scene"
+          print(f"PASS: validated {product_count} real COG products across {report['processed_count']} scenes")
           PY
       - name: Upload raster products and report
         uses: actions/upload-artifact@v4
