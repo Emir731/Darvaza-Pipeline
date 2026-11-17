@@ -41,8 +41,6 @@ jobs:
         env:
           DAYS_BACK: ${{ github.event.inputs.days_back || '180' }}
           FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
-          GITHUB_SHA: ${{ github.sha }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
           MANIFEST_OUTPUT: build/manifest.json
           ASSET_OUTPUT: build/assets
         run: python scripts/discover_scenes.py
