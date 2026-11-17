@@ -1,7 +1,7 @@
 """Download and process real AOI raster windows from discovered STAC assets.
 
 Only products with successfully read source pixels are emitted. This first production
-adapter supports Landsat C2 L2, Sentinel-2 L2A and Sentinel-1 GRD COG assets.
+adapter supports Landsat C2 L2, Sentinel-2 L2A and Sentinel-1 RTC COG assets.
 """
 from __future__ import annotations
 
