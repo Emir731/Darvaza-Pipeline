@@ -56,8 +56,8 @@ class PublishingTests(unittest.TestCase):
             source = root / "source"
             assets = root / "central" / "assets" / "landsat-processing"
             source.mkdir()
-            (source / "scene_cog.tif").write_bytes(b"fake-cog-placeholder")
-            (source / "scene_preview.png").write_bytes(b"fake-png-placeholder")
+            for name in ("scene_ndvi_cog.tif", "scene_ndvi_preview.png", "scene_lst_cog.tif", "scene_lst_preview.png"):
+                (source / name).write_bytes(b"fake-raster-placeholder")
             manifest_path = root / "central" / "manifest.json"
             manifest_path.parent.mkdir(parents=True)
             manifest_path.write_text(json.dumps(self.manifest()))
@@ -67,22 +67,29 @@ class PublishingTests(unittest.TestCase):
                 "selected_count": 1, "processed_count": 1, "failed_count": 0,
                 "results": [{
                     "scene_id": "scene-1", "valid_pixel_pct": 91.25,
-                    "cog": "scene_cog.tif", "preview": "scene_preview.png",
                     "acquired_at": "2026-11-01T00:00:00Z",
+                    "products": {
+                        "ndvi": {"label": "NDVI", "valid_pixel_pct": 92.0, "cog": "scene_ndvi_cog.tif", "preview": "scene_ndvi_preview.png"},
+                        "lst": {"label": "Land surface temperature", "valid_pixel_pct": 81.0, "cog": "scene_lst_cog.tif", "preview": "scene_lst_preview.png"},
+                    },
+                    "product_failures": [],
                 }],
                 "failures": [],
             }))
             result = publish(manifest_path, report_path, source, assets)
             self.assertEqual(result["published_count"], 1)
             self.assertEqual(result["unmatched_count"], 0)
-            self.assertTrue((assets / "scene-1_mndwi_cog.tif").is_file())
+            self.assertTrue((assets / "scene-1_ndvi_cog.tif").is_file())
+            self.assertTrue((assets / "scene-1_lst_cog.tif").is_file())
             saved = json.loads(manifest_path.read_text())
             obs = saved["observations"][0]
             self.assertEqual(obs["valid_pixel_pct"], 91.25)
-            self.assertEqual(obs["processing_version"], "landsat-mndwi/0.1")
+            self.assertEqual(obs["processing_version"], "landsat-environmental/0.2")
+            self.assertEqual(obs["thermal_valid_pixel_pct"], 81.0)
             self.assertIsNotNone(obs["processed_at"])
             self.assertNotIn("DISCOVERY_ONLY", [x["code"] for x in obs["quality_flags"]])
             self.assertEqual({x["role"] for x in obs["assets"]}, {"preview", "cog"})
+            self.assertIn("LAND_SURFACE_TEMP_NOT_FIRE_TEMP", [x["code"] for x in obs["quality_flags"]])
             self.assertEqual(saved["pipeline_runs"][-1]["status"], "success")
 
     def test_refuses_to_publish_without_manifest_match(self):
@@ -99,7 +106,7 @@ class PublishingTests(unittest.TestCase):
                 "generated_at": "2026-11-18T00:00:00Z",
                 "results": [{
                     "scene_id": "not-in-manifest", "valid_pixel_pct": 90,
-                    "cog": "cog.tif", "preview": "preview.png",
+                    "products": {"ndvi": {"cog": "cog.tif", "preview": "preview.png"}},
                 }],
                 "failures": [], "failed_count": 0,
             }))
