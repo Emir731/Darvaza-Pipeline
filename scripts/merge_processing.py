@@ -1,0 +1,126 @@
+"""Preserve published raster products when the discovery workflow refreshes the catalogue."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from validate_manifest import validate
+
+PROCESSING_PREFIXES = ("landsat-environmental/", "landsat-mndwi/")
+
+
+def is_processed(observation: dict) -> bool:
+    return bool(
+        observation.get("processed_at")
+        and str(observation.get("processing_version", "")).startswith(PROCESSING_PREFIXES)
+    )
+
+
+def merge(previous: dict, current: dict) -> dict:
+    current_observations = current.setdefault("observations", [])
+    current_by_key = {
+        (item.get("source_id"), item.get("scene_id")): item
+        for item in current_observations
+    }
+    preserved = 0
+    appended = 0
+
+    for old in previous.get("observations", []):
+        if not is_processed(old):
+            continue
+        key = (old.get("source_id"), old.get("scene_id"))
+        new = current_by_key.get(key)
+        if new is None:
+            current_observations.append(old)
+            current_by_key[key] = old
+            appended += 1
+            continue
+
+        for field in (
+            "processed_at", "processing_version", "valid_pixel_pct",
+            "optical_valid_pixel_pct", "thermal_valid_pixel_pct",
+        ):
+            if field in old:
+                new[field] = old[field]
+
+        # Keep fresh catalogue thumbnails and the already-published preview/COG assets.
+        assets_by_id = {
+            asset.get("id"): asset
+            for asset in new.get("assets", [])
+            if asset.get("id")
+        }
+        for asset in old.get("assets", []):
+            if asset.get("role") in {"preview", "cog"} and asset.get("id"):
+                assets_by_id[asset["id"]] = asset
+        new["assets"] = list(assets_by_id.values())
+
+        flags_by_code = {
+            flag.get("code"): flag
+            for flag in new.get("quality_flags", [])
+            if flag.get("code") and flag.get("code") != "DISCOVERY_ONLY"
+        }
+        for flag in old.get("quality_flags", []):
+            if flag.get("code") and flag.get("code") != "DISCOVERY_ONLY":
+                flags_by_code[flag["code"]] = flag
+        new["quality_flags"] = list(flags_by_code.values())
+
+        old_provenance = old.get("provenance", {})
+        provenance = new.setdefault("provenance", {})
+        for field in ("processing_version", "published_at"):
+            if old_provenance.get(field):
+                provenance[field] = old_provenance[field]
+        preserved += 1
+
+    current_runs = current.setdefault("pipeline_runs", [])
+    current_run_ids = {run.get("id") for run in current_runs}
+    for run in previous.get("pipeline_runs", []):
+        if (
+            str(run.get("processing_version", "")).startswith(PROCESSING_PREFIXES)
+            and run.get("id") not in current_run_ids
+        ):
+            current_runs.append(run)
+
+    for field in ("before_after_pairs", "change_products"):
+        if not current.get(field) and previous.get(field):
+            current[field] = previous[field]
+
+    old_series = previous.get("time_series") or {}
+    new_series = current.setdefault("time_series", {})
+    for key, value in old_series.items():
+        if new_series.get(key) is None and value is not None:
+            new_series[key] = value
+
+    validate(current)
+    return {
+        "manifest": current,
+        "preserved_observations": preserved,
+        "appended_historical_observations": appended,
+        "preserved_processing_runs": sum(
+            str(run.get("processing_version", "")).startswith(PROCESSING_PREFIXES)
+            for run in current_runs
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--previous", required=True, type=Path)
+    parser.add_argument("--current", required=True, type=Path)
+    args = parser.parse_args()
+    previous = json.loads(args.previous.read_text(encoding="utf-8"))
+    current = json.loads(args.current.read_text(encoding="utf-8"))
+    result = merge(previous, current)
+    args.current.write_text(
+        json.dumps(result["manifest"], indent=2) + "\n", encoding="utf-8"
+    )
+    del result["manifest"]
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
