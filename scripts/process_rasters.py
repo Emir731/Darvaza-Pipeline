@@ -44,7 +44,7 @@ def asset_map(obs):
 
 
 def read_band(href, bounds, resolution, resampling=Resampling.bilinear):
-    with rasterio.open(href) as src:
+    with rasterio.Env(AWS_NO_SIGN_REQUEST="YES"):\n      with rasterio.open(href) as src:
         transformer = Transformer.from_crs("EPSG:4326", src.crs, always_xy=True)
         west, south = transformer.transform(bounds[0], bounds[1])
         east, north = transformer.transform(bounds[2], bounds[3])
