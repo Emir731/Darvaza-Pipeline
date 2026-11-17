@@ -32,7 +32,7 @@ AOI = json.loads((ROOT / "config/darvaza-aoi.json").read_text())
 OUT = Path(os.getenv("PROCESS_OUTPUT", "build"))
 BBOX = AOI["bbox_wgs84"]
 TARGET_CRS = "EPSG:32640"
-VERSION = "raster-products/1.0"
+VERSION = "raster-products/1.1"
 MAX_SCENES = int(os.getenv("PROCESS_MAX_SCENES", "12"))
 MIN_VALID = float(os.getenv("MIN_VALID_PIXEL_PCT", "15"))
 
@@ -133,7 +133,8 @@ def calculate_landsat_surface_temperature(dn):
     """Convert Landsat Collection 2 ST_B10 DN to Kelvin; zero is fill."""
     dn = np.asarray(dn, dtype="float32")
     result = np.full(dn.shape, np.nan, dtype="float32")
-    valid = np.isfinite(dn) & (dn > 0)
+    # USGS Collection 2 ST_B10 valid DN range starts at 293; lower values are fill/invalid.
+    valid = np.isfinite(dn) & (dn >= 293) & (dn <= 65535)
     result[valid] = dn[valid] * 0.00341802 + 149.0
     return result
 
