@@ -330,8 +330,6 @@ def main() -> int:
         print("SKIP FIRMS: FIRMS_MAP_KEY not configured")
 
     # Discovery success is not processing success: processed count remains zero.
-    for source in sources.values():
-        source[repository_url"] = None
     observations.sort(key=lambda x: x["acquired_at"], reverse=True)
     manifest = {
         "schema_version": "1.0.0", "generated_at": iso(datetime.now(timezone.utc)), "is_sample": False,
