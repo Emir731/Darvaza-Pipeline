@@ -71,7 +71,7 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
                     "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
                     "title": f"Cloud Optimized GeoTIFF · {label}",
                 },
-            )
+            ])
 
         if not new_assets:
             unmatched.append(scene_id)
