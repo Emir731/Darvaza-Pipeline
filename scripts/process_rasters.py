@@ -182,7 +182,8 @@ def write_product(obs, product_name, units, array, valid, transform, resolution,
     }
 
 
-def process_observation(obs):
+def process_observation(obs, warnings=None):
+    warnings = warnings if warnings is not None else []
     source = obs["source_id"]
     bands = asset_map(obs)
     products = []
@@ -222,6 +223,8 @@ def process_observation(obs):
                 {"method": "Landsat Collection 2 surface reflectance; (Green-SWIR1)/(Green+SWIR1)"},
             ))
         except ValueError as exc:
+            warnings.append({"scene_id": obs["scene_id"], "source_id": source,
+                             "product": "MNDWI", "reason": str(exc)})
             print(f"PRODUCT-SKIP {obs['scene_id']} MNDWI: {exc}")
 
         # Planetary Computer's lwir11 asset is Landsat Collection 2 ST_B10.
@@ -252,6 +255,9 @@ def process_observation(obs):
                 ))
             except Exception as exc:
                 # A missing/invalid ST product must not discard a valid optical index.
+                warnings.append({"scene_id": obs["scene_id"], "source_id": source,
+                                 "product": "SURFACE_TEMPERATURE",
+                                 "reason": f"{type(exc).__name__}: {str(exc)[:180]}"})
                 print(f"THERMAL-SKIP {obs['scene_id']}: {type(exc).__name__}: {str(exc)[:180]}")
 
     elif source == "sentinel-2-l2a":
@@ -265,6 +271,8 @@ def process_observation(obs):
                 {"method": "Sentinel-2 L2A; (Green-SWIR1)/(Green+SWIR1)"},
             ))
         except ValueError as exc:
+            warnings.append({"scene_id": obs["scene_id"], "source_id": source,
+                             "product": "MNDWI", "reason": str(exc)})
             print(f"PRODUCT-SKIP {obs['scene_id']} MNDWI: {exc}")
 
     else:
@@ -277,6 +285,8 @@ def process_observation(obs):
                 {"method": "Sentinel-1 RTC VV linear power converted to dB"},
             ))
         except ValueError as exc:
+            warnings.append({"scene_id": obs["scene_id"], "source_id": source,
+                             "product": "VV_BACKSCATTER", "reason": str(exc)})
             print(f"PRODUCT-SKIP {obs['scene_id']} VV_BACKSCATTER: {exc}")
     return products
 
@@ -287,7 +297,7 @@ def main():
     candidates = [x for x in data["observations"] if x.get("source_id") in
                   ("landsat-c2-l2","sentinel-2-l2a","sentinel-1-rtc")]
     candidates.sort(key=lambda x: x["acquired_at"], reverse=True)
-    processed, errors = [], []
+    processed, errors, warnings = [], [], []
     seen = set()
     for obs in candidates:
         key = (obs["source_id"], obs["scene_id"])
@@ -295,7 +305,7 @@ def main():
         seen.add(key)
         if not asset_map(obs): continue
         try:
-            results = process_observation(obs)
+            results = process_observation(obs, warnings)
             if results: processed.extend(results)
         except Exception as exc:
             errors.append({"scene_id":obs["scene_id"],"source_id":obs["source_id"],
@@ -308,7 +318,8 @@ def main():
         {"generated_at":utc_now(),"processing_version":VERSION,
          "processed_count":len(processed),
          "processed_scene_count":len({x["observation_id"] for x in processed}),
-         "products":processed,"errors":errors},
+         "products":processed,"errors":errors,
+         "warning_count":len(warnings),"warnings":warnings},
         indent=2)+"\n")
     # Update only observations for which real raster output exists.
     by_id = {x["observation_id"]:x for x in processed}
@@ -379,9 +390,10 @@ def main():
             "stage_reached": "raster_processing", "scenes_discovered": len(source_candidates),
             "scenes_published": len({x["observation_id"] for x in source_processed}), "processing_version": VERSION,
             "errors": source_errors,
+            "warnings": [w for w in warnings if w["source_id"] == source_id],
         })
     manifest_path.write_text(json.dumps(data,indent=2,ensure_ascii=False)+"\n")
-    print(f"Raster processing complete: {len({x['observation_id'] for x in processed})} scenes, {len(processed)} raster products, {len(data['change_products'])} change products, {len(errors)} scene errors.")
+    print(f"Raster processing complete: {len({x['observation_id'] for x in processed})} scenes, {len(processed)} raster products, {len(data['change_products'])} change products, {len(errors)} scene errors, {len(warnings)} product warnings.")
     return 0 if processed else 2
 
 
