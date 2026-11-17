@@ -56,7 +56,7 @@ def compute_mndwi(green_dn, swir_dn, qa_pixel):
     valid = (
         ~(g_mask | s_mask | q_mask | bad_qa)
         & np.isfinite(g) & np.isfinite(s)
-        & (np.abs(denominator) > 1e-6)
+        & (np.abs(denominator) > 1e-4)
     )
     result = np.full(g.shape, np.nan, dtype=np.float32)
     result[valid] = (g[valid] - s[valid]) / denominator[valid]
