@@ -6,9 +6,9 @@ Automated discovery and first-pass raster processing for the Darvaza gas crater 
 
 | Source | Catalogue / provider | Implemented use |
 |---|---|---|
-| Landsat 8/9 Collection 2 Level-2 | Microsoft Planetary Computer | Surface-reflectance MNDWI and ST_B10 land-surface temperature (Kelvin, 100 m native thermal grid); QA_PIXEL masking |
+| Landsat 8/9 Collection 2 Level-2 | Microsoft Planetary Computer | Surface-reflectance MNDWI and ST_B10 land-surface temperature (Kelvin, about 100 m thermal detail); QA_PIXEL and ST_QA uncertainty screening |
 | Sentinel-1 RTC | Microsoft Planetary Computer | VV backscatter converted from linear power to dB |
-| Sentinel-2 L2A | Microsoft Planetary Computer | MNDWI; SCL cloud/shadow/snow masking |
+| Sentinel-2 L2A | Microsoft Planetary Computer | MNDWI on the native 20 m SWIR1 grid; SCL cloud/shadow/snow masking |
 | VIIRS | NASA FIRMS | Active-fire point detections as CSV metadata, when returned |
 | MODIS | NASA FIRMS | Active-fire point detections as CSV metadata, when returned |
 
@@ -20,24 +20,24 @@ The daily workflow (`05:17 UTC`) and manual dispatch:
 
 1. Searches STAC catalogues for scenes intersecting the configured AOI.
 2. Signs Planetary Computer asset links and records scene provenance.
-3. Queries the four FIRMS feeds (three VIIRS platforms and MODIS); records empty, unavailable and successful feeds distinctly.
+3. Queries the four FIRMS feeds (three VIIRS platforms and MODIS); records checked-zero, unavailable and unconfigured states distinctly, plus daily counts.
 4. Downloads only the AOI raster windows for up to 12 most recent unique scenes.
 5. Reprojects bands to local UTM grids, applies sensor-specific quality masks and calculates Landsat/Sentinel-2 MNDWI, Landsat ST_B10 surface temperature (Kelvin at 100 m native thermal resolution), or Sentinel-1 VV backscatter.
 6. Writes GeoTIFF rasters and PNG previews; records valid-pixel coverage and processing metadata.
-7. Creates last-two-scene pixel-difference products only when sensor, product and raster grid match.
+7. Creates exploratory differences only for the same sensor/product and same Landsat path/row, Sentinel-2 tile or Sentinel-1 relative orbit/pass; grid equality alone is not treated as validation.
 8. Validates the manifest, runs unit tests, uploads a workflow artifact and publishes manifest plus assets to the data repository feature branch.
 
 ## Current scientific limitations
 
-- The AOI is an approximate bounding box and should be refined against authoritative crater geometry before interpreting local measurements.
-- Processing is first-pass. Cloud masks and radiometric handling need independent scientific review.
-- Difference rasters are experimental pixel-value differences, **not validated environmental-change measurements**.
+- The AOI is the user-drawn GeoJSON polygon, not a surveyed boundary. The website can display it over satellite imagery for visual review, but this is not a field-survey comparison.
+- Processing is first-pass. Landsat ST_QA uncertainty is screened at <=3 K (a project-selected QC cutoff, not a USGS rule); the product still needs independent validation.
+- Difference rasters are exploratory pixel-value differences, **not validated environmental-change measurements**. Sub-pixel co-registration, stable-target noise analysis and independent reference checks remain outstanding.
 - Sentinel-1 VV backscatter is not a thermal measurement.
-- FIRMS VIIRS/MODIS detections are coarse-resolution point detections, not calibrated crater-temperature measurements. An empty feed is reported as `no_detections`, not as evidence that the crater is inactive.
-- Landsat ST_B10 provides an atmospheric-corrected land-surface-temperature product in Kelvin at 30 m where the source scene contains valid ST data. It is not a direct measurement of the flame, subsurface gas, or crater-core temperature.
+- FIRMS VIIRS/MODIS detections are coarse-resolution hotspot detections, not calibrated crater-temperature measurements. A checked zero is saved in `fire-detection-history.json`; it does not prove that no heat source exists. Daily history accumulates only while scheduled publishing succeeds.
+- Landsat ST_B10 provides an atmospheric-corrected land-surface-temperature product in Kelvin. Thermal detail is approximately 100 m; a 30 m display grid must not be interpreted as 30 m thermal resolution. It is not a direct measurement of flame, subsurface gas, or crater-core temperature.
 - Raster assets are AOI subsets, not complete satellite scenes.
 
-## Repository configuration
+## Validation status and limits\n\nThe pipeline publishes an explicit `scientific_validation` status. Temperature is marked `not_independently_validated` because there is no in-situ crater-surface logger or scale-matched reference. The boundary is marked `visual_review_only` because no survey control points were supplied. Change products remain `exploratory_only` until co-registration and independent reference validation are completed.\n\n## Repository configuration
 
 In **Settings → Secrets and variables → Actions**:
 
