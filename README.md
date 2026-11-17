@@ -6,7 +6,7 @@ Automated discovery and first-pass raster processing for the Darvaza gas crater 
 
 | Source | Catalogue / provider | Implemented use |
 |---|---|---|
-| Landsat 8/9 Collection 2 Level-2 | Microsoft Planetary Computer | Surface-reflectance MNDWI and ST_B10 land-surface temperature (Kelvin, about 100 m thermal detail); QA_PIXEL and ST_QA uncertainty screening |
+| Landsat 8/9 Collection 2 Level-2 | Microsoft Planetary Computer | Surface-reflectance MNDWI and ST_B10 land-surface temperature (Kelvin, about 100 m thermal detail); QA_PIXEL masking and ST_QA uncertainty screening when the catalogue exposes that optional band; otherwise uncertainty is explicitly marked unavailable |
 | Sentinel-1 RTC | Microsoft Planetary Computer | VV backscatter converted from linear power to dB |
 | Sentinel-2 L2A | Microsoft Planetary Computer | MNDWI on the native 20 m SWIR1 grid; SCL cloud/shadow/snow masking |
 | VIIRS | NASA FIRMS | Active-fire point detections as CSV metadata, when returned |
@@ -30,7 +30,7 @@ The daily workflow (`05:17 UTC`) and manual dispatch:
 ## Current scientific limitations
 
 - The AOI is the user-drawn GeoJSON polygon, not a surveyed boundary. The website can display it over satellite imagery for visual review, but this is not a field-survey comparison.
-- Processing is first-pass. Landsat ST_QA uncertainty is screened at <=3 K (a project-selected QC cutoff, not a USGS rule); the product still needs independent validation.
+- Processing is first-pass. Landsat ST_QA uncertainty is screened at <=3 K when supplied (a project-selected QC cutoff, not a USGS rule). Some catalogue scenes do not expose ST_QA; those temperature products are retained with an explicit uncertainty-unavailable flag and still need independent validation.
 - Difference rasters are exploratory pixel-value differences, **not validated environmental-change measurements**. Sub-pixel co-registration, stable-target noise analysis and independent reference checks remain outstanding.
 - Sentinel-1 VV backscatter is not a thermal measurement.
 - FIRMS VIIRS/MODIS detections are coarse-resolution hotspot detections, not calibrated crater-temperature measurements. A checked zero is saved in `fire-detection-history.json`; it does not prove that no heat source exists. Daily history accumulates only while scheduled publishing succeeds.
