@@ -267,7 +267,7 @@ def process_observation(obs, warnings=None):
 
         # Planetary Computer's lwir11 asset is Landsat Collection 2 ST_B10.
         # USGS scaling: Kelvin = DN * 0.00341802 + 149.0; zero is fill.
-        if "lwir11" in bands and "st_qa" in bands:
+        if "lwir11" in bands:
             try:
                 # Landsat TIRS has ~100 m native thermal resolution; do not
                 # misrepresent the 30 m resampled delivery grid as 30 m thermal detail.
@@ -278,22 +278,32 @@ def process_observation(obs, warnings=None):
                 thermal_qa, _, _ = read_band(
                     bands["qa_pixel"], BBOX, thermal_resolution, Resampling.nearest, masked=False
                 )
-                st_qa, _, _ = read_band(
-                    bands["st_qa"], BBOX, thermal_resolution, Resampling.nearest, masked=True
-                )
                 temperature_k = calculate_landsat_surface_temperature(thermal_dn)
                 thermal_inside_aoi = aoi_pixel_mask(temperature_k.shape, thermal_transform)
-                uncertainty_ok = landsat_st_uncertainty_mask(st_qa)
+                st_qa_available = "st_qa" in bands
+                if st_qa_available:
+                    st_qa, _, _ = read_band(
+                        bands["st_qa"], BBOX, thermal_resolution, Resampling.nearest, masked=True
+                    )
+                    uncertainty_ok = landsat_st_uncertainty_mask(st_qa)
+                else:
+                    # The Planetary Computer item may not expose the optional
+                    # ST_QA band. Keep the LST estimate, but disclose that its
+                    # per-pixel uncertainty could not be screened.
+                    uncertainty_ok = np.ones(temperature_k.shape, dtype=bool)
                 thermal_clear = landsat_clear_mask(thermal_qa) & thermal_inside_aoi
                 thermal_valid = thermal_clear & np.isfinite(temperature_k) & uncertainty_ok
                 thermal_count = max(int(thermal_inside_aoi.sum()), 1)
                 thermal_source_pct = 100 * float((np.isfinite(thermal_dn) & thermal_inside_aoi).sum()) / thermal_count
                 thermal_clear_pct = 100 * float(thermal_clear.sum()) / thermal_count
-                thermal_uncertainty_pct = 100 * float((uncertainty_ok & thermal_inside_aoi).sum()) / thermal_count
+                thermal_uncertainty_pct = (
+                    100 * float((uncertainty_ok & thermal_inside_aoi).sum()) / thermal_count
+                    if st_qa_available else None
+                )
                 thermal_diagnostic = (
                     f"thermal source coverage={thermal_source_pct:.1f}%; clear QA coverage={thermal_clear_pct:.1f}%; "
-                    f"ST_QA <= 3 K coverage={thermal_uncertainty_pct:.1f}%. "
-                    "This separates missing source pixels, cloud/quality masking and high uncertainty."
+                    + (f"ST_QA <= 3 K coverage={thermal_uncertainty_pct:.1f}%." if st_qa_available
+                       else "ST_QA uncertainty band unavailable; uncertainty was not screened.")
                 )
                 products.append(write_product(
                     obs, "SURFACE_TEMPERATURE", "K", temperature_k, thermal_valid,
@@ -304,8 +314,9 @@ def process_observation(obs, warnings=None):
                         "scale_factor": "0.00341802", "additive_offset_k": "149.0",
                         "method": "USGS Landsat Collection 2 Level-2 surface temperature scaling",
                         "interpretation": "Land surface temperature; not fire temperature or a direct crater-core temperature measurement",
-                        "st_qa_scale": "0.01 K",
-                        "project_uncertainty_screen": "ST_QA <= 3.0 K; project QC threshold, not an official USGS threshold",
+                        "st_qa_status": "screened" if st_qa_available else "not_available_from_catalogue",
+                        "st_qa_scale": "0.01 K when supplied",
+                        "project_uncertainty_screen": "ST_QA <= 3.0 K when supplied; project QC threshold, not an official USGS threshold",
                     },
                     aoi_mask=thermal_inside_aoi, diagnostic=thermal_diagnostic,
                 ))
@@ -316,10 +327,9 @@ def process_observation(obs, warnings=None):
                                  "reason": f"{type(exc).__name__}: {str(exc)[:180]}"})
                 print(f"THERMAL-SKIP {obs['scene_id']}: {type(exc).__name__}: {str(exc)[:180]}")
         else:
-            missing_thermal = [name for name in ("lwir11", "st_qa") if name not in bands]
             warnings.append({"scene_id": obs["scene_id"], "source_id": source,
                              "product": "SURFACE_TEMPERATURE",
-                             "reason": "Required thermal asset(s) unavailable: " + ", ".join(missing_thermal)})
+                             "reason": "ST_B10/lwir11 thermal asset unavailable"})
 
     elif source == "sentinel-2-l2a":
         clear = sentinel2_clear_mask(arrays["scl"]) & inside_aoi
