@@ -102,9 +102,7 @@ class PipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             asset_root = Path(directory) / "build" / "assets"
             asset_root.mkdir(parents=True)
-            with patch.object(pipeline, "ASSET_ROOT", asset_root), \\
-                 patch.object(pipeline, "SESSION", FakeSession()), \\
-                 patch.dict(os.environ, {"FIRMS_MAP_KEY": "test-key"}):
+            with patch.object(pipeline, "ASSET_ROOT", asset_root), patch.object(pipeline, "SESSION", FakeSession()), patch.dict(os.environ, {"FIRMS_MAP_KEY": "test-key"}):
                 observations, error = pipeline.discover_firms("viirs-375m", "VIIRS_SNPP_NRT", 375)
             self.assertIsNone(error)
             self.assertEqual(len(observations), 1)
