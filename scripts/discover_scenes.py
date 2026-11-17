@@ -200,8 +200,8 @@ def discover_firms(source_id: str, api_source: str, resolution: int) -> tuple[li
     response.raise_for_status()
     reader = csv.DictReader(io.StringIO(response.text))
     rows = list(reader)
-    if not reader.fieldnames:
-        raise ValueError("FIRMS returned no CSV header")
+    if not reader.fieldnames or "acq_date" not in reader.fieldnames:
+        raise ValueError("FIRMS response did not contain the expected detection CSV columns")
     by_date: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         date = row.get("acq_date")
@@ -300,13 +300,12 @@ def main() -> int:
         ("modis-thermal", "MODIS_NRT", 1000),
     ]
     firms_ok = False
-    firms_count = 0
+    firms_started = datetime.now(timezone.utc)
     for source_id, api_source, resolution in firms_jobs:
         started = datetime.now(timezone.utc)
         try:
             found, skipped = discover_firms(source_id, api_source, resolution)
             observations.extend(found)
-            firms_count += len(found)
             firms_ok = True
         except Exception as exc:
             errors.append({"stage": "discovery", "message": f"FIRMS {api_source}: {type(exc).__name__}: {str(exc)[:200]}", "scene_id": None})
@@ -318,6 +317,14 @@ def main() -> int:
                 "status": "healthy", "last_checked": iso(NOW),
                 "last_successful_acquisition": max((x["acquired_at"] for x in subset), default=None),
                 "scene_count": len(subset),
+            })
+            runs.append({
+                "id": f"{source_id}-firms-{firms_started.strftime('%Y%m%dT%H%M%SZ')}",
+                "source_id": source_id, "started_at": iso(firms_started),
+                "finished_at": iso(datetime.now(timezone.utc)), "status": "success",
+                "stage_reached": "discovery", "scenes_discovered": len(subset),
+                "scenes_published": 0, "processing_version": "firms-discovery/0.1",
+                "errors": [],
             })
     elif not os.getenv("FIRMS_MAP_KEY", "").strip():
         print("SKIP FIRMS: FIRMS_MAP_KEY not configured")
