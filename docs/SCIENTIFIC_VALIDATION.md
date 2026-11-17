@@ -32,7 +32,7 @@ Nominal pixel size is not the same as the ability to resolve a small target. A c
 - Landsat ST_QA is used only when it is actually available in the catalogue. The optional project screen of <=3 K is a project QC choice, not a USGS pass/fail rule. If ST_QA is absent, the product is flagged as uncertainty-not-screened.
 - Sentinel-1 VV linear power is converted to dB only for positive, finite input values.
 - Products below the minimum usable AOI coverage are skipped with diagnostics. Missing values are never replaced with guessed values.
-- Change products require the same sensor, product, comparison tile/path/orbit and exactly matching raster grid. They include descriptive difference statistics but remain exploratory.
+- Change products require the same sensor, product, comparison tile/path/orbit and exactly matching raster grid. A project-selected minimum of 20 common valid pixels prevents tiny samples from being presented as maps. This is a minimum-support safeguard, not a scientific accuracy threshold. Difference statistics remain exploratory.
 
 ## Temperature validation plan
 
@@ -72,7 +72,7 @@ Do not relabel the current polygon as surveyed until those records exist.
 
 ### Current status
 
-**Exploratory only.** A same-grid difference is not automatically a real environmental change. Residual registration shifts, atmospheric effects, viewing geometry, cloud/shadow contamination, speckle and seasonal differences can all create apparent change.
+**Exploratory only.** The pipeline withholds comparisons with fewer than 20 common valid pixels inside the AOI. This project-selected floor reduces unstable tiny-sample summaries but does not establish statistical significance or spatial representativeness. A same-grid difference is not automatically a real environmental change. Residual registration shifts, atmospheric effects, viewing geometry, cloud/shadow contamination, speckle and seasonal differences can all create apparent change.
 
 ### Required checks
 
