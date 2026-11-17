@@ -1,8 +1,6 @@
 name: Discover and publish satellite observations
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       days_back:
@@ -82,6 +80,17 @@ jobs:
           token: ${{ secrets.DATA_REPO_TOKEN }}
           path: central-data
           persist-credentials: true
+
+      - name: Preserve published raster products
+        if: steps.central.outputs.configured == 'true'
+        run: |
+          python scripts/merge_processing.py \
+            --previous central-data/manifest.json \
+            --current build/manifest.json
+
+      - name: Validate merged manifest
+        if: steps.central.outputs.configured == 'true'
+        run: python scripts/validate_manifest.py build/manifest.json
 
       - name: Publish manifest to central repository
         if: steps.central.outputs.configured == 'true'
