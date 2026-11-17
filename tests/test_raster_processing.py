@@ -1,0 +1,67 @@
+"""Offline unit tests for the Landsat raster-processing stage."""
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import process_landsat as raster_stage
+
+
+class MndwiTests(unittest.TestCase):
+    def test_scaled_reflectance_formula(self):
+        green = np.array([[15000]], dtype=np.uint16)
+        swir = np.array([[10000]], dtype=np.uint16)
+        qa = np.array([[0]], dtype=np.uint16)
+        result, valid = raster_stage.compute_mndwi(green, swir, qa)
+        expected = ((15000 * 0.0000275 - 0.2) - (10000 * 0.0000275 - 0.2)) / (
+            (15000 * 0.0000275 - 0.2) + (10000 * 0.0000275 - 0.2)
+        )
+        self.assertTrue(valid[0, 0])
+        self.assertAlmostEqual(float(result[0, 0]), expected, places=6)
+
+    def test_all_qa_bad_bits_are_masked(self):
+        green = np.full((1, 6), 15000, dtype=np.uint16)
+        swir = np.full((1, 6), 10000, dtype=np.uint16)
+        qa = np.array([[1, 2, 4, 8, 16, 32]], dtype=np.uint16)
+        result, valid = raster_stage.compute_mndwi(green, swir, qa)
+        self.assertFalse(valid.any())
+        self.assertTrue(np.isnan(result).all())
+
+    def test_masked_band_pixels_are_invalid(self):
+        green = np.ma.array([[15000, 15000]], mask=[[False, True]])
+        swir = np.ma.array([[10000, 10000]], mask=[[False, False]])
+        qa = np.ma.array([[0, 0]], mask=[[False, False]])
+        _, valid = raster_stage.compute_mndwi(green, swir, qa)
+        self.assertEqual(valid.tolist(), [[True, False]])
+
+    def test_zero_denominator_is_invalid(self):
+        # DN 7273 scales to approximately zero reflectance for both bands.
+        band = np.array([[7273]], dtype=np.uint16)
+        qa = np.array([[0]], dtype=np.uint16)
+        _, valid = raster_stage.compute_mndwi(band, band, qa)
+        self.assertFalse(valid[0, 0])
+
+    def test_shape_mismatch_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "identical shapes"):
+            raster_stage.compute_mndwi(
+                np.zeros((2, 2)), np.zeros((2, 3)), np.zeros((2, 2))
+            )
+
+    def test_date_spread_selects_one_scene_per_month(self):
+        items = [
+            SimpleNamespace(id="older", datetime=datetime(2026, 1, 2, tzinfo=timezone.utc)),
+            SimpleNamespace(id="newer", datetime=datetime(2026, 1, 29, tzinfo=timezone.utc)),
+            SimpleNamespace(id="feb", datetime=datetime(2026, 2, 3, tzinfo=timezone.utc)),
+            SimpleNamespace(id="no-date", datetime=None),
+        ]
+        selected = raster_stage.select_date_spread(items)
+        self.assertEqual([x.id for x in selected], ["feb", "newer"])
+
+
+if __name__ == "__main__":
+    unittest.main()
