@@ -95,10 +95,16 @@ jobs:
           path: central-data
           persist-credentials: true
 
+      - name: Update persistent FIRMS history
+        if: steps.central.outputs.configured == 'true'
+        run: |
+          python scripts/update_fire_history.py --manifest build/manifest.json --previous central-data/fire-detection-history.json --output build/fire-detection-history.json
+
       - name: Publish manifest to central repository
         if: steps.central.outputs.configured == 'true'
         run: |
           mkdir -p central-data/assets central-data/products
+          cp build/fire-detection-history.json central-data/fire-detection-history.json
           cp build/manifest.json central-data/manifest.json
           # Remove stale raster products from older runs before publishing the
           # exact product set referenced by this manifest.
@@ -108,7 +114,7 @@ jobs:
           cd central-data
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add manifest.json assets products
+          git add manifest.json fire-detection-history.json assets products
           if git diff --cached --quiet; then
             echo "No manifest changes to publish."
           else
