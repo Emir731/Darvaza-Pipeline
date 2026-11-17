@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import discover_scenes as pipeline
+import process_rasters as raster_pipeline
 from validate_manifest import validate
 
 
@@ -58,6 +59,30 @@ class PipelineTests(unittest.TestCase):
         }
         assets = pipeline.thumbnail_asset(item, "sentinel-1-grd")
         self.assertEqual({x["band"] for x in assets}, {"vv", "vh"})
+
+    def test_landsat_mask_excludes_cloud_and_fill_bits(self):
+        qa = [0, 1, 8, 16, 32, 63, float("nan")]
+        self.assertEqual(raster_pipeline.landsat_clear_mask(qa).tolist(),
+                         [True, False, True, True, True, False, False])
+
+    def test_sentinel2_mask_excludes_invalid_classes(self):
+        scl = [0, 1, 2, 3, 4, 8, 9, 10, 11, float("nan")]
+        self.assertEqual(raster_pipeline.sentinel2_clear_mask(scl).tolist(),
+                         [False, False, True, False, True, False, False, False, False, False])
+
+    def test_mndwi_uses_valid_denominator(self):
+        result = raster_pipeline.calculate_mndwi([0.3, 0.1, 0.2], [0.1, 0.3, -0.2])
+        self.assertAlmostEqual(float(result[0]), 0.5, places=5)
+        self.assertAlmostEqual(float(result[1]), -0.5, places=5)
+        self.assertTrue(__import__("numpy").isnan(result[2]))
+
+    def test_vv_backscatter_converts_linear_power_to_db(self):
+        result = raster_pipeline.calculate_vv_db([1.0, 0.1, 0.0, -32768.0, float("nan")])
+        self.assertAlmostEqual(float(result[0]), 0.0, places=5)
+        self.assertAlmostEqual(float(result[1]), -10.0, places=5)
+        self.assertTrue(__import__("numpy").isnan(result[2]))
+        self.assertTrue(__import__("numpy").isnan(result[3]))
+        self.assertTrue(__import__("numpy").isnan(result[4]))
 
     def test_valid_empty_manifest(self):
         self.assertTrue(validate(self.manifest))
