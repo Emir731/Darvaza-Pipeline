@@ -90,8 +90,8 @@ class PipelineTests(unittest.TestCase):
     def test_firms_csv_is_written_inside_publishable_assets_directory(self):
         class FakeResponse:
             text = ("latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,"
-                    "satellite,instrument,confidence,version,bright_ti5,frp,daynight\\n"
-                    "40.25,58.44,320,0.4,0.4,2026-11-16,1200,N,VIIRS,n,2,280,1.2,D\\n")
+                    "satellite,instrument,confidence,version,bright_ti5,frp,daynight\n"
+                    "40.25,58.44,320,0.4,0.4,2026-11-16,1200,N,VIIRS,n,2,280,1.2,D\n")
             def raise_for_status(self):
                 return None
 
