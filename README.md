@@ -37,7 +37,9 @@ The daily workflow (`05:17 UTC`) and manual dispatch:
 - Landsat ST_B10 provides an atmospheric-corrected land-surface-temperature product in Kelvin. Thermal detail is approximately 100 m; a 30 m display grid must not be interpreted as 30 m thermal resolution. It is not a direct measurement of flame, subsurface gas, or crater-core temperature.
 - Raster assets are AOI subsets, not complete satellite scenes.
 
-## Validation status and limits\n\nThe pipeline publishes an explicit `scientific_validation` status. Temperature is marked `not_independently_validated` because there is no in-situ crater-surface logger or scale-matched reference. The boundary is marked `visual_review_only` because no survey control points were supplied. Change products remain `exploratory_only` until co-registration and independent reference validation are completed.\n\n## Repository configuration
+## Validation status and limits\n\nThe pipeline publishes an explicit `scientific_validation` status. Temperature is marked `not_independently_validated` because there is no in-situ crater-surface logger or scale-matched reference. The boundary is marked `visual_review_only` because no survey control points were supplied. Change products remain `exploratory_only` until co-registration and independent reference validation are completed.\n\nSee [Scientific validation protocol](docs/SCIENTIFIC_VALIDATION.md) for the evidence required to validate temperature, the study boundary and change products. The [competition brief](docs/COMPETITION_BRIEF.md) includes the project pitch and a short live-demo script.
+
+## Repository configuration
 
 In **Settings → Secrets and variables → Actions**:
 
