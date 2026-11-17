@@ -102,7 +102,7 @@ def thumbnail_asset(item: dict) -> list[dict]:
     band_names = {
         "landsat-c2-l2": {"red", "green", "blue", "nir08", "swir16", "swir22", "qa_pixel", "qa_radsat", "lwir11"},
         "sentinel-2-l2a": {"B02", "B03", "B04", "B08", "B11", "B12", "SCL", "AOT", "WVP"},
-        "sentinel-1-grd": {"VV", "VH", "vv", "vh", "measurement", "data"},
+        "sentinel-1-grd": {"VV", "VH", "vv", "vh"},
     }
     collection = str(item.get("collection") or "")
     for key, asset in assets.items():
@@ -272,8 +272,8 @@ def main() -> int:
 
     jobs = [
         ("landsat-c2-l2", "https://planetarycomputer.microsoft.com/api/stac/v1", "landsat-c2-l2", 30, 80),
-        ("sentinel-1-grd", "https://stac.dataspace.copernicus.eu/v1", "sentinel-1-grd", 10, None),
-        ("sentinel-2-l2a", "https://stac.dataspace.copernicus.eu/v1", "sentinel-2-l2a", 10, 80),
+        ("sentinel-1-grd", "https://planetarycomputer.microsoft.com/api/stac/v1", "sentinel-1-rtc", 10, None),
+        ("sentinel-2-l2a", "https://planetarycomputer.microsoft.com/api/stac/v1", "sentinel-2-l2a", 10, 80),
     ]
     for source_id, endpoint, collection, resolution, cloud in jobs:
         started = datetime.now(timezone.utc)
