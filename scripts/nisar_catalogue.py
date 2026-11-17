@@ -15,7 +15,7 @@ VERSION = "nisar-catalogue/0.1"
 
 def parse_scene_name(name: str) -> dict | None:
     """Parse the documented NISAR L2 GCOV scene-name fields conservatively."""
-    match = re.search(r"NISAR_L2_PR_GCOV_[^_]+_(?P<track>[^_]+)_(?P<direction>[^_]+)_(?P<frame>[^_]+).*?(?P<date>20\\d{2})(?P<month>\\d{2})(?P<day>\\d{2})T", name)
+    match = re.search(r"NISAR_L2_PR_GCOV_[^_]+_(?P<track>[^_]+)_(?P<direction>[^_]+)_(?P<frame>[^_]+).*?(?P<date>20\d{2})(?P<month>\d{2})(?P<day>\d{2})T", name)
     if not match:
         return None
     d = match.groupdict()
@@ -109,7 +109,7 @@ def main() -> int:
         }
         print(payload["error"])
         status = 0 if "not configured" in str(exc) else 1
-    (output / "nisar.json").write_text(json.dumps(payload, indent=2) + "\\n")
+    (output / "nisar.json").write_text(json.dumps(payload, indent=2) + "\n")
     print(f"NISAR catalogue: {payload['status']}; {len(payload['pair_candidates'])} pair candidates")
     return status
 
