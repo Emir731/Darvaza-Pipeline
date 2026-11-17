@@ -111,6 +111,20 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(dataset.tags(ns="IMAGE_STRUCTURE").get("LAYOUT"), "COG")
                 self.assertEqual(dataset.crs.to_string(), "EPSG:32640")
 
+    def test_landsat_st_b10_converts_dn_to_kelvin_and_masks_fill(self):
+        result = raster_pipeline.calculate_landsat_surface_temperature(
+            [0, 1, 30000, float("nan")]
+        )
+        self.assertTrue(np.isnan(result[0]))
+        self.assertAlmostEqual(float(result[1]), 149.003418, places=5)
+        self.assertAlmostEqual(float(result[2]), 251.5406, places=3)
+        self.assertTrue(np.isnan(result[3]))
+
+    def test_landsat_st_b10_returns_kelvin_values(self):
+        result = raster_pipeline.calculate_landsat_surface_temperature([45000])
+        self.assertGreater(float(result[0]), 290.0)
+        self.assertLess(float(result[0]), 310.0)
+
     def test_vv_backscatter_converts_linear_power_to_db(self):
         result = raster_pipeline.calculate_vv_db([1.0, 0.1, 0.0, -32768.0, float("nan")])
         self.assertAlmostEqual(float(result[0]), 0.0, places=5)
