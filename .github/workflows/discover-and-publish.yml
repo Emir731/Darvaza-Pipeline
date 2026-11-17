@@ -1,4 +1,4 @@
-name: Discover and publish satellite observations
+name: Darvaza Watch automated satellite processing
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
   discover:
     name: Discover scenes and FIRMS detections
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     steps:
       - name: Check out pipeline
         uses: actions/checkout@v4
@@ -47,7 +47,18 @@ jobs:
           ASSET_OUTPUT: build/assets
         run: python scripts/discover_scenes.py
 
-      - name: Validate generated manifest
+      - name: Validate discovered manifest
+        run: python scripts/validate_manifest.py build/manifest.json
+
+      - name: Process downloaded AOI raster windows
+        env:
+          MANIFEST_INPUT: build/manifest.json
+          PROCESS_OUTPUT: build
+          PROCESS_MAX_SCENES: "12"
+          MIN_VALID_PIXEL_PCT: "15"
+        run: python scripts/process_rasters.py
+
+      - name: Validate processed manifest
         run: python scripts/validate_manifest.py build/manifest.json
 
       - name: Run pipeline tests
@@ -56,7 +67,7 @@ jobs:
       - name: Upload manifest and metadata assets
         uses: actions/upload-artifact@v4
         with:
-          name: darvaza-manifest-${{ github.run_id }}
+          name: darvaza-watch-products-${{ github.run_id }}
           path: build/
           if-no-files-found: error
           retention-days: 30
