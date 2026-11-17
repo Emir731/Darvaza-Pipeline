@@ -1,4 +1,4 @@
-"""Publish successfully processed Landsat previews and COGs to the website data repo."""
+"""Publish processed Landsat previews and COGs into the public website manifest."""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from validate_manifest import validate
 
-VERSION = "landsat-mndwi/0.1"
+VERSION = "landsat-environmental/0.2"
 
 
 def safe_name(value: str) -> str:
@@ -27,13 +27,10 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
     if not generated_at:
         raise ValueError("Processing report has no generated_at timestamp")
     observations = manifest.get("observations", [])
-    by_scene = {
-        (obs.get("source_id"), obs.get("scene_id")): obs
-        for obs in observations
-    }
+    by_scene = {(obs.get("source_id"), obs.get("scene_id")): obs for obs in observations}
 
     asset_dir.mkdir(parents=True, exist_ok=True)
-    published, unmatched = [], []
+    published, unmatched, product_errors = [], [], []
     for result in report.get("results", []):
         scene_id = result.get("scene_id")
         obs = by_scene.get(("landsat-c2-l2", scene_id))
@@ -41,73 +38,112 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
             unmatched.append(scene_id)
             continue
 
-        cog_name = result.get("cog")
-        preview_name = result.get("preview")
-        if not cog_name or not preview_name:
-            raise ValueError(f"Missing COG/preview name for {scene_id}")
-        source_cog = source_dir / cog_name
-        source_preview = source_dir / preview_name
-        if not source_cog.is_file() or not source_preview.is_file():
-            raise FileNotFoundError(f"Raster or preview missing for {scene_id}")
-
         stem = safe_name(scene_id)
-        final_cog = f"{stem}_mndwi_cog.tif"
-        final_preview = f"{stem}_mndwi_preview.png"
-        shutil.copy2(source_cog, asset_dir / final_cog)
-        shutil.copy2(source_preview, asset_dir / final_preview)
+        new_assets = []
+        products = result.get("products", {})
+        for key, product in products.items():
+            cog_name = product.get("cog")
+            preview_name = product.get("preview")
+            if not cog_name or not preview_name:
+                raise ValueError(f"Missing COG/preview name for {scene_id}/{key}")
+            source_cog = source_dir / cog_name
+            source_preview = source_dir / preview_name
+            if not source_cog.is_file() or not source_preview.is_file():
+                raise FileNotFoundError(f"Raster or preview missing for {scene_id}/{key}")
+
+            final_cog = f"{stem}_{safe_name(key)}_cog.tif"
+            final_preview = f"{stem}_{safe_name(key)}_preview.png"
+            shutil.copy2(source_cog, asset_dir / final_cog)
+            shutil.copy2(source_preview, asset_dir / final_preview)
+            label = product.get("label", key.upper())
+            new_assets.extend([
+                {
+                    "id": f"{scene_id}-{key}-preview",
+                    "role": "preview",
+                    "href": f"assets/landsat-processing/{final_preview}",
+                    "media_type": "image/png",
+                    "title": f"{label} preview · {result.get('acquired_at', '')[:10]}",
+                },
+                {
+                    "id": f"{scene_id}-{key}-cog",
+                    "role": "cog",
+                    "href": f"assets/landsat-processing/{final_cog}",
+                    "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
+                    "title": f"Cloud Optimized GeoTIFF · {label}",
+                },
+            )
+
+        if not new_assets:
+            unmatched.append(scene_id)
+            continue
 
         obs["processed_at"] = generated_at
         obs["processing_version"] = VERSION
-        obs["valid_pixel_pct"] = float(result["valid_pixel_pct"])
+        obs["valid_pixel_pct"] = result.get("valid_pixel_pct")
+        obs["optical_valid_pixel_pct"] = result.get("valid_pixel_pct")
+        lst = products.get("lst")
+        obs["thermal_valid_pixel_pct"] = lst.get("valid_pixel_pct") if lst else None
         obs["quality_flags"] = [
             flag for flag in obs.get("quality_flags", [])
-            if flag.get("code") != "DISCOVERY_ONLY"
+            if flag.get("code") not in {
+                "DISCOVERY_ONLY", "QA_PIXEL_SCREENED", "ST_QA_SCREENED",
+                "LAND_SURFACE_TEMP_NOT_FIRE_TEMP", "EXPLORATORY_INDICES_NOT_VALIDATED",
+            }
         ]
         obs["quality_flags"].extend([
             {
                 "code": "QA_PIXEL_SCREENED",
                 "severity": "info",
-                "message": "Landsat Collection 2 QA_PIXEL bits 0-5 were excluded from the MNDWI calculation.",
+                "message": "Landsat Collection 2 QA_PIXEL bits 0-5 were excluded from optical-index calculations.",
             },
             {
-                "code": "MNDWI_EXPLORATORY_NOT_VALIDATED",
+                "code": "EXPLORATORY_INDICES_NOT_VALIDATED",
                 "severity": "warning",
-                "message": "Exploratory spectral index only; not a crater boundary, temperature estimate, or validated change measurement.",
+                "message": "NDVI, NDMI and MNDWI are exploratory spectral indices, not crater-boundary or validated change measurements.",
+            },
+            {
+                "code": "MNDWI_IS_WATER_INDEX",
+                "severity": "info",
+                "message": "MNDWI is a water index and is not interpreted as a crater segmentation result.",
             },
         ])
+        if lst:
+            obs["quality_flags"].extend([
+                {
+                    "code": "ST_QA_SCREENED",
+                    "severity": "info",
+                    "message": "Landsat surface-temperature pixels were filtered using ST_QA uncertainty at or below 5 K and QA_PIXEL cloud/shadow flags.",
+                },
+                {
+                    "code": "LAND_SURFACE_TEMP_NOT_FIRE_TEMP",
+                    "severity": "warning",
+                    "message": "Landsat ST_B10 estimates land-surface temperature at 30 m grid spacing; it is not flame temperature or crater-core temperature.",
+                },
+            ])
+
         assets = [
             asset for asset in obs.get("assets", [])
             if asset.get("role") not in {"preview", "cog"}
         ]
-        assets.extend([
-            {
-                "id": f"{scene_id}-mndwi-preview",
-                "role": "preview",
-                "href": f"assets/landsat-processing/{final_preview}",
-                "media_type": "image/png",
-                "title": f"Exploratory MNDWI preview · {result.get('acquired_at', '')[:10]}",
-            },
-            {
-                "id": f"{scene_id}-mndwi-cog",
-                "role": "cog",
-                "href": f"assets/landsat-processing/{final_cog}",
-                "media_type": "image/tiff; application=geotiff; profile=cloud-optimized",
-                "title": "Cloud Optimized GeoTIFF · exploratory MNDWI",
-            },
-        ])
-        obs["assets"] = assets
+        obs["assets"] = assets + new_assets
         provenance = obs.setdefault("provenance", {})
         provenance["processing_version"] = VERSION
         provenance["published_at"] = generated_at
         published.append(scene_id)
+        for issue in result.get("product_failures", []):
+            product_errors.append({
+                "stage": "raster_processing",
+                "message": f"{issue.get('product')}: {issue.get('error')}",
+                "scene_id": scene_id,
+            })
 
     if not published:
         raise RuntimeError(
             "No processed scenes matched the current public manifest; refusing to publish an empty update."
         )
 
-    run_time = datetime.now(timezone.utc).isoformat()
-    errors = [
+    finished_at = datetime.now(timezone.utc).isoformat()
+    errors = product_errors + [
         {
             "stage": "raster_processing",
             "message": f"Unmatched in central manifest: {scene_id}",
@@ -115,26 +151,27 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
         }
         for scene_id in unmatched
     ]
+    errors += [
+        {
+            "stage": "raster_processing",
+            "message": str(failure.get("error", "Processing failed")),
+            "scene_id": failure.get("scene_id"),
+        }
+        for failure in report.get("failures", [])
+    ]
     manifest.setdefault("pipeline_runs", []).append({
-        "id": f"landsat-mndwi-{run_time.replace(':', '').replace('-', '')}",
+        "id": f"landsat-environmental-{finished_at.replace(':', '').replace('-', '')}",
         "source_id": "landsat-c2-l2",
         "started_at": generated_at,
-        "finished_at": run_time,
-        "status": "partial" if report.get("failed_count", 0) or unmatched else "success",
+        "finished_at": finished_at,
+        "status": "partial" if errors else "success",
         "stage_reached": "raster_processing",
         "scenes_discovered": int(report.get("selected_count", len(report.get("results", [])))),
         "scenes_published": len(published),
         "processing_version": VERSION,
-        "errors": errors + [
-            {
-                "stage": "raster_processing",
-                "message": str(failure.get("error", "Processing failed")),
-                "scene_id": failure.get("scene_id"),
-            }
-            for failure in report.get("failures", [])
-        ],
+        "errors": errors,
     })
-    manifest["generated_at"] = run_time
+    manifest["generated_at"] = finished_at
     validate(manifest)
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return {
@@ -142,6 +179,7 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
         "unmatched_count": len(unmatched),
         "published_scene_ids": published,
         "unmatched_scene_ids": unmatched,
+        "product_failures": product_errors,
     }
 
 
