@@ -1,6 +1,9 @@
 name: Process Darvaza Landsat optical scenes
 
 on:
+  push:
+    branches:
+      - feature/landsat-raster-processing
   workflow_dispatch:
     inputs:
       days_back:
@@ -8,7 +11,7 @@ on:
         required: false
         default: "2920"
       max_scenes:
-        description: Maximum scenes to process
+        description: Maximum scenes to process per verification pass
         required: false
         default: "12"
   schedule:
@@ -23,8 +26,14 @@ concurrency:
 
 jobs:
   process:
+    name: End-to-end verification pass ${{ matrix.verification_pass }}/5
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        verification_pass: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,17 +42,45 @@ jobs:
           cache: pip
       - name: Install raster processing dependencies
         run: python -m pip install -r requirements.txt
-      - name: Process Landsat scenes
+      - name: Run offline unit tests (five repetitions)
+        run: |
+          for pass in 1 2 3 4 5; do
+            echo "Unit test repetition ${pass}/5"
+            python -m unittest discover -s tests -v
+          done
+      - name: Process real Landsat scenes
         env:
           DAYS_BACK: ${{ inputs.days_back || '2920' }}
           MAX_SCENES: ${{ inputs.max_scenes || '12' }}
           CLOUD_MAX: "35"
           PROCESSING_OUTPUT: build/processing
         run: python scripts/process_landsat.py
+      - name: Validate generated processing report and rasters
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import rasterio
+
+          root = Path("build/processing")
+          report = json.loads((root / "processing-report.json").read_text())
+          assert report["processed_count"] > 0, "No scenes were processed"
+          assert report["processed_count"] == len(report["results"])
+          for row in report["results"]:
+              tif = root / row["geotiff"]
+              png = root / row["preview"]
+              assert tif.is_file() and tif.stat().st_size > 0, f"Missing raster: {tif}"
+              assert png.is_file() and png.stat().st_size > 0, f"Missing preview: {png}"
+              with rasterio.open(tif) as ds:
+                  assert ds.count == 1 and ds.width > 0 and ds.height > 0
+                  assert ds.crs is not None and ds.nodata == -9999.0
+                  assert ds.tags().get("product") == "MNDWI"
+          print(f"PASS: validated {report['processed_count']} real scene rasters")
+          PY
       - name: Upload raster products and report
         uses: actions/upload-artifact@v4
         with:
-          name: darvaza-landsat-processing-${{ github.run_id }}
+          name: darvaza-landsat-processing-pass-${{ matrix.verification_pass }}-${{ github.run_id }}
           path: build/processing/
           if-no-files-found: error
           retention-days: 30
