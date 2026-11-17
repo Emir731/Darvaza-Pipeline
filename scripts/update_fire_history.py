@@ -41,7 +41,7 @@ def update_history(manifest_path: Path, previous_path: Path, output_path: Path) 
     history["schema_version"] = "1.0"
     history["updated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(history, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    output_path.write_text(json.dumps(history, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return history
 
 
