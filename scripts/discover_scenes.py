@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from shapely.geometry import Point, shape
+
 import requests
 import planetary_computer
 
@@ -28,6 +30,8 @@ TIMEOUT = 45
 NOW = datetime.now(timezone.utc)
 START = NOW - timedelta(days=DAYS_BACK)
 BBOX = CONFIG["bbox_wgs84"]
+AOI_GEOMETRY = CONFIG.get("geometry")
+AOI_SHAPE = shape(AOI_GEOMETRY) if AOI_GEOMETRY else None
 WEST, SOUTH, EAST, NORTH = BBOX
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "Darvaza-Watch-Pipeline/0.1 (+https://github.com/Emir731/Darvaza-Pipeline)", "Accept": "application/geo+json,application/json,text/csv,*/*"})
@@ -220,6 +224,11 @@ def discover_firms(source_id: str, api_source: str, resolution: int) -> tuple[li
         raise ValueError("FIRMS response did not contain the expected detection CSV columns")
     by_date: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
+        try:
+            if AOI_SHAPE is not None and not AOI_SHAPE.covers(Point(float(row["longitude"]), float(row["latitude"]))):
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
         date = row.get("acq_date")
         if date:
             by_date[date].append(row)
@@ -368,7 +377,7 @@ def main() -> int:
             "id": "darvaza-crater", "name": "Darvaza gas crater", "region": "Ahal",
             "country": "Turkmenistan",
             "center": {"lat": CONFIG["center"]["latitude"], "lon": CONFIG["center"]["longitude"]},
-            "bbox": BBOX, "crs": "EPSG:4326",
+            "bbox": BBOX, "geometry": AOI_GEOMETRY, "crs": "EPSG:4326",
         },
         "sources": list(sources.values()), "observations": observations,
         "before_after_pairs": [], "change_products": [], "pipeline_runs": runs,
