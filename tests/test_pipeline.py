@@ -65,7 +65,9 @@ class PipelineTests(unittest.TestCase):
         self.assertLess(south, north)
 
     def test_aoi_pixel_mask_keeps_polygon_interior_and_excludes_bbox_corner(self):
-        transform = raster_pipeline.from_origin(722000, 4458000, 10, 10)
+        projector = raster_pipeline.Transformer.from_crs("EPSG:4326", raster_pipeline.TARGET_CRS, always_xy=True)
+        center_x, center_y = projector.transform(58.4396, 40.2525)
+        transform = raster_pipeline.from_origin(center_x - 2500, center_y + 2500, 10, 10)
         mask = raster_pipeline.aoi_pixel_mask((500, 500), transform)
         self.assertTrue(mask.any())
         self.assertLess(mask.mean(), 1.0)
