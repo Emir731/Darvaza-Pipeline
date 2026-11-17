@@ -84,7 +84,7 @@ def stac_search(endpoint: str, collection: str, *, cloud_max: float | None = Non
     return list({str(x.get("id")): x for x in items if x.get("id")}.values())
 
 
-def thumbnail_asset(item: dict) -> list[dict]:
+def thumbnail_asset(item: dict, source_id: str) -> list[dict]:
     """Expose browse assets plus source raster assets needed by the processing stage."""
     assets = item.get("assets") or {}
     output: list[dict] = []
@@ -104,7 +104,9 @@ def thumbnail_asset(item: dict) -> list[dict]:
         "sentinel-2-l2a": {"B02", "B03", "B04", "B08", "B11", "B12", "SCL", "AOT", "WVP"},
         "sentinel-1-grd": {"VV", "VH", "vv", "vh"},
     }
-    collection = str(item.get("collection") or "")
+    # STAC search responses may omit the collection field on individual items;
+    # use the collection selected by the discovery job rather than relying on it.
+    collection = source_id
     for key, asset in assets.items():
         if not isinstance(asset, dict) or not asset.get("href"):
             continue
@@ -146,7 +148,7 @@ def observation_from_stac(item: dict, source_id: str, resolution: int) -> dict |
             "severity": "info",
             "message": "Catalogue metadata only; no local download, quality mask, or raster processing has been completed.",
         }],
-        "assets": thumbnail_asset(item),
+        "assets": thumbnail_asset(item, source_id),
         "provenance": {
             "pipeline_repository": "https://github.com/Emir731/Darvaza-Pipeline",
             "commit_sha": os.getenv("GITHUB_SHA"),
