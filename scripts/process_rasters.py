@@ -228,15 +228,22 @@ def process_observation(obs):
         # USGS scaling: Kelvin = DN * 0.00341802 + 149.0; zero is fill.
         if "lwir11" in bands:
             try:
+                # Landsat TIRS has ~100 m native thermal resolution; do not
+                # misrepresent the 30 m resampled delivery grid as 30 m thermal detail.
+                thermal_resolution = 100
                 thermal_dn, thermal_transform, _ = read_band(
-                    bands["lwir11"], BBOX, resolution, Resampling.bilinear, masked=True
+                    bands["lwir11"], BBOX, thermal_resolution, Resampling.bilinear, masked=True
+                )
+                thermal_qa, _, _ = read_band(
+                    bands["qa_pixel"], BBOX, thermal_resolution, Resampling.nearest, masked=False
                 )
                 temperature_k = calculate_landsat_surface_temperature(thermal_dn)
-                thermal_valid = clear & np.isfinite(temperature_k)
+                thermal_valid = landsat_clear_mask(thermal_qa) & np.isfinite(temperature_k)
                 products.append(write_product(
                     obs, "SURFACE_TEMPERATURE", "K", temperature_k, thermal_valid,
-                    thermal_transform, resolution, "inferno", (250, 340),
+                    thermal_transform, thermal_resolution, "inferno", (250, 340),
                     {
+                        "native_resolution_m": "100",
                         "input_band": "ST_B10 (Planetary Computer lwir11)",
                         "scale_factor": "0.00341802", "additive_offset_k": "149.0",
                         "method": "USGS Landsat Collection 2 Level-2 surface temperature scaling",
