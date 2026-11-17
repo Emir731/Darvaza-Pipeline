@@ -113,12 +113,15 @@ class PipelineTests(unittest.TestCase):
 
     def test_landsat_st_b10_converts_dn_to_kelvin_and_masks_fill(self):
         result = raster_pipeline.calculate_landsat_surface_temperature(
-            [0, 1, 30000, float("nan")]
+            [0, 1, 292, 293, 30000, 65536, float("nan")]
         )
         self.assertTrue(np.isnan(result[0]))
-        self.assertAlmostEqual(float(result[1]), 149.003418, places=5)
-        self.assertAlmostEqual(float(result[2]), 251.5406, places=3)
-        self.assertTrue(np.isnan(result[3]))
+        self.assertTrue(np.isnan(result[1]))
+        self.assertTrue(np.isnan(result[2]))
+        self.assertAlmostEqual(float(result[3]), 150.001106, places=5)
+        self.assertAlmostEqual(float(result[4]), 251.5406, places=3)
+        self.assertTrue(np.isnan(result[5]))
+        self.assertTrue(np.isnan(result[6]))
 
     def test_landsat_st_b10_returns_kelvin_values(self):
         result = raster_pipeline.calculate_landsat_surface_temperature([45000])
