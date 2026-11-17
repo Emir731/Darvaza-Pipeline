@@ -166,6 +166,13 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "identical array shapes"):
             raster_pipeline.calculate_change(np.ones((2, 2)), np.ones((3, 2)))
 
+    def test_change_calculation_reports_common_valid_pixel_count(self):
+        before = np.array([[1.0, -9999.0], [2.0, 3.0]], dtype=np.float32)
+        after = np.array([[2.0, 4.0], [3.0, 5.0]], dtype=np.float32)
+        _delta, valid, stats = raster_pipeline.calculate_change(before, after)
+        self.assertEqual(int(valid.sum()), 3)
+        self.assertEqual(stats["valid_pixel_count"], 3)
+
     def test_firms_history_keeps_checked_zero_detection_days(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
