@@ -1,11 +1,14 @@
 """Offline unit tests for the Landsat raster-processing stage."""
 import sys
 import unittest
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import rasterio
+from rasterio.transform import from_origin
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -51,6 +54,22 @@ class MndwiTests(unittest.TestCase):
             raster_stage.compute_mndwi(
                 np.zeros((2, 2)), np.zeros((2, 3)), np.zeros((2, 2))
             )
+
+    def test_cog_writer_creates_cloud_optimized_geotiff(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "test_mndwi_cog.tif"
+            values = np.array([[0.2, -0.1], [0.4, 0.0]], dtype=np.float32)
+            valid = np.array([[True, True], [True, False]])
+            raster_stage.write_cog(
+                values, valid, from_origin(500000, 4500000, 30, 30),
+                "EPSG:32640", path, "synthetic-scene",
+            )
+            self.assertTrue(path.is_file())
+            with rasterio.open(path) as ds:
+                self.assertEqual(ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT"), "COG")
+                self.assertEqual(ds.tags().get("source_scene_id"), "synthetic-scene")
+                self.assertEqual(ds.nodata, -9999.0)
+                self.assertEqual(ds.count, 1)
 
     def test_date_spread_selects_one_scene_per_month(self):
         items = [
