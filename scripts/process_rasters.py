@@ -169,6 +169,27 @@ def calculate_vv_db(vv):
     result[valid] = 10 * np.log10(vv[valid])
     return result
 
+def calculate_change(before, after, nodata=-9999.0):
+    """Return aligned raster difference, common-data mask and descriptive statistics."""
+    before = np.asarray(before, dtype="float32")
+    after = np.asarray(after, dtype="float32")
+    if before.shape != after.shape:
+        raise ValueError("Change inputs must have identical array shapes")
+    valid = (np.isfinite(before) & np.isfinite(after)
+             & (before != nodata) & (after != nodata))
+    if not valid.any():
+        raise ValueError("Change inputs have no common valid pixels")
+    delta = np.where(valid, after - before, np.nan).astype("float32")
+    values = delta[valid]
+    stats = {
+        "mean": round(float(np.mean(values)), 6),
+        "median": round(float(np.median(values)), 6),
+        "standard_deviation": round(float(np.std(values)), 6),
+        "mean_absolute_change": round(float(np.mean(np.abs(values))), 6),
+        "p95_absolute_change": round(float(np.percentile(np.abs(values), 95)), 6),
+    }
+    return delta, valid, stats
+
 
 def write_product(obs, product_name, units, array, valid, transform, resolution, cmap, limits, tags=None, aoi_mask=None, diagnostic=None):
     """Write one independently quality-screened raster product and preview."""
@@ -450,18 +471,12 @@ def main():
         with rasterio.open(p1) as a, rasterio.open(p2) as b:
             if a.shape != b.shape or a.transform != b.transform or a.crs != b.crs: continue
             x, y = a.read(1), b.read(1)
-            mask = np.isfinite(x) & np.isfinite(y) & (x != -9999) & (y != -9999)
+            try:
+                delta, mask, delta_stats = calculate_change(x, y)
+            except ValueError:
+                continue
             valid_pct = float(mask.mean() * 100)
             if valid_pct < MIN_VALID: continue
-            delta = np.where(mask,y-x,np.nan).astype("float32")
-            valid_delta = delta[mask]
-            delta_stats = {
-                "mean": round(float(np.mean(valid_delta)), 6),
-                "median": round(float(np.median(valid_delta)), 6),
-                "standard_deviation": round(float(np.std(valid_delta)), 6),
-                "mean_absolute_change": round(float(np.mean(np.abs(valid_delta))), 6),
-                "p95_absolute_change": round(float(np.percentile(np.abs(valid_delta), 95)), 6),
-            }
             slug = source_id+"-"+product.lower()+"-change"
             rel = Path("assets")/"products"/"change"/(slug+".tif")
             save_raster(OUT/rel,delta,a.transform,first["resolution_m"],
