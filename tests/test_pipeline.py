@@ -61,7 +61,7 @@ class PipelineTests(unittest.TestCase):
                 "vh": {"href": "https://example.invalid/vh.tif", "type": "image/tiff"},
             },
         }
-        assets = pipeline.thumbnail_asset(item, "sentinel-1-grd")
+        assets = pipeline.thumbnail_asset(item, "sentinel-1-rtc")
         self.assertEqual({x["band"] for x in assets}, {"vv", "vh"})
 
     def test_landsat_mask_excludes_cloud_and_fill_bits(self):
