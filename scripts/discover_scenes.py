@@ -320,36 +320,41 @@ def main() -> int:
         ("viirs-375m", "VIIRS_NOAA21_NRT", 375),
         ("modis-thermal", "MODIS_NRT", 1000),
     ]
-    firms_ok = False
+    firms_success_sources = set()
     firms_started = datetime.now(timezone.utc)
     for source_id, api_source, resolution in firms_jobs:
-        started = datetime.now(timezone.utc)
         try:
             found, skipped = discover_firms(source_id, api_source, resolution)
             observations.extend(found)
-            firms_ok = True
+            firms_success_sources.add(source_id)
+            print(f"OK FIRMS {api_source}: {len(found)} detections")
         except Exception as exc:
             # Never persist request exception text: HTTP errors may include the credential-bearing URL.
             errors.append({"stage": "discovery", "message": f"FIRMS {api_source}: {type(exc).__name__}; request details withheld.", "scene_id": None})
             print(f"FAIL FIRMS {api_source}: {type(exc).__name__}")
-    if firms_ok:
-        for source_id in ("viirs-375m", "modis-thermal"):
-            subset = [x for x in observations if x["source_id"] == source_id and x["processing_version"] == "firms-discovery/0.1"]
-            sources[source_id].update({
-                "status": "healthy", "last_checked": iso(NOW),
-                "last_successful_acquisition": max((x["acquired_at"] for x in subset), default=None),
-                "scene_count": len(subset),
-            })
-            runs.append({
-                "id": f"{source_id}-firms-{firms_started.strftime('%Y%m%dT%H%M%SZ')}",
-                "source_id": source_id, "started_at": iso(firms_started),
-                "finished_at": iso(datetime.now(timezone.utc)), "status": "success",
-                "stage_reached": "discovery", "scenes_discovered": len(subset),
-                "scenes_published": 0, "processing_version": "firms-discovery/0.1",
-                "errors": [],
-            })
-    elif not os.getenv("FIRMS_MAP_KEY", "").strip():
-        print("SKIP FIRMS: FIRMS_MAP_KEY not configured")
+    for source_id in ("viirs-375m", "modis-thermal"):
+        subset = [x for x in observations if x["source_id"] == source_id and x["processing_version"] == "firms-discovery/0.1"]
+        if source_id in firms_success_sources:
+            source_status = "healthy" if subset else "no_detections"
+            run_status = "success" if subset else "empty"
+        elif not os.getenv("FIRMS_MAP_KEY", "").strip():
+            source_status, run_status = "not_configured", "skipped"
+            print(f"SKIP FIRMS {source_id}: FIRMS_MAP_KEY not configured")
+        else:
+            source_status, run_status = "failing", "failed"
+        sources[source_id].update({
+            "status": source_status, "last_checked": iso(NOW),
+            "last_successful_acquisition": max((x["acquired_at"] for x in subset), default=None),
+            "scene_count": len(subset),
+        })
+        runs.append({
+            "id": f"{source_id}-firms-{firms_started.strftime('%Y%m%dT%H%M%SZ')}",
+            "source_id": source_id, "started_at": iso(firms_started),
+            "finished_at": iso(datetime.now(timezone.utc)), "status": run_status,
+            "stage_reached": "discovery", "scenes_discovered": len(subset),
+            "scenes_published": 0, "processing_version": "firms-discovery/0.1",
+            "errors": [],
+        })
 
     # Discovery success is not processing success: processed count remains zero.
     observations.sort(key=lambda x: x["acquired_at"], reverse=True)
