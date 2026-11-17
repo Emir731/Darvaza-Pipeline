@@ -279,8 +279,10 @@ def main() -> int:
         started = datetime.now(timezone.utc)
         try:
             items = stac_search(endpoint, collection, cloud_max=cloud)
-            if source_id == "landsat-c2-l2":
-                items = [planetary_computer.sign(i) for i in items]
+            # Planetary Computer COG assets use short-lived SAS URLs.
+            # Sign every collection (Landsat, Sentinel-1 RTC, Sentinel-2 L2A)
+            # before persisting asset hrefs into the manifest.
+            items = [planetary_computer.sign(i) for i in items]
             found = [x for x in (observation_from_stac(i, source_id, resolution) for i in items) if x]
             observations.extend(found)
             source = sources[source_id]
