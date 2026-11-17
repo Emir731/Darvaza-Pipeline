@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -44,21 +45,33 @@ def asset_map(obs):
 
 
 def read_band(href, bounds, resolution, resampling=Resampling.bilinear):
-    # Sentinel-1 COGs are public S3 objects; Landsat URLs are signed at discovery.
-    with rasterio.Env(AWS_NO_SIGN_REQUEST="YES"):
-        with rasterio.open(href) as src:
-            tw = Transformer.from_crs("EPSG:4326", TARGET_CRS, always_xy=True)
-            x0, y0 = tw.transform(bounds[0], bounds[1])
-            x1, y1 = tw.transform(bounds[2], bounds[3])
-            left, right = min(x0, x1), max(x0, x1)
-            bottom, top = min(y0, y1), max(y0, y1)
-            width = max(1, int(np.ceil((right-left)/resolution)))
-            height = max(1, int(np.ceil((top-bottom)/resolution)))
-            transform = from_origin(left, top, resolution, resolution)
-            with WarpedVRT(src, crs=TARGET_CRS, transform=transform,
-                           width=width, height=height, resampling=resampling) as vrt:
-                data = vrt.read(1, masked=True)
-                return np.ma.asarray(data, dtype="float32").filled(np.nan), transform, vrt.nodata
+    # Retry transient object-store/CDN failures up to five times per asset.
+    last_error = None
+    for attempt in range(5):
+        try:
+            with rasterio.Env(AWS_NO_SIGN_REQUEST="YES"):
+                with rasterio.open(href) as src:
+                    tw = Transformer.from_crs("EPSG:4326", TARGET_CRS, always_xy=True)
+                    x0, y0 = tw.transform(bounds[0], bounds[1])
+                    x1, y1 = tw.transform(bounds[2], bounds[3])
+                    left, right = min(x0, x1), max(x0, x1)
+                    bottom, top = min(y0, y1), max(y0, y1)
+                    width = max(1, int(np.ceil((right-left)/resolution)))
+                    height = max(1, int(np.ceil((top-bottom)/resolution)))
+                    transform = from_origin(left, top, resolution, resolution)
+                    with WarpedVRT(src, crs=TARGET_CRS, transform=transform,
+                                   width=width, height=height, resampling=resampling) as vrt:
+                        data = vrt.read(1, masked=True)
+                        # Cast the masked array before filling; integer nodata arrays
+                        # cannot accept NaN as a fill value.
+                        data = np.ma.asarray(data).astype("float32")
+                        return data.filled(np.nan), transform, vrt.nodata
+        except Exception as exc:
+            last_error = exc
+            if attempt == 4:
+                break
+            time.sleep(2 ** attempt)
+    raise RuntimeError(f"Raster read failed after 5 attempts: {last_error}") from last_error
 
 
 def save_raster(path, array, transform, resolution, tags=None):
