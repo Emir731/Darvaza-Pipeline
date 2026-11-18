@@ -53,10 +53,18 @@ def build(manifest):
         else:
             pipeline_evidence={"catalogue_observations":len(obs),"processed_observations":len(processed),
               "raster_assets":len(assets)}
+        independent_status="pending_independent_evidence"
+        independent_complete=False
+        if p["id"] in {"crater_boundary","crater_area"}:
+            validation=manifest.get("time_series",{}).get("crater_segmentation",{}).get("independent_validation",{})
+            if validation.get("reference_validation_performed") is True:
+                passed=bool(validation.get("summary",{}).get("criteria_met"))
+                independent_status="reference_metrics_passed" if passed else "reference_metrics_below_operational_thresholds"
+                independent_complete=passed
         matrix.append({**p,"pipeline_evidence":pipeline_evidence,
           "automated_qa_status":"pipeline_products_available" if processed or any(bool(v) for v in pipeline_evidence.values()) else "discovery_only",
-          "independent_validation_status":"pending_independent_evidence",
-          "independent_validation_complete":False})
+          "independent_validation_status":independent_status,
+          "independent_validation_complete":independent_complete})
     return {"generated_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),
       "overall_status":"independent_validation_pending",
       "automated_qa_is_independent_validation":False,
