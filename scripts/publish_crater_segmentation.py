@@ -1,0 +1,46 @@
+"""Publish exploratory crater segmentation candidates without claiming validation."""
+from __future__ import annotations
+import argparse,json,shutil
+from pathlib import Path
+from datetime import datetime,timezone
+p=argparse.ArgumentParser()
+p.add_argument("--manifest",type=Path,required=True)
+p.add_argument("--report",type=Path,required=True)
+p.add_argument("--validation",type=Path,required=True)
+p.add_argument("--source-dir",type=Path,required=True)
+p.add_argument("--asset-dir",type=Path,required=True)
+a=p.parse_args()
+manifest=json.loads(a.manifest.read_text())
+report=json.loads(a.report.read_text())
+validation=json.loads(a.validation.read_text())
+published=[]
+for row in report["results"]:
+    source=a.source_dir/row["scene_id"]
+    dest=a.asset_dir/row["scene_id"]
+    dest.mkdir(parents=True,exist_ok=True)
+    names=[Path(row["assets"]["geojson"]).name,Path(row["assets"]["consensus"]).name,Path(row["assets"]["preview"]).name]
+    names += [x["mask"] for x in row["candidates"]]
+    assets=[]
+    for name in sorted(set(names)):
+        src=source/name
+        if not src.is_file(): raise SystemExit(f"Missing segmentation asset: {src}")
+        target=dest/name
+        shutil.copy2(src,target)
+        media="application/geo+json" if name.endswith(".geojson") else "image/png" if name.endswith(".png") else "image/tiff; application=geotiff"
+        assets.append({"href":target.relative_to(a.manifest.parent).as_posix(),"media_type":media,"title":name})
+    published.append({"scene_id":row["scene_id"],"acquired_at":row["acquired_at"],
+      "candidate_count":row["candidate_count"],"candidate_area_sensitivity_m2":row["candidate_area_sensitivity_m2"],
+      "area_uncertainty_status":row["area_uncertainty_status"],"reference_validation_status":row["reference_validation_status"],
+      "assets":assets})
+manifest.setdefault("time_series",{})["crater_segmentation"]={
+  "generated_at":report["generated_at"],"status":"exploratory_candidates_not_verified",
+  "source":"Sentinel-2 L2A","method":report["method"],
+  "scenes_processed":report["processed_count"],"candidate_scenes":published,
+  "validated_boundary_available":False,"validated_area_m2":None,
+  "algorithmic_sensitivity_is_confidence_interval":False,
+  "area_interpretation":"Candidate mask area sensitivity only; not a validated crater area.",
+  "independent_validation":validation,
+  "limitations":report["limitations"]}
+manifest["generated_at"]=datetime.now(timezone.utc).isoformat().replace("+00:00","Z")
+a.manifest.write_text(json.dumps(manifest,indent=2,ensure_ascii=False)+"\n")
+print(f"Published {len(published)} candidate scenes; validated boundary remains unavailable")
