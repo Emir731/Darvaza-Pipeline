@@ -107,7 +107,7 @@ def _write_cog(values, valid, transform, output: Path, tags: dict):
             raise RuntimeError(f"COG grid/NoData validation failed: {output}")
 
 
-def _write_triptych(before, after, delta, valid, spec, before_date, after_date, output):
+def _write_triptych(before, after, delta, valid, spec, before_date, after_date, output, transform=None):
     label, vmin, vmax, cmap = spec
     fig, axes = plt.subplots(1, 3, figsize=(13, 4.4), dpi=140)
     for ax, values, title, lo, hi, palette in (
@@ -117,6 +117,12 @@ def _write_triptych(before, after, delta, valid, spec, before_date, after_date, 
          0.5 if label != "Land surface temperature" else 15, "RdBu_r"),
     ):
         image = ax.imshow(np.ma.masked_where(~valid, values), vmin=lo, vmax=hi, cmap=palette)
+        if transform is not None:
+            cx, cy = Transformer.from_crs("EPSG:4326", TARGET_CRS, always_xy=True).transform(58.43933, 40.25258)
+            col = (cx - transform.c) / transform.a
+            row = (cy - transform.f) / transform.e
+            if 0 <= col < values.shape[1] and 0 <= row < values.shape[0]:
+                ax.scatter([col], [row], marker="+", s=75, linewidths=1.8, color="#f2bd56", zorder=5)
         ax.set_title(title, fontsize=9)
         ax.set_axis_off()
         fig.colorbar(image, ax=ax, fraction=0.046, pad=0.03)
@@ -143,10 +149,18 @@ def _crater_preview_window(values, valid, transform):
     return cropped_values, cropped_valid, cropped_transform, True
 
 
-def _write_layer_preview(values, valid, output: Path, title: str, spec):
+def _write_layer_preview(values, valid, output: Path, title: str, spec, transform=None, delta=False):
     label, vmin, vmax, cmap = spec
+    if delta:
+        vmin, vmax, cmap = (-15.0, 15.0, "RdBu_r") if label == "Land surface temperature" else (-0.5, 0.5, "RdBu_r")
     fig, ax = plt.subplots(figsize=(6, 5), dpi=140)
     image = ax.imshow(np.ma.masked_where(~valid, values), vmin=vmin, vmax=vmax, cmap=cmap)
+    if transform is not None:
+        cx, cy = Transformer.from_crs("EPSG:4326", TARGET_CRS, always_xy=True).transform(58.43933, 40.25258)
+        col = (cx - transform.c) / transform.a
+        row = (cy - transform.f) / transform.e
+        if 0 <= col < values.shape[1] and 0 <= row < values.shape[0]:
+            ax.scatter([col], [row], marker="+", s=75, linewidths=1.8, color="#f2bd56", zorder=5)
     ax.set_title(title, fontsize=10)
     ax.set_axis_off()
     fig.colorbar(image, ax=ax, fraction=0.046, pad=0.03, label="°C" if label == "Land surface temperature" else "index")
@@ -222,18 +236,18 @@ def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
                 _write_triptych(preview_values, after_preview_values, delta_preview_values,
                                 preview_valid & after_preview_valid & delta_preview_valid, spec,
                                 before_dt.date().isoformat(), after_dt.date().isoformat(),
-                                output_dir / preview)
+                                output_dir / preview, preview_transform)
                 layer_previews = {
                     "before": f"{stem}_before.png",
                     "after": f"{stem}_after.png",
                     "delta": f"{stem}_delta.png",
                 }
                 _write_layer_preview(preview_values, preview_valid, output_dir / layer_previews["before"],
-                                     f"{spec[0]} · {before_dt.date().isoformat()}", spec)
+                                     f"{spec[0]} · {before_dt.date().isoformat()}", spec, preview_transform)
                 _write_layer_preview(after_preview_values, after_preview_valid, output_dir / layer_previews["after"],
-                                     f"{spec[0]} · {after_dt.date().isoformat()}", spec)
+                                     f"{spec[0]} · {after_dt.date().isoformat()}", spec, preview_transform)
                 _write_layer_preview(delta_preview_values, delta_preview_valid, output_dir / layer_previews["delta"],
-                                     f"{spec[0]} difference · after − before", spec)
+                                     f"{spec[0]} difference · after − before", spec, preview_transform, delta=True)
                 pairs.append({
                     "id": stem,
                     "product": key,
