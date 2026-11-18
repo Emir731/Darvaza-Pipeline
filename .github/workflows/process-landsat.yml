@@ -89,6 +89,7 @@ jobs:
           assert pair_report["pair_count"] > 0, "No valid co-registered before/after pairs were generated"
           for pair in pair_report["pairs"]:
               assert pair["common_valid_pixel_pct"] >= 20.0
+              assert pair["preview_crater_crop_applied"], "Comparison preview is not focused on the Darvaza crater"
               for filename in [*pair["files"].values(), pair["preview"], *pair["layer_previews"].values()]:
                   assert (root / "change" / filename).is_file(), f"Missing pair output: {filename}"
               for filename in pair["files"].values():
