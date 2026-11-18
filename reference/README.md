@@ -18,7 +18,7 @@ After an independent reference polygon is supplied, the validator reports:
 - boundary F1 within a 20 m tolerance
 - reference polygon area, candidate area, signed area bias and relative absolute area error
 
-The operational thresholds in the validation report are starting criteria, not universal scientific standards. A geomorphology / remote-sensing expert must approve or pre-register thresholds before formal claims.
+The validator evaluates the precomputed consensus mask (not the best-scoring threshold variant) to avoid selecting a model against the validation reference. It reports symmetric Hausdorff distance and an approximate 95% positional area envelope from the recorded error terms. The operational thresholds in the validation report are starting criteria, not universal scientific standards. A geomorphology / remote-sensing expert must approve or pre-register thresholds before formal claims.
 
 ## Required independent reference
 
@@ -34,6 +34,7 @@ Minimum reference requirements:
 - One annotator and a different independent reviewer; reviewer sign-off is required.
 - Reference must be drawn without seeing the model candidate masks and must not be derived from this pipeline.
 - Record provider, item ID / URL, license, CRS, pixel size, annotation protocol and review date.
+- Record 1-sigma horizontal geolocation accuracy, annotation uncertainty and measured co-registration RMSE; the validator combines these as independent Gaussian errors and reports an approximate 95% positional area envelope.
 - Keep ambiguous or obscured sections documented. If the rim is not observable, mark it as uncertain rather than guessing.
 
 A public satellite catalogue scene, a thumbnail, or a second run of the same algorithm is not an independent reference.
