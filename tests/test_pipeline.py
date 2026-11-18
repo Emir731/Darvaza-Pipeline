@@ -4,6 +4,7 @@ import sys
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from datetime import date
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -45,7 +46,12 @@ class PipelineTests(unittest.TestCase):
 
     def test_firms_lookback_is_bounded_to_api_limit(self):
         self.assertGreaterEqual(pipeline.FIRMS_DAYS, 1)
-        self.assertLessEqual(pipeline.FIRMS_DAYS, 10)
+        self.assertLessEqual(pipeline.FIRMS_DAYS, 30)
+
+    def test_firms_windows_respect_five_day_api_limit(self):
+        windows = pipeline.firms_query_windows(10, date(2026, 11, 18))
+        self.assertEqual(windows, [("2026-11-09", 5), ("2026-11-14", 5)])
+        self.assertTrue(all(1 <= span <= 5 for _, span in windows))
 
     def test_aoi_bbox_is_ordered(self):
         west, south, east, north = pipeline.BBOX
