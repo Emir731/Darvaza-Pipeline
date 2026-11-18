@@ -52,6 +52,9 @@ jobs:
       - name: Analyse FIRMS hotspot detections
         run: python scripts/analyze_firms.py build
 
+      - name: Build independent scientific validation matrix
+        run: python scripts/build_validation_matrix.py build/manifest.json
+
       - name: Validate generated manifest
         run: python scripts/validate_manifest.py build/manifest.json
 
