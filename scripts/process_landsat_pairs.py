@@ -1,0 +1,239 @@
+"""Build honest, co-registered Landsat before/after spectral-change products.
+
+Inputs are single-scene COGs from process_landsat.py. Outputs are exploratory
+index-difference products only; they are not crater-boundary or fire-temperature
+measurements. A pair is emitted only when both dates share sufficient valid
+coverage on a common metric grid.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import rasterio
+from rasterio.enums import Resampling
+from rasterio.transform import from_origin
+from rasterio.warp import reproject, transform_bounds
+from rasterio.shutil import copy as rio_copy
+
+TARGET_CRS = "EPSG:32640"
+RESOLUTION_M = 30.0
+MIN_GAP_DAYS = 60
+MIN_COMMON_VALID_PCT = 20.0
+PRODUCTS = {
+    "ndvi": ("NDVI", -1.0, 1.0, "RdYlGn"),
+    "ndmi": ("NDMI", -1.0, 1.0, "BrBG"),
+    "mndwi": ("MNDWI", -1.0, 1.0, "BrBG"),
+    "lst": ("Land surface temperature", -20.0, 80.0, "inferno"),
+}
+
+
+def _read_on_grid(path: Path, shape: tuple[int, int], transform, target_crs: str):
+    with rasterio.open(path) as src:
+        if src.crs is None:
+            raise ValueError(f"Missing CRS: {path}")
+        source = src.read(1, masked=True)
+        values = np.asarray(source.filled(np.nan), dtype=np.float32)
+        valid_src = (~np.ma.getmaskarray(source) & np.isfinite(values)).astype(np.uint8)
+        aligned = np.full(shape, np.nan, dtype=np.float32)
+        valid = np.zeros(shape, dtype=np.uint8)
+        reproject(
+            values, aligned,
+            src_transform=src.transform, src_crs=src.crs,
+            dst_transform=transform, dst_crs=target_crs,
+            src_nodata=np.nan, dst_nodata=np.nan,
+            resampling=Resampling.bilinear,
+        )
+        reproject(
+            valid_src, valid,
+            src_transform=src.transform, src_crs=src.crs,
+            dst_transform=transform, dst_crs=target_crs,
+            src_nodata=0, dst_nodata=0,
+            resampling=Resampling.nearest,
+        )
+        return aligned, (valid > 0) & np.isfinite(aligned)
+
+
+def _common_grid(paths: list[Path]):
+    bounds = []
+    for path in paths:
+        with rasterio.open(path) as src:
+            if src.crs is None:
+                raise ValueError(f"Missing CRS: {path}")
+            bounds.append(transform_bounds(src.crs, TARGET_CRS, *src.bounds, densify_pts=21))
+    left = max(b[0] for b in bounds)
+    bottom = max(b[1] for b in bounds)
+    right = min(b[2] for b in bounds)
+    top = min(b[3] for b in bounds)
+    if right <= left or top <= bottom:
+        raise ValueError("Scenes have no overlapping footprint after reprojection")
+    left = np.ceil(left / RESOLUTION_M) * RESOLUTION_M
+    top = np.floor(top / RESOLUTION_M) * RESOLUTION_M
+    width = int(np.floor((right - left) / RESOLUTION_M))
+    height = int(np.floor((top - bottom) / RESOLUTION_M))
+    if width < 2 or height < 2:
+        raise ValueError("Common footprint is too small for comparison")
+    return (height, width), from_origin(left, top, RESOLUTION_M, RESOLUTION_M)
+
+
+def _write_cog(values, valid, transform, output: Path, tags: dict):
+    temp = output.with_name(output.stem + "_raw.tif")
+    profile = {
+        "driver": "GTiff", "height": values.shape[0], "width": values.shape[1],
+        "count": 1, "dtype": "float32", "crs": TARGET_CRS,
+        "transform": transform, "nodata": -9999.0,
+        "compress": "deflate", "tiled": True,
+    }
+    try:
+        with rasterio.open(temp, "w", **profile) as dst:
+            dst.write(np.where(valid, values, -9999.0).astype("float32"), 1)
+            dst.update_tags(**tags)
+        rio_copy(temp, output, driver="COG", compress="DEFLATE",
+                 blocksize=512, overview_resampling="NEAREST")
+    finally:
+        temp.unlink(missing_ok=True)
+    with rasterio.open(output) as check:
+        if check.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") != "COG":
+            raise RuntimeError(f"COG validation failed: {output}")
+        if check.crs.to_string() != TARGET_CRS or check.nodata != -9999.0:
+            raise RuntimeError(f"COG grid/NoData validation failed: {output}")
+
+
+def _write_triptych(before, after, delta, valid, spec, before_date, after_date, output):
+    label, vmin, vmax, cmap = spec
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4.4), dpi=140)
+    for ax, values, title, lo, hi, palette in (
+        (axes[0], before, f"Before · {before_date}", vmin, vmax, cmap),
+        (axes[1], after, f"After · {after_date}", vmin, vmax, cmap),
+        (axes[2], delta, "Difference · after − before", -0.5 if label != "Land surface temperature" else -15,
+         0.5 if label != "Land surface temperature" else 15, "RdBu_r"),
+    ):
+        image = ax.imshow(np.ma.masked_where(~valid, values), vmin=lo, vmax=hi, cmap=palette)
+        ax.set_title(title, fontsize=9)
+        ax.set_axis_off()
+        fig.colorbar(image, ax=ax, fraction=0.046, pad=0.03)
+    fig.suptitle(f"Darvaza AOI · exploratory {label} comparison", fontsize=12)
+    fig.tight_layout()
+    fig.savefig(output, bbox_inches="tight")
+    plt.close(fig)
+
+
+def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    rows = sorted(
+        report.get("results", []),
+        key=lambda row: row.get("acquired_at", ""),
+    )
+    pairs, skipped = [], []
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for before, after in zip(rows, rows[1:]):
+        before_dt = datetime.fromisoformat(before["acquired_at"].replace("Z", "+00:00"))
+        after_dt = datetime.fromisoformat(after["acquired_at"].replace("Z", "+00:00"))
+        gap = (after_dt - before_dt).days
+        if gap < MIN_GAP_DAYS:
+            skipped.append({"before": before["scene_id"], "after": after["scene_id"],
+                            "reason": f"Temporal gap {gap} days is below {MIN_GAP_DAYS}"})
+            continue
+        for key, spec in PRODUCTS.items():
+            b_product = before.get("products", {}).get(key)
+            a_product = after.get("products", {}).get(key)
+            if not b_product or not a_product:
+                continue
+            b_path, a_path = source_dir / b_product["cog"], source_dir / a_product["cog"]
+            if not b_path.is_file() or not a_path.is_file():
+                skipped.append({"product": key, "reason": "Input COG missing"})
+                continue
+            try:
+                shape, transform = _common_grid([b_path, a_path])
+                b_values, b_valid = _read_on_grid(b_path, shape, transform, TARGET_CRS)
+                a_values, a_valid = _read_on_grid(a_path, shape, transform, TARGET_CRS)
+                common = b_valid & a_valid
+                valid_pct = float(common.mean() * 100.0)
+                if valid_pct < MIN_COMMON_VALID_PCT:
+                    skipped.append({"product": key, "before": before["scene_id"],
+                                    "after": after["scene_id"],
+                                    "reason": f"Common valid coverage {valid_pct:.2f}% below threshold"})
+                    continue
+                delta = a_values - b_values
+                stem = f"{before_dt.date()}_{after_dt.date()}_{key}"
+                tags = {
+                    "product": f"{key.upper()}_EXPLORATORY_DIFFERENCE",
+                    "units": "degrees_Celsius" if key == "lst" else "index",
+                    "before_scene_id": before["scene_id"],
+                    "after_scene_id": after["scene_id"],
+                    "before_date": before_dt.date().isoformat(),
+                    "after_date": after_dt.date().isoformat(),
+                    "common_valid_pixel_pct": f"{valid_pct:.2f}",
+                    "scientific_status": "exploratory_not_independently_validated",
+                    "interpretation": "continuous spectral-index difference; not a confirmed physical change",
+                }
+                files = {}
+                for suffix, values in (("before", b_values), ("after", a_values), ("delta", delta)):
+                    name = f"{stem}_{suffix}.tif"
+                    _write_cog(values, common, transform, output_dir / name, tags)
+                    files[suffix] = name
+                preview = f"{stem}_comparison.png"
+                _write_triptych(b_values, a_values, delta, common, spec,
+                                before_dt.date().isoformat(), after_dt.date().isoformat(),
+                                output_dir / preview)
+                pairs.append({
+                    "id": stem,
+                    "product": key,
+                    "label": spec[0],
+                    "before_scene_id": before["scene_id"],
+                    "after_scene_id": after["scene_id"],
+                    "before_date": before_dt.date().isoformat(),
+                    "after_date": after_dt.date().isoformat(),
+                    "temporal_gap_days": gap,
+                    "crs": TARGET_CRS,
+                    "resolution_m": RESOLUTION_M,
+                    "common_valid_pixel_pct": round(valid_pct, 2),
+                    "files": files,
+                    "preview": preview,
+                    "scientific_status": "exploratory_not_independently_validated",
+                })
+            except Exception as exc:
+                skipped.append({"product": key, "before": before["scene_id"],
+                                "after": after["scene_id"],
+                                "reason": f"{type(exc).__name__}: {str(exc)[:180]}"})
+    result = {
+        "generated_at": report.get("generated_at"),
+        "stage": "landsat_co_registered_before_after_screening",
+        "scientific_status": "exploratory_not_independently_validated",
+        "pair_count": len(pairs),
+        "pairs": pairs,
+        "skipped": skipped,
+        "limitations": [
+            "Differences are continuous spectral-index or land-surface-temperature screening signals, not proof of crater growth, fire intensity, or causal environmental change.",
+            "Only pixels valid on both dates are compared; coverage is reported and no-data is not interpreted as no change.",
+            "Season, illumination, atmospheric residuals, surface moisture, sensor differences, and mixed pixels can affect the differences.",
+            "Landsat surface temperature is not flame or crater-core temperature.",
+            "Independent validation and expert review are required before quantitative claims.",
+        ],
+    }
+    (output_dir / "before-after-report.json").write_text(
+        json.dumps(result, indent=2) + "\n", encoding="utf-8"
+    )
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--report", type=Path, default=Path("build/processing/processing-report.json"))
+    parser.add_argument("--source-dir", type=Path, default=Path("build/processing"))
+    parser.add_argument("--output-dir", type=Path, default=Path("build/processing/change"))
+    args = parser.parse_args()
+    result = build_pairs(args.report, args.source_dir, args.output_dir)
+    print(f"BEFORE/AFTER PAIRS: {result['pair_count']}; skipped candidates: {len(result['skipped'])}")
+    if not result["pair_count"]:
+        print("No pair passed common-footprint and valid-coverage checks; no change products published.")
+
+
+if __name__ == "__main__":
+    main()
