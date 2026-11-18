@@ -19,6 +19,8 @@ import numpy as np
 import rasterio
 from rasterio.enums import Resampling
 from rasterio.transform import from_origin
+from affine import Affine
+from pyproj import Transformer
 from rasterio.warp import reproject, transform_bounds
 from rasterio.shutil import copy as rio_copy
 
@@ -124,6 +126,23 @@ def _write_triptych(before, after, delta, valid, spec, before_date, after_date, 
     plt.close(fig)
 
 
+def _crater_preview_window(values, valid, transform):
+    # A 3 km x 3 km window centred on the Darvaza crater keeps the preview
+    # focused on the feature while full-AOI COGs remain unchanged.
+    x, y = Transformer.from_crs("EPSG:4326", TARGET_CRS, always_xy=True).transform(58.43933, 40.25258)
+    radius = 1500.0
+    col0 = max(0, int(np.floor((x - radius - transform.c) / transform.a)))
+    col1 = min(values.shape[1], int(np.ceil((x + radius - transform.c) / transform.a)))
+    row0 = max(0, int(np.floor((transform.f - (y + radius)) / -transform.e)))
+    row1 = min(values.shape[0], int(np.ceil((transform.f - (y - radius)) / -transform.e)))
+    if col1 <= col0 or row1 <= row0:
+        return values, valid, transform, False
+    cropped_values = values[row0:row1, col0:col1]
+    cropped_valid = valid[row0:row1, col0:col1]
+    cropped_transform = transform * Affine.translation(col0, row0)
+    return cropped_values, cropped_valid, cropped_transform, True
+
+
 def _write_layer_preview(values, valid, output: Path, title: str, spec):
     label, vmin, vmax, cmap = spec
     fig, ax = plt.subplots(figsize=(6, 5), dpi=140)
@@ -190,8 +209,18 @@ def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
                     name = f"{stem}_{suffix}.tif"
                     _write_cog(values, common, transform, output_dir / name, tags)
                     files[suffix] = name
+                preview_values, preview_valid, preview_transform, crater_crop = _crater_preview_window(
+                    b_values, common, transform
+                )
+                after_preview_values, after_preview_valid, _, _ = _crater_preview_window(
+                    a_values, common, transform
+                )
+                delta_preview_values, delta_preview_valid, _, _ = _crater_preview_window(
+                    delta, common, transform
+                )
                 preview = f"{stem}_comparison.png"
-                _write_triptych(b_values, a_values, delta, common, spec,
+                _write_triptych(preview_values, after_preview_values, delta_preview_values,
+                                preview_valid & after_preview_valid & delta_preview_valid, spec,
                                 before_dt.date().isoformat(), after_dt.date().isoformat(),
                                 output_dir / preview)
                 layer_previews = {
@@ -199,11 +228,11 @@ def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
                     "after": f"{stem}_after.png",
                     "delta": f"{stem}_delta.png",
                 }
-                _write_layer_preview(b_values, common, output_dir / layer_previews["before"],
+                _write_layer_preview(preview_values, preview_valid, output_dir / layer_previews["before"],
                                      f"{spec[0]} · {before_dt.date().isoformat()}", spec)
-                _write_layer_preview(a_values, common, output_dir / layer_previews["after"],
+                _write_layer_preview(after_preview_values, after_preview_valid, output_dir / layer_previews["after"],
                                      f"{spec[0]} · {after_dt.date().isoformat()}", spec)
-                _write_layer_preview(delta, common, output_dir / layer_previews["delta"],
+                _write_layer_preview(delta_preview_values, delta_preview_valid, output_dir / layer_previews["delta"],
                                      f"{spec[0]} difference · after − before", spec)
                 pairs.append({
                     "id": stem,
@@ -216,6 +245,9 @@ def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
                     "temporal_gap_days": gap,
                     "crs": TARGET_CRS,
                     "resolution_m": RESOLUTION_M,
+                    "preview_focus": "Darvaza crater · 3 km × 3 km when within common footprint",
+                    "preview_crater_center_wgs84": [58.43933, 40.25258],
+                    "preview_crater_crop_applied": crater_crop,
                     "common_valid_pixel_pct": round(valid_pct, 2),
                     "files": files,
                     "preview": preview,
