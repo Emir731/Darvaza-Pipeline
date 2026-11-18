@@ -66,7 +66,7 @@ jobs:
                   for key in ("cog","preview"):
                       p=root/product[key]
                       assert p.is_file() and p.stat().st_size > 0
-                  with rasterio.open(root/row["scene_id"]/product["cog"]) as ds:
+                  with rasterio.open(root/product["cog"]) as ds:
                       assert ds.count==1 and ds.crs and ds.nodata==-9999.0
                       assert ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT")=="COG"
           print(f"PASS: {report['processed_count']} RTC scenes; {sum(len(x['products']) for x in report['results'])} COGs")
