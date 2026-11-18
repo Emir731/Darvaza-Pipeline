@@ -10,7 +10,8 @@ import numpy as np
 import rasterio
 from rasterio.features import rasterize
 from shapely.geometry import shape
-from shapely.ops import unary_union
+from shapely.ops import unary_union, transform as transform_geometry
+from pyproj import Transformer
 from scipy import ndimage
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -19,7 +20,7 @@ DEFAULT_META=ROOT/"reference/reference-metadata.json"
 TOLERANCE_M=20.0
 
 def validate_reference_metadata(meta):
-    required=("reference_id","source_url","image_acquisition_date","annotation_date","resolution_m",
+    required=("reference_id","source_url","image_acquisition_date","annotation_date","resolution_m","coordinate_reference_system",
       "annotator_id","independent_reviewer_id","annotation_protocol","license",
       "independent_of_model","reference_not_derived_from_candidate")
     missing=[k for k in required if k not in meta or meta[k] in (None,"")]
@@ -82,7 +83,9 @@ def run(report_path,reference_path=DEFAULT_REF,metadata_path=DEFAULT_META):
             path=base/scene["scene_id"]/candidate["mask"]
             with rasterio.open(path) as ds:
                 pred=ds.read(1)>0
-                ref_mask=rasterize([(reference_geom,1)],out_shape=pred.shape,transform=ds.transform,fill=0,dtype="uint8")>0
+                transformer=Transformer.from_crs(meta["coordinate_reference_system"],ds.crs,always_xy=True)
+                projected_reference=transform_geometry(transformer.transform,reference_geom)
+                ref_mask=rasterize([(projected_reference,1)],out_shape=pred.shape,transform=ds.transform,fill=0,dtype="uint8")>0
                 metrics=overlap_metrics(pred,ref_mask)
                 metrics.update(boundary_f1(pred,ref_mask,TOLERANCE_M/abs(ds.transform.a)))
                 results.append({"scene_id":scene["scene_id"],"candidate_id":candidate["id"],**metrics})
