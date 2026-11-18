@@ -247,9 +247,23 @@ def process_scene(original):
                 preview_name = f"{stem}_lst_preview.png"
                 write_cog(lst, lst_valid, base_transform, base_crs, OUT / cog_name, original.id, "LAND_SURFACE_TEMPERATURE", "degrees_Celsius")
                 write_preview(lst, lst_valid, OUT / preview_name, f"Darvaza AOI · Land Surface Temperature · {date}", "°C", 0.0, 70.0, "inferno")
+                valid_temperatures = lst[lst_valid].astype(np.float64)
+                temperature_stats = {
+                    "min": round(float(np.min(valid_temperatures)), 2),
+                    "p10": round(float(np.percentile(valid_temperatures, 10)), 2),
+                    "median": round(float(np.median(valid_temperatures)), 2),
+                    "mean": round(float(np.mean(valid_temperatures)), 2),
+                    "p90": round(float(np.percentile(valid_temperatures, 90)), 2),
+                    "max": round(float(np.max(valid_temperatures)), 2),
+                    "valid_pixel_count": int(valid_temperatures.size),
+                    "units": "°C",
+                    "measurement": "land_surface_temperature",
+                    "interpretation": "AOI pixel distribution; not flame or crater-core temperature",
+                }
                 products["lst"] = {
                     "label": "Land surface temperature", "units": "°C",
                     "valid_pixel_pct": round(lst_pct, 2),
+                    "statistics": temperature_stats,
                     "cog": cog_name, "preview": preview_name,
                     "method": "Landsat C2 L2 ST_B10 scale/offset; ST_QA <= 5 K; QA_PIXEL bits 0-5 masked",
                 }
