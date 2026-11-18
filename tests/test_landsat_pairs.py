@@ -18,7 +18,7 @@ class LandsatPairTests(unittest.TestCase):
             rows = []
             for date, scene, value in (
                 ("2024-01-10T06:00:00+00:00", "scene-before", 0.1),
-                ("2024-07-10T06:00:00+00:00", "scene-after", 0.3),
+                ("2024-02-10T06:00:00+00:00", "scene-after", 0.3),
             ):
                 cog = root / f"{scene}.tif"
                 data = np.full((24, 24), value, dtype=np.float32)
@@ -34,13 +34,13 @@ class LandsatPairTests(unittest.TestCase):
                     "products": {"ndvi": {"cog": cog.name}},
                 })
             report = root / "processing-report.json"
-            report.write_text(json.dumps({"generated_at": "2024-07-10T06:00:00+00:00", "results": rows}))
+            report.write_text(json.dumps({"generated_at": "2024-02-10T06:00:00+00:00", "results": rows}))
             result = build_pairs(report, root, root / "change")
             self.assertEqual(result["pair_count"], 1)
             pair = result["pairs"][0]
             self.assertEqual(pair["product"], "ndvi")
             self.assertGreaterEqual(pair["common_valid_pixel_pct"], 99.0)
-            for filename in [*pair["files"].values(), pair["preview"]]:
+            for filename in [*pair["files"].values(), pair["preview"], *pair["layer_previews"].values()]:
                 self.assertTrue((root / "change" / filename).is_file())
             with rasterio.open(root / "change" / pair["files"]["delta"]) as ds:
                 self.assertEqual(ds.crs.to_string(), "EPSG:32640")
