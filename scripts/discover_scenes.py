@@ -24,6 +24,7 @@ OUT = Path(os.getenv("MANIFEST_OUTPUT", "build/manifest.json"))
 ASSET_ROOT = Path(os.getenv("ASSET_OUTPUT", "build/assets"))
 DAYS_BACK = max(7, min(int(os.getenv("DAYS_BACK", "180")), 730))
 LIMIT = max(1, min(int(os.getenv("STAC_LIMIT", "100")), 500))
+FIRMS_DAYS = max(1, min(int(os.getenv("FIRMS_DAYS", "10")), 10))
 TIMEOUT = 45
 NOW = datetime.now(timezone.utc)
 START = NOW - timedelta(days=DAYS_BACK)
@@ -195,7 +196,7 @@ def discover_firms(source_id: str, api_source: str, resolution: int) -> tuple[li
     if not key:
         return [], "FIRMS_MAP_KEY not configured"
     bbox = ",".join(str(x) for x in BBOX)
-    url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/{api_source}/{bbox}/5"
+    url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/{api_source}/{bbox}/{FIRMS_DAYS}"
     response = SESSION.get(url, timeout=TIMEOUT)
     response.raise_for_status()
     reader = csv.DictReader(io.StringIO(response.text))
