@@ -1,0 +1,123 @@
+name: Process Darvaza Sentinel-1 RTC
+
+on:
+  push:
+    branches: [main, feature/sentinel1-rtc-and-firms-analysis]
+  workflow_dispatch:
+    inputs:
+      days_back:
+        description: RTC catalogue lookback (days)
+        required: false
+        default: "730"
+      max_scenes:
+        description: Maximum RTC scenes to process
+        required: false
+        default: "12"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darvaza-sentinel1-rtc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  process:
+    name: RTC validation pass ${{ matrix.pass }}/5
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        pass: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install raster dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run unit tests five times
+        run: |
+          for n in 1 2 3 4 5; do
+            echo "Unit test repetition $n/5"
+            python -m unittest discover -s tests -v
+          done
+      - name: Process real Sentinel-1 RTC scenes
+        env:
+          DAYS_BACK: ${{ inputs.days_back || '730' }}
+          MAX_SCENES: ${{ inputs.max_scenes || '12' }}
+          RTC_OUTPUT: build/sentinel1-rtc
+        run: python scripts/process_sentinel1_rtc.py
+      - name: Validate RTC COGs and reports
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import rasterio
+          root=Path("build/sentinel1-rtc")
+          report=json.loads((root/"sentinel1-rtc-report.json").read_text())
+          assert report["processed_count"] > 0
+          for row in report["results"]:
+              assert row["valid_pixel_pct"] >= 20
+              for product in row["products"].values():
+                  for key in ("cog","preview"):
+                      p=root/product[key]
+                      assert p.is_file() and p.stat().st_size > 0
+                  with rasterio.open(root/product["cog"]) as ds:
+                      assert ds.count==1 and ds.crs and ds.nodata==-9999.0
+                      assert ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT")=="COG"
+          print(f"PASS: {report['processed_count']} RTC scenes; {sum(len(x['products']) for x in report['results'])} COGs")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: darvaza-sentinel1-rtc-pass-${{ matrix.pass }}-${{ github.run_id }}
+          path: build/sentinel1-rtc/
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    needs: process
+    if: ${{ needs.process.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: pipeline
+      - uses: actions/download-artifact@v4
+        with:
+          name: darvaza-sentinel1-rtc-pass-1-${{ github.run_id }}
+          path: build/sentinel1-rtc
+      - name: Check publishing credentials
+        id: central
+        env:
+          DATA_REPOSITORY: ${{ vars.DATA_REPOSITORY }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          if [ -n "$DATA_REPOSITORY" ] && [ -n "$DATA_REPO_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Central publishing skipped: data repository settings are missing."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.central.outputs.enabled == 'true'
+        with:
+          repository: ${{ vars.DATA_REPOSITORY }}
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: central-data
+      - name: Publish RTC products and manifest
+        if: steps.central.outputs.enabled == 'true'
+        run: |
+          python pipeline/scripts/publish_sentinel1_rtc.py --manifest central-data/manifest.json --report build/sentinel1-rtc/sentinel1-rtc-report.json --source-dir build/sentinel1-rtc --asset-dir central-data/assets/sentinel1-rtc
+          git -C central-data config user.name "github-actions[bot]"
+          git -C central-data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C central-data add manifest.json assets/sentinel1-rtc
+          if git -C central-data diff --cached --quiet; then
+            echo "No new RTC products to publish."
+          else
+            git -C central-data commit -m "data: publish exploratory Sentinel-1 RTC products"
+            git -C central-data push
+          fi
