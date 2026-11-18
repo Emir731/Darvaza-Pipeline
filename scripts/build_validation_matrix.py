@@ -54,7 +54,7 @@ def build(manifest):
             pipeline_evidence={"catalogue_observations":len(obs),"processed_observations":len(processed),
               "raster_assets":len(assets)}
         matrix.append({**p,"pipeline_evidence":pipeline_evidence,
-          "automated_qa_status":"pipeline_products_available" if processed or pipeline_evidence else "discovery_only",
+          "automated_qa_status":"pipeline_products_available" if processed or any(bool(v) for v in pipeline_evidence.values()) else "discovery_only",
           "independent_validation_status":"pending_independent_evidence",
           "independent_validation_complete":False})
     return {"generated_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),
