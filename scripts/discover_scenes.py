@@ -163,6 +163,16 @@ SOURCE_BASE = [
         "last_successful_acquisition": None, "scene_count": None, "native_resolution_m": 10,
     },
     {
+        "id": "sentinel-1-rtc", "name": "Sentinel-1 RTC", "provider": "ESA / Microsoft Planetary Computer",
+        "instrument": "C-SAR VV/VH", "product_family": "Radiometric Terrain Corrected backscatter COG",
+        "sensing": "sar", "has_thermal_band": False,
+        "auth_method": "Public Planetary Computer STAC with signed asset URLs",
+        "repository_url": "https://planetarycomputer.microsoft.com/dataset/sentinel-1-rtc",
+        "status": "not_connected", "last_checked": None,
+        "last_successful_acquisition": None, "scene_count": None, "native_resolution_m": 10,
+        "notes": "Upstream RTC product; local workflow clips and analyses VV/VH backscatter.",
+    },
+    {
         "id": "sentinel-2-l2a", "name": "Sentinel-2", "provider": "ESA / Copernicus",
         "instrument": "MSI", "product_family": "Level-2A surface reflectance",
         "sensing": "optical", "has_thermal_band": False,
@@ -204,14 +214,14 @@ def firms_query_windows(days: int, end_day=None) -> list[tuple[str, int]]:
     return windows
 
 
-def discover_firms(source_id: str, api_source: str, resolution: int) -> tuple[list[dict], str | None]:
+def discover_firms(source_id: str, api_source: str, resolution: int, lookback_days: int | None = None) -> tuple[list[dict], str | None]:
     key = os.getenv("FIRMS_MAP_KEY", "").strip()
     if not key:
         return [], "FIRMS_MAP_KEY not configured"
     bbox = ",".join(str(x) for x in BBOX)
     rows: list[dict] = []
     fieldnames: list[str] | None = None
-    for query_date, day_span in firms_query_windows(FIRMS_DAYS):
+    for query_date, day_span in firms_query_windows(lookback_days or FIRMS_DAYS):
         url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/{api_source}/{bbox}/{day_span}/{query_date}"
         response = SESSION.get(url, timeout=TIMEOUT)
         response.raise_for_status()
@@ -281,6 +291,7 @@ def main() -> int:
     jobs = [
         ("landsat-c2-l2", "https://planetarycomputer.microsoft.com/api/stac/v1", "landsat-c2-l2", 30, 80),
         ("sentinel-1-grd", "https://stac.dataspace.copernicus.eu/v1", "sentinel-1-grd", 10, None),
+        ("sentinel-1-rtc", "https://planetarycomputer.microsoft.com/api/stac/v1", "sentinel-1-rtc", 10, None),
         ("sentinel-2-l2a", "https://stac.dataspace.copernicus.eu/v1", "sentinel-2-l2a", 10, 80),
     ]
     for source_id, endpoint, collection, resolution, cloud in jobs:
@@ -316,19 +327,25 @@ def main() -> int:
             })
             print(f"FAIL {source_id}: {type(exc).__name__}")
 
+    # Suomi-NPP NRT stopped delivering new detections on 2026-11-02.
+    # Keep it only in standard-processing archive queries; use active NRT
+    # platforms for recent observations and SP products for the retrospective.
     firms_jobs = [
-        ("viirs-375m", "VIIRS_SNPP_NRT", 375),
-        ("viirs-375m", "VIIRS_NOAA20_NRT", 375),
-        ("viirs-375m", "VIIRS_NOAA21_NRT", 375),
-        ("modis-thermal", "MODIS_NRT", 1000),
+        ("viirs-375m", "VIIRS_NOAA20_NRT", 375, FIRMS_DAYS),
+        ("viirs-375m", "VIIRS_NOAA21_NRT", 375, FIRMS_DAYS),
+        ("modis-thermal", "MODIS_NRT", 1000, FIRMS_DAYS),
+        ("viirs-375m", "VIIRS_SNPP_SP", 375, FIRMS_ARCHIVE_DAYS),
+        ("viirs-375m", "VIIRS_NOAA20_SP", 375, FIRMS_ARCHIVE_DAYS),
+        ("viirs-375m", "VIIRS_NOAA21_SP", 375, FIRMS_ARCHIVE_DAYS),
+        ("modis-thermal", "MODIS_SP", 1000, FIRMS_ARCHIVE_DAYS),
     ]
     firms_success: dict[str, int] = {"viirs-375m": 0, "modis-thermal": 0}
     firms_found: dict[str, list[dict]] = {"viirs-375m": [], "modis-thermal": []}
     firms_errors: dict[str, list[str]] = {"viirs-375m": [], "modis-thermal": []}
     firms_started = datetime.now(timezone.utc)
-    for source_id, api_source, resolution in firms_jobs:
+    for source_id, api_source, resolution, lookback_days in firms_jobs:
         try:
-            found, skipped = discover_firms(source_id, api_source, resolution)
+            found, skipped = discover_firms(source_id, api_source, resolution, lookback_days)
             if skipped:
                 print(f"SKIP FIRMS {api_source}: {skipped}")
                 continue
