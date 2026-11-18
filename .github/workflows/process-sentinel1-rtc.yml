@@ -64,7 +64,7 @@ jobs:
               assert row["valid_pixel_pct"] >= 20
               for product in row["products"].values():
                   for key in ("cog","preview"):
-                      p=root/row["scene_id"]/product[key]
+                      p=root/product[key]
                       assert p.is_file() and p.stat().st_size > 0
                   with rasterio.open(root/row["scene_id"]/product["cog"]) as ds:
                       assert ds.count==1 and ds.crs and ds.nodata==-9999.0
