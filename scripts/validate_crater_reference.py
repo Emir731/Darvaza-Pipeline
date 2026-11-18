@@ -22,13 +22,15 @@ TOLERANCE_M=20.0
 def validate_reference_metadata(meta):
     required=("reference_id","source_url","image_acquisition_date","annotation_date","resolution_m","coordinate_reference_system",
       "annotator_id","independent_reviewer_id","annotation_protocol","license",
-      "independent_of_model","reference_not_derived_from_candidate")
+      "independent_of_model","reference_not_derived_from_candidate","reviewer_approved","review_date")
     missing=[k for k in required if k not in meta or meta[k] in (None,"")]
     if missing: raise ValueError("Reference metadata missing: "+", ".join(missing))
     if meta["independent_of_model"] is not True or meta["reference_not_derived_from_candidate"] is not True:
         raise ValueError("Reference must be independently created and not derived from model candidates")
     if meta["annotator_id"]==meta["independent_reviewer_id"]:
         raise ValueError("Independent reviewer must differ from annotator")
+    if meta["reviewer_approved"] is not True:
+        raise ValueError("Independent reviewer sign-off is required")
     if float(meta["resolution_m"])>5:
         raise ValueError("Reference image resolution must be 5 m or finer for this validation protocol")
     if not str(meta["source_url"]).startswith(("https://","http://")):
@@ -88,14 +90,28 @@ def run(report_path,reference_path=DEFAULT_REF,metadata_path=DEFAULT_META):
                 ref_mask=rasterize([(projected_reference,1)],out_shape=pred.shape,transform=ds.transform,fill=0,dtype="uint8")>0
                 metrics=overlap_metrics(pred,ref_mask)
                 metrics.update(boundary_f1(pred,ref_mask,TOLERANCE_M/abs(ds.transform.a)))
+                reference_area=float(projected_reference.area)
+                candidate_area=float(pred.sum()*abs(ds.transform.a*ds.transform.e))
+                metrics.update({"reference_area_m2":reference_area,"candidate_area_m2":candidate_area,
+                  "area_bias_m2":candidate_area-reference_area,
+                  "relative_area_error_pct":abs(candidate_area-reference_area)/reference_area*100 if reference_area else None})
                 results.append({"scene_id":scene["scene_id"],"candidate_id":candidate["id"],**metrics})
     output={"scientific_status":"independent_reference_comparison_completed",
       "reference_validation_performed":True,"reference_metadata":meta,
       "protocol":{"boundary_tolerance_m":TOLERANCE_M,"metrics":["IoU","Dice","precision","recall","boundary F1"],
         "note":"Metrics apply only to the supplied reference, acquisition, AOI and annotation protocol."},
       "candidate_results":results,
+      "acceptance_criteria":{"median_iou_min":0.70,"median_dice_min":0.80,
+        "median_boundary_f1_min":0.70,"median_relative_area_error_pct_max":15.0,
+        "note":"Pre-registered operational thresholds; a domain expert must approve their suitability before formal use."},
       "summary":{"candidate_count":len(results),"median_iou":float(np.median([x["intersection_over_union"] for x in results])),
-        "median_dice":float(np.median([x["dice"] for x in results]))}}
+        "median_dice":float(np.median([x["dice"] for x in results])),
+        "median_boundary_f1":float(np.median([x["boundary_f1"] for x in results])),
+        "median_relative_area_error_pct":float(np.median([x["relative_area_error_pct"] for x in results])),
+        "criteria_met":bool(np.median([x["intersection_over_union"] for x in results])>=0.70 and
+          np.median([x["dice"] for x in results])>=0.80 and
+          np.median([x["boundary_f1"] for x in results])>=0.70 and
+          np.median([x["relative_area_error_pct"] for x in results])<=15.0)}}
     Path(report_path).with_name("independent-validation-report.json").write_text(json.dumps(output,indent=2)+"\n")
     print(f"Independent reference comparison completed for {len(results)} candidates")
     return output
