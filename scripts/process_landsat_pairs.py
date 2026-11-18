@@ -169,6 +169,53 @@ def _write_layer_preview(values, valid, output: Path, title: str, spec, transfor
     plt.close(fig)
 
 
+def _quadrant_change_summary(delta, valid, transform):
+    """Summarize signed raster change by compass sector around Darvaza.
+
+    Positive/negative areas describe pixels with positive/negative index or
+    surface-temperature differences. They are not crater expansion areas.
+    """
+    center_x, center_y = Transformer.from_crs(
+        "EPSG:4326", TARGET_CRS, always_xy=True
+    ).transform(58.43933, 40.25258)
+    center_col = (center_x - transform.c) / transform.a
+    center_row = (center_y - transform.f) / transform.e
+    rows, cols = np.indices(delta.shape)
+    dx = (cols - center_col) * RESOLUTION_M
+    dy = (center_row - rows) * RESOLUTION_M
+    horizontal = np.abs(dx) > np.abs(dy)
+    sectors = {
+        "north": (dy >= 0) & ~horizontal,
+        "east": (dx > 0) & horizontal,
+        "south": (dy < 0) & ~horizontal,
+        "west": (dx <= 0) & horizontal,
+    }
+    output = {}
+    for name, sector in sectors.items():
+        selected = sector & valid & np.isfinite(delta)
+        values = delta[selected].astype(np.float64)
+        if values.size == 0:
+            output[name] = {"pixel_count": 0}
+            continue
+        positive = int(np.count_nonzero(values > 0))
+        negative = int(np.count_nonzero(values < 0))
+        count = int(values.size)
+        output[name] = {
+            "pixel_count": count,
+            "mean_delta": round(float(np.mean(values)), 4),
+            "median_delta": round(float(np.median(values)), 4),
+            "positive_change_pct": round(positive / count * 100.0, 2),
+            "negative_change_pct": round(negative / count * 100.0, 2),
+            "positive_change_area_km2": round(positive * RESOLUTION_M ** 2 / 1_000_000, 4),
+            "negative_change_area_km2": round(negative * RESOLUTION_M ** 2 / 1_000_000, 4),
+        }
+    return {
+        "units": "°C" if False else "product_native_units",
+        "sectors": output,
+        "interpretation": "Signed pixel differences by compass sector; not crater-rim displacement or expansion area.",
+    }
+
+
 def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
     report = json.loads(report_path.read_text(encoding="utf-8"))
     rows = sorted(
@@ -206,6 +253,8 @@ def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
                                     "reason": f"Common valid coverage {valid_pct:.2f}% below threshold"})
                     continue
                 delta = a_values - b_values
+                spatial_change_summary = _quadrant_change_summary(delta, common, transform)
+                spatial_change_summary["units"] = "°C" if key == "lst" else "index"
                 stem = f"{before_dt.date()}_{after_dt.date()}_{key}"
                 tags = {
                     "product": f"{key.upper()}_EXPLORATORY_DIFFERENCE",
@@ -263,6 +312,7 @@ def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
                     "preview_crater_center_wgs84": [58.43933, 40.25258],
                     "preview_crater_crop_applied": crater_crop,
                     "common_valid_pixel_pct": round(valid_pct, 2),
+                    "spatial_change_summary": spatial_change_summary,
                     "files": files,
                     "preview": preview,
                     "layer_previews": layer_previews,
