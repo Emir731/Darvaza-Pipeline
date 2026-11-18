@@ -2,7 +2,7 @@ name: Discover and publish satellite observations
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/sentinel1-rtc-and-firms-analysis]
   workflow_dispatch:
     inputs:
       days_back:
