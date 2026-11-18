@@ -3,10 +3,29 @@ import unittest
 from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
-from segment_crater_candidates import otsu_threshold
+from segment_crater_candidates import otsu_threshold,assess_area_sensitivity
 from validate_crater_reference import overlap_metrics,boundary_f1,validate_reference_metadata
 
 class SegmentationTests(unittest.TestCase):
+    def test_area_sensitivity_is_withheld_for_unstable_candidates(self):
+        quality,summary,diagnostics,status=assess_area_sensitivity(100,[400,3550,32400])
+        self.assertEqual(quality,"unstable_segmentation_sensitivity_do_not_use_area")
+        self.assertIsNone(summary)
+        self.assertEqual(status,"not_reported_unstable_segmentation")
+        self.assertGreater(diagnostics["max_min_ratio"],2.0)
+
+    def test_area_sensitivity_can_be_reported_as_exploratory_only(self):
+        quality,summary,diagnostics,status=assess_area_sensitivity(100,[8000,8500,9000])
+        self.assertEqual(quality,"usable_for_exploratory_comparison")
+        self.assertIsNotNone(summary)
+        self.assertEqual(status,"algorithmic_sensitivity_only_not_confidence_interval")
+
+    def test_low_coverage_withholds_area(self):
+        quality,summary,diagnostics,status=assess_area_sensitivity(9,[8000,8500,9000])
+        self.assertEqual(quality,"low_valid_pixel_coverage_do_not_use_area")
+        self.assertIsNone(summary)
+        self.assertEqual(status,"not_reported_low_valid_coverage")
+
     def test_otsu_separates_two_modes(self):
         values=np.concatenate([np.full(100,-1.0),np.full(100,1.0)])
         threshold=otsu_threshold(values)
