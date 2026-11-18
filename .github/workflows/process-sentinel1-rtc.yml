@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: darvaza-sentinel1-rtc-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   process:
