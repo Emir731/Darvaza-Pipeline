@@ -84,7 +84,7 @@ def main():
     path=root/"manifest.json"
     manifest=json.loads(path.read_text(encoding="utf-8"))
     report=analyse(manifest,root)
-    path.write_text(json.dumps(manifest,indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
+    path.write_text(json.dumps(manifest,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
     (root/"firms-analysis.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
     print(f"FIRMS analysis: {report['total_detections']} detections from {report['input_csv_files']} CSV files")
 if __name__=="__main__": main()
