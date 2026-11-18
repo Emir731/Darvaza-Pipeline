@@ -44,9 +44,13 @@ jobs:
           DAYS_BACK: ${{ github.event.inputs.days_back || '180' }}
           FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
           FIRMS_DAYS: "10"
+          FIRMS_ARCHIVE_DAYS: "90"
           MANIFEST_OUTPUT: build/manifest.json
           ASSET_OUTPUT: build/assets
         run: python scripts/discover_scenes.py
+
+      - name: Analyse FIRMS hotspot detections
+        run: python scripts/analyze_firms.py build
 
       - name: Validate generated manifest
         run: python scripts/validate_manifest.py build/manifest.json
