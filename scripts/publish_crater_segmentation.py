@@ -29,7 +29,10 @@ for row in report["results"]:
         media="application/geo+json" if name.endswith(".geojson") else "image/png" if name.endswith(".png") else "image/tiff; application=geotiff"
         assets.append({"href":target.relative_to(a.manifest.parent).as_posix(),"media_type":media,"title":name})
     published.append({"scene_id":row["scene_id"],"acquired_at":row["acquired_at"],
-      "candidate_count":row["candidate_count"],"candidate_area_sensitivity_m2":row["candidate_area_sensitivity_m2"],
+      "candidate_count":row["candidate_count"],"valid_pixel_pct":row["valid_pixel_pct"],
+      "candidate_quality_status":row.get("candidate_quality_status"),
+      "candidate_area_sensitivity_m2":row["candidate_area_sensitivity_m2"],
+      "candidate_area_diagnostics":row.get("candidate_area_diagnostics"),
       "area_uncertainty_status":row["area_uncertainty_status"],"reference_validation_status":row["reference_validation_status"],
       "assets":assets})
 manifest.setdefault("time_series",{})["crater_segmentation"]={
