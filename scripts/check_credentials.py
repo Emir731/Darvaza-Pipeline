@@ -1,7 +1,11 @@
 """Validate optional provider credentials without exposing secret values."""
 from __future__ import annotations
 
+import csv
+import io
+import json
 import os
+from pathlib import Path
 import requests
 
 TIMEOUT = 30
@@ -53,15 +57,22 @@ def main() -> int:
 
     if firms:
         try:
-            url = f"https://firms.modaps.eosdis.nasa.gov/api/country/csv/{firms}/world/1"
+            config = json.loads((Path(__file__).resolve().parents[1] / "config" / "darvaza-aoi.json").read_text())
+            bbox = ",".join(str(x) for x in config["bbox_wgs84"])
+            url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{firms}/VIIRS_SNPP_NRT/{bbox}/1"
             response = requests.get(url, timeout=TIMEOUT)
             response.raise_for_status()
-            if not response.text.strip():
-                raise RuntimeError("Empty response")
-            print("OK: NASA FIRMS MAP_KEY accepted.")
+            reader = csv.DictReader(io.StringIO(response.text))
+            if not reader.fieldnames or "acq_date" not in reader.fieldnames or "latitude" not in reader.fieldnames:
+                raise RuntimeError("FIRMS returned an unexpected CSV schema")
+            print("OK: NASA FIRMS MAP_KEY accepted for the Darvaza VIIRS area query.")
+        except requests.HTTPError as exc:
+            failures += 1
+            status = exc.response.status_code if exc.response is not None else "unknown"
+            print(f"FAIL: NASA FIRMS area-query check (HTTP {status}).")
         except Exception as exc:
             failures += 1
-            print(f"FAIL: FIRMS check ({type(exc).__name__}).")
+            print(f"FAIL: NASA FIRMS area-query check ({type(exc).__name__}).")
     else:
         print("SKIP: FIRMS_MAP_KEY not configured; hotspot observations are optional.")
 
