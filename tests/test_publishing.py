@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from publish_processing import publish
+from merge_processing import merge
 
 
 class PublishingTests(unittest.TestCase):
@@ -112,6 +113,36 @@ class PublishingTests(unittest.TestCase):
             }))
             with self.assertRaisesRegex(RuntimeError, "No processed scenes matched"):
                 publish(manifest_path, report_path, source, root / "assets")
+
+
+    def test_merge_preserves_surface_temperature_statistics(self):
+        previous = self.manifest()
+        current = self.manifest()
+        old = previous["observations"][0]
+        old["processed_at"] = "2026-11-18T01:00:00Z"
+        old["processing_version"] = "landsat-environmental/0.2"
+        old["valid_pixel_pct"] = 91.0
+        old["optical_valid_pixel_pct"] = 92.0
+        old["thermal_valid_pixel_pct"] = 81.0
+        old["surface_temperature_c"] = {
+            "min": 21.2, "p10": 22.1, "median": 24.5,
+            "mean": 24.8, "p90": 27.3, "max": 31.0,
+            "valid_pixel_count": 1200, "units": "°C",
+            "measurement": "land_surface_temperature",
+            "interpretation": "AOI pixel distribution; not flame or crater-core temperature",
+        }
+        old["assets"] = [
+            {"id": "scene-1-lst-preview", "role": "preview", "href": "assets/lst.png"},
+            {"id": "scene-1-lst-cog", "role": "cog", "href": "assets/lst.tif"},
+        ]
+
+        merged = merge(previous, current)["manifest"]
+        observation = merged["observations"][0]
+        self.assertEqual(observation["surface_temperature_c"], old["surface_temperature_c"])
+        self.assertEqual(observation["thermal_valid_pixel_pct"], 81.0)
+        self.assertEqual({asset["id"] for asset in observation["assets"]}, {
+            "scene-1-lst-preview", "scene-1-lst-cog"
+        })
 
 
 if __name__ == "__main__":

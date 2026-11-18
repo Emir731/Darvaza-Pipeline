@@ -42,7 +42,7 @@ def merge(previous: dict, current: dict) -> dict:
 
         for field in (
             "processed_at", "processing_version", "valid_pixel_pct",
-            "optical_valid_pixel_pct", "thermal_valid_pixel_pct",
+            "optical_valid_pixel_pct", "thermal_valid_pixel_pct", "surface_temperature_c",
         ):
             if field in old:
                 new[field] = old[field]
