@@ -24,7 +24,7 @@ OUT = Path(os.getenv("MANIFEST_OUTPUT", "build/manifest.json"))
 ASSET_ROOT = Path(os.getenv("ASSET_OUTPUT", "build/assets"))
 DAYS_BACK = max(7, min(int(os.getenv("DAYS_BACK", "180")), 730))
 LIMIT = max(1, min(int(os.getenv("STAC_LIMIT", "100")), 500))
-FIRMS_DAYS = max(1, min(int(os.getenv("FIRMS_DAYS", "10")), 10))
+FIRMS_DAYS = max(1, min(int(os.getenv("FIRMS_DAYS", "10")), 30))
 TIMEOUT = 45
 NOW = datetime.now(timezone.utc)
 START = NOW - timedelta(days=DAYS_BACK)
@@ -191,18 +191,40 @@ SOURCE_BASE = [
 ]
 
 
+def firms_query_windows(days: int, end_day=None) -> list[tuple[str, int]]:
+    """Split a lookback window into FIRMS API requests of at most five days."""
+    end_day = end_day or NOW.date()
+    start_day = end_day - timedelta(days=max(1, days) - 1)
+    windows: list[tuple[str, int]] = []
+    cursor = start_day
+    while cursor <= end_day:
+        span = min(5, (end_day - cursor).days + 1)
+        windows.append((cursor.isoformat(), span))
+        cursor += timedelta(days=span)
+    return windows
+
+
 def discover_firms(source_id: str, api_source: str, resolution: int) -> tuple[list[dict], str | None]:
     key = os.getenv("FIRMS_MAP_KEY", "").strip()
     if not key:
         return [], "FIRMS_MAP_KEY not configured"
     bbox = ",".join(str(x) for x in BBOX)
-    url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/{api_source}/{bbox}/{FIRMS_DAYS}"
-    response = SESSION.get(url, timeout=TIMEOUT)
-    response.raise_for_status()
-    reader = csv.DictReader(io.StringIO(response.text))
-    rows = list(reader)
-    if not reader.fieldnames or "acq_date" not in reader.fieldnames:
-        raise ValueError("FIRMS response did not contain the expected detection CSV columns")
+    rows: list[dict] = []
+    fieldnames: list[str] | None = None
+    for query_date, day_span in firms_query_windows(FIRMS_DAYS):
+        url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/{api_source}/{bbox}/{day_span}/{query_date}"
+        response = SESSION.get(url, timeout=TIMEOUT)
+        response.raise_for_status()
+        reader = csv.DictReader(io.StringIO(response.text))
+        if not reader.fieldnames or "acq_date" not in reader.fieldnames:
+            raise ValueError("FIRMS response did not contain the expected detection CSV columns")
+        if fieldnames is None:
+            fieldnames = list(reader.fieldnames)
+        elif fieldnames != list(reader.fieldnames):
+            raise ValueError("FIRMS response schema changed between date windows")
+        rows.extend(reader)
+    if not fieldnames:
+        raise ValueError("FIRMS returned no CSV header")
     by_date: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         date = row.get("acq_date")
@@ -218,7 +240,7 @@ def discover_firms(source_id: str, api_source: str, resolution: int) -> tuple[li
         path.parent.mkdir(parents=True, exist_ok=True)
         # Persist only the returned AOI CSV; the API key is never written to the output.
         with path.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=reader.fieldnames)
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
             writer.writeheader()
             writer.writerows(detections)
         scene_id = f"{api_source}-{date}"
