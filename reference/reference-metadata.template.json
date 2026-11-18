@@ -11,5 +11,7 @@
   "license": "REPLACE_WITH_DATA_LICENSE",
   "independent_of_model": true,
   "reference_not_derived_from_candidate": true,
+  "reviewer_approved": false,
+  "review_date": "YYYY-MM-DD",
   "notes": "Template only. Do not use until all fields are replaced and the polygon is independently reviewed."
 }
