@@ -37,6 +37,23 @@ UTM="EPSG:32640"
 CATALOG="https://planetarycomputer.microsoft.com/api/stac/v1"
 PIXEL_AREA=RES*RES
 
+def assess_area_sensitivity(valid_pixel_pct, areas):
+    values=np.asarray(areas,dtype=np.float64)
+    if values.size==0 or not np.isfinite(values).all() or np.any(values<=0):
+        raise ValueError("Candidate areas must be finite and positive")
+    minimum=float(values.min()); maximum=float(values.max())
+    median=float(np.median(values)); std=float(values.std())
+    cv=std/median if median else float("inf")
+    ratio=maximum/minimum if minimum else float("inf")
+    diagnostics={"min_m2":round(minimum,2),"median_m2":round(median,2),"max_m2":round(maximum,2),
+      "std_m2":round(std,2),"coefficient_of_variation":round(cv,4),"max_min_ratio":round(ratio,4)}
+    if valid_pixel_pct<30:
+        return "low_valid_pixel_coverage_do_not_use_area",None,diagnostics,"not_reported_low_valid_coverage"
+    if cv>0.35 or ratio>2.0:
+        return "unstable_segmentation_sensitivity_do_not_use_area",None,diagnostics,"not_reported_unstable_segmentation"
+    summary={"min":round(minimum,2),"median":round(median,2),"max":round(maximum,2),"std":round(std,2)}
+    return "usable_for_exploratory_comparison",summary,diagnostics,"algorithmic_sensitivity_only_not_confidence_interval"
+
 def otsu_threshold(values):
     x=np.asarray(values,dtype=np.float64)
     x=x[np.isfinite(x)]
@@ -174,13 +191,12 @@ def process(item):
     valid_pct=round(float(common.sum()/max(1,search.sum())*100),2)
     scl_values,scl_counts=np.unique(scl[search],return_counts=True)
     scl_distribution={str(int(k)):int(v) for k,v in zip(scl_values,scl_counts)}
-    quality="usable_for_exploratory_comparison" if valid_pct>=30 else "low_valid_pixel_coverage_do_not_use_area"
-    sensitivity={"min":round(float(areas.min()),2),"median":round(float(np.median(areas)),2),"max":round(float(areas.max()),2),"std":round(float(areas.std()),2)} if valid_pct>=30 else None
+    quality,sensitivity,area_diagnostics,area_status=assess_area_sensitivity(valid_pct,areas)
     return {"scene_id":item.id,"acquired_at":item.datetime.isoformat(),"cloud_cover_pct":item.properties.get("eo:cloud_cover"),
       "crs":UTM,"resolution_m":RES,"input_bands":["B04","B08","B11","SCL"],
       "valid_pixel_pct":valid_pct,"scl_class_counts_in_search_zone":scl_distribution,"candidate_quality_status":quality,
       "candidate_count":len(candidates),"candidate_area_sensitivity_m2":sensitivity,
-      "area_uncertainty_status":"algorithmic_sensitivity_only_not_confidence_interval" if sensitivity else "not_reported_low_valid_coverage",
+      "candidate_area_diagnostics":area_diagnostics,"area_uncertainty_status":area_status,
       "reference_validation_status":"pending_external_independent_reference",
       "assets":{"geojson":str((scene_dir/"candidate-boundaries.geojson").relative_to(OUT)),"consensus":str((scene_dir/"candidate-consensus.tif").relative_to(OUT)),"preview":str((scene_dir/"candidate-preview.png").relative_to(OUT))},
       "candidates":candidates}
