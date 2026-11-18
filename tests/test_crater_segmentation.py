@@ -55,7 +55,10 @@ class SegmentationTests(unittest.TestCase):
           "resolution_m":1,"coordinate_reference_system":"EPSG:4326",
           "annotator_id":"A","independent_reviewer_id":"A",
           "annotation_protocol":"protocol","license":"CC-BY",
-          "independent_of_model":True,"reference_not_derived_from_candidate":True}
+          "independent_of_model":True,"reference_not_derived_from_candidate":True,
+          "reviewer_approved":True,"review_date":"2025-01-03",
+          "horizontal_accuracy_m":1.0,"annotation_uncertainty_m":1.0,
+          "co_registration_rmse_m":1.0,"uncertainty_model":"independent_1sigma_gaussian"}
         with self.assertRaises(ValueError): validate_reference_metadata(meta)
 
 if __name__=="__main__": unittest.main()
