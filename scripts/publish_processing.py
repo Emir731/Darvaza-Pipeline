@@ -88,6 +88,7 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
             if flag.get("code") not in {
                 "DISCOVERY_ONLY", "QA_PIXEL_SCREENED", "ST_QA_SCREENED",
                 "LAND_SURFACE_TEMP_NOT_FIRE_TEMP", "EXPLORATORY_INDICES_NOT_VALIDATED",
+                "MNDWI_IS_WATER_INDEX",
             }
         ]
         obs["quality_flags"].extend([
