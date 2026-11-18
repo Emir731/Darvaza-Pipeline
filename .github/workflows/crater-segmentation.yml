@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: darvaza-crater-segmentation-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   process:
