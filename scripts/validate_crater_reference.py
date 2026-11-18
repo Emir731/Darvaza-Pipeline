@@ -1,0 +1,102 @@
+"""Compare candidate masks to an independently sourced expert reference polygon.
+
+The script deliberately emits a pending report when the reference is absent. It never
+turns algorithmic repeatability or synthetic test polygons into independent validation.
+"""
+from __future__ import annotations
+import json,sys
+from pathlib import Path
+import numpy as np
+import rasterio
+from rasterio.features import rasterize
+from shapely.geometry import shape
+from shapely.ops import unary_union
+from scipy import ndimage
+
+ROOT=Path(__file__).resolve().parents[1]
+DEFAULT_REF=ROOT/"reference/crater-boundary.geojson"
+DEFAULT_META=ROOT/"reference/reference-metadata.json"
+TOLERANCE_M=20.0
+
+def validate_reference_metadata(meta):
+    required=("reference_id","source_url","image_acquisition_date","annotation_date","resolution_m",
+      "annotator_id","independent_reviewer_id","annotation_protocol","license",
+      "independent_of_model","reference_not_derived_from_candidate")
+    missing=[k for k in required if k not in meta or meta[k] in (None,"")]
+    if missing: raise ValueError("Reference metadata missing: "+", ".join(missing))
+    if meta["independent_of_model"] is not True or meta["reference_not_derived_from_candidate"] is not True:
+        raise ValueError("Reference must be independently created and not derived from model candidates")
+    if meta["annotator_id"]==meta["independent_reviewer_id"]:
+        raise ValueError("Independent reviewer must differ from annotator")
+    if float(meta["resolution_m"])>5:
+        raise ValueError("Reference image resolution must be 5 m or finer for this validation protocol")
+    if not str(meta["source_url"]).startswith(("https://","http://")):
+        raise ValueError("Reference source URL must be traceable")
+    return True
+
+def overlap_metrics(pred,ref):
+    pred=np.asarray(pred,dtype=bool); ref=np.asarray(ref,dtype=bool)
+    tp=int(np.logical_and(pred,ref).sum())
+    fp=int(np.logical_and(pred,~ref).sum())
+    fn=int(np.logical_and(~pred,ref).sum())
+    union=tp+fp+fn
+    iou=tp/union if union else 1.0
+    dice=2*tp/(2*tp+fp+fn) if (2*tp+fp+fn) else 1.0
+    precision=tp/(tp+fp) if tp+fp else 0.0
+    recall=tp/(tp+fn) if tp+fn else 0.0
+    return {"intersection_over_union":iou,"dice":dice,"precision":precision,"recall":recall,
+      "true_positive_pixels":tp,"false_positive_pixels":fp,"false_negative_pixels":fn}
+
+def boundary_f1(pred,ref,tolerance_px):
+    pb=pred & ~ndimage.binary_erosion(pred)
+    rb=ref & ~ndimage.binary_erosion(ref)
+    if not pb.any() or not rb.any(): return {"boundary_f1":0.0,"boundary_precision":0.0,"boundary_recall":0.0}
+    dref=ndimage.distance_transform_edt(~rb)
+    dpred=ndimage.distance_transform_edt(~pb)
+    p=float((dref[pb]<=tolerance_px).mean())
+    r=float((dpred[rb]<=tolerance_px).mean())
+    return {"boundary_f1":2*p*r/(p+r) if p+r else 0.0,"boundary_precision":p,"boundary_recall":r}
+
+def run(report_path,reference_path=DEFAULT_REF,metadata_path=DEFAULT_META):
+    report=json.loads(Path(report_path).read_text())
+    output={"scientific_status":"pending_independent_reference","reference_validation_performed":False,
+      "reason":"No independently annotated high-resolution reference polygon and metadata have been supplied.",
+      "required_reference":{"geojson":str(reference_path.relative_to(ROOT)),"metadata":str(metadata_path.relative_to(ROOT)),
+        "minimum_resolution_m":5,"two_distinct_expert_roles":True}}
+    if not Path(reference_path).is_file() or not Path(metadata_path).is_file():
+        out=Path(report_path).with_name("independent-validation-report.json")
+        out.write_text(json.dumps(output,indent=2)+"\n")
+        print("PENDING: independent reference polygon/metadata missing; no validation metrics claimed")
+        return output
+    meta=json.loads(Path(metadata_path).read_text())
+    validate_reference_metadata(meta)
+    ref=json.loads(Path(reference_path).read_text())
+    features=ref.get("features",[])
+    if not features: raise ValueError("Reference GeoJSON has no features")
+    reference_geom=unary_union([shape(x["geometry"]) for x in features])
+    if reference_geom.is_empty or not reference_geom.is_valid: raise ValueError("Invalid reference geometry")
+    results=[]
+    base=Path(report_path).parent
+    for scene in report["results"]:
+        for candidate in scene["candidates"]:
+            path=base/scene["scene_id"]/candidate["mask"]
+            with rasterio.open(path) as ds:
+                pred=ds.read(1)>0
+                ref_mask=rasterize([(reference_geom,1)],out_shape=pred.shape,transform=ds.transform,fill=0,dtype="uint8")>0
+                metrics=overlap_metrics(pred,ref_mask)
+                metrics.update(boundary_f1(pred,ref_mask,TOLERANCE_M/abs(ds.transform.a)))
+                results.append({"scene_id":scene["scene_id"],"candidate_id":candidate["id"],**metrics})
+    output={"scientific_status":"independent_reference_comparison_completed",
+      "reference_validation_performed":True,"reference_metadata":meta,
+      "protocol":{"boundary_tolerance_m":TOLERANCE_M,"metrics":["IoU","Dice","precision","recall","boundary F1"],
+        "note":"Metrics apply only to the supplied reference, acquisition, AOI and annotation protocol."},
+      "candidate_results":results,
+      "summary":{"candidate_count":len(results),"median_iou":float(np.median([x["intersection_over_union"] for x in results])),
+        "median_dice":float(np.median([x["dice"] for x in results]))}}
+    Path(report_path).with_name("independent-validation-report.json").write_text(json.dumps(output,indent=2)+"\n")
+    print(f"Independent reference comparison completed for {len(results)} candidates")
+    return output
+
+if __name__=="__main__":
+    p=Path(sys.argv[1]) if len(sys.argv)>1 else Path("build/crater-segmentation/segmentation-report.json")
+    run(p)
