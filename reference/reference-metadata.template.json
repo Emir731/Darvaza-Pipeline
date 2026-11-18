@@ -1,0 +1,14 @@
+{
+  "reference_id": "REPLACE_WITH_TRACEABLE_REFERENCE_ID",
+  "source_url": "https://REPLACE_WITH_PROVIDER_OR_ARCHIVE_ITEM",
+  "image_acquisition_date": "YYYY-MM-DD",
+  "annotation_date": "YYYY-MM-DD",
+  "resolution_m": 1.0,
+  "annotator_id": "EXPERT_ANNOTATOR_A",
+  "independent_reviewer_id": "EXPERT_REVIEWER_B",
+  "annotation_protocol": "Describe how the crater rim/perimeter is defined and digitized; include ambiguous sections and exclusion rules.",
+  "license": "REPLACE_WITH_DATA_LICENSE",
+  "independent_of_model": true,
+  "reference_not_derived_from_candidate": true,
+  "notes": "Template only. Do not use until all fields are replaced and the polygon is independently reviewed."
+}
