@@ -172,11 +172,13 @@ def process(item):
     ax.set_title("Darvaza candidate consensus — NOT VERIFIED")
     ax.set_axis_off(); fig.tight_layout(); fig.savefig(scene_dir/"candidate-preview.png"); plt.close(fig)
     valid_pct=round(float(common.sum()/max(1,search.sum())*100),2)
+    scl_values,scl_counts=np.unique(scl[search],return_counts=True)
+    scl_distribution={str(int(k)):int(v) for k,v in zip(scl_values,scl_counts)}
     quality="usable_for_exploratory_comparison" if valid_pct>=30 else "low_valid_pixel_coverage_do_not_use_area"
     sensitivity={"min":round(float(areas.min()),2),"median":round(float(np.median(areas)),2),"max":round(float(areas.max()),2),"std":round(float(areas.std()),2)} if valid_pct>=30 else None
     return {"scene_id":item.id,"acquired_at":item.datetime.isoformat(),"cloud_cover_pct":item.properties.get("eo:cloud_cover"),
       "crs":UTM,"resolution_m":RES,"input_bands":["B04","B08","B11","SCL"],
-      "valid_pixel_pct":valid_pct,"candidate_quality_status":quality,
+      "valid_pixel_pct":valid_pct,"scl_class_counts_in_search_zone":scl_distribution,"candidate_quality_status":quality,
       "candidate_count":len(candidates),"candidate_area_sensitivity_m2":sensitivity,
       "area_uncertainty_status":"algorithmic_sensitivity_only_not_confidence_interval" if sensitivity else "not_reported_low_valid_coverage",
       "reference_validation_status":"pending_external_independent_reference",
@@ -188,7 +190,14 @@ def main():
     catalog=Client.open(CATALOG,modifier=planetary_computer.sign_inplace)
     search=catalog.search(collections=["sentinel-2-l2a"],bbox=BBOX,datetime=f"{start.date()}/{end.date()}",
       query={"eo:cloud_cover":{"lt":CLOUD_MAX}},limit=500)
-    items=sorted(search.items(),key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)[:MAX_SCENES]
+    discovered=sorted(search.items(),key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
+    items=[]; months=set()
+    for item in discovered:
+        if item.datetime is None: continue
+        month=(item.datetime.year,item.datetime.month)
+        if month in months: continue
+        items.append(item); months.add(month)
+        if len(items)>=MAX_SCENES: break
     if not items: raise RuntimeError("No Sentinel-2 L2A scenes found for the requested AOI/date/cloud filter")
     results=[]; failures=[]
     for item in items:
