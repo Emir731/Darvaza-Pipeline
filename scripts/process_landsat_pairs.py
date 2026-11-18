@@ -24,7 +24,7 @@ from rasterio.shutil import copy as rio_copy
 
 TARGET_CRS = "EPSG:32640"
 RESOLUTION_M = 30.0
-MIN_GAP_DAYS = 60
+MIN_GAP_DAYS = 30
 MIN_COMMON_VALID_PCT = 20.0
 PRODUCTS = {
     "ndvi": ("NDVI", -1.0, 1.0, "RdYlGn"),
