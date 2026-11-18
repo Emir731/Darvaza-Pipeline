@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from validate_manifest import validate
 
-PROCESSING_PREFIXES = ("landsat-environmental/", "landsat-mndwi/")
+PROCESSING_PREFIXES = ("landsat-environmental/", "landsat-mndwi/", "darvaza-s1-rtc/")
 
 
 def is_processed(observation: dict) -> bool:
