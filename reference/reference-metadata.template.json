@@ -4,6 +4,7 @@
   "image_acquisition_date": "YYYY-MM-DD",
   "annotation_date": "YYYY-MM-DD",
   "resolution_m": 1.0,
+  "coordinate_reference_system": "EPSG:4326",
   "annotator_id": "EXPERT_ANNOTATOR_A",
   "independent_reviewer_id": "EXPERT_REVIEWER_B",
   "annotation_protocol": "Describe how the crater rim/perimeter is defined and digitized; include ambiguous sections and exclusion rules.",
