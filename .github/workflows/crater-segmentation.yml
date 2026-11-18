@@ -65,7 +65,12 @@ jobs:
           for row in report["results"]:
               assert row["candidate_count"] > 0
               assert row["reference_validation_status"] == "pending_external_independent_reference"
-              assert row["area_uncertainty_status"] == "algorithmic_sensitivity_only_not_confidence_interval"
+              if row["valid_pixel_pct"] >= 30:
+                  assert row["area_uncertainty_status"] == "algorithmic_sensitivity_only_not_confidence_interval"
+                  assert row["candidate_area_sensitivity_m2"] is not None
+              else:
+                  assert row["area_uncertainty_status"] == "not_reported_low_valid_coverage"
+                  assert row["candidate_area_sensitivity_m2"] is None
               for candidate in row["candidates"]:
                   path=root/row["scene_id"]/candidate["mask"]
                   with rasterio.open(path) as ds:
