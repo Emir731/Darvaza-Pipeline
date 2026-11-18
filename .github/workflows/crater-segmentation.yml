@@ -125,6 +125,7 @@ jobs:
             --validation build/crater-segmentation/independent-validation-report.json \
             --source-dir build/crater-segmentation \
             --asset-dir central-data/assets/crater-segmentation
+          python pipeline/scripts/build_validation_matrix.py central-data/manifest.json
           python pipeline/scripts/validate_manifest.py central-data/manifest.json
           git -C central-data config user.name "github-actions[bot]"
           git -C central-data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
