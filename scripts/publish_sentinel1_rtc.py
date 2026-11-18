@@ -12,7 +12,9 @@ a=p.parse_args()
 manifest=json.loads(a.manifest.read_text())
 report=json.loads(a.report.read_text())
 source=next((x for x in manifest["sources"] if x["id"]=="sentinel-1-rtc"),None)
-if source is None: raise SystemExit("sentinel-1-rtc source is missing from manifest")
+if source is None:
+    source={"id":"sentinel-1-rtc","name":"Sentinel-1 RTC","provider":"ESA / Microsoft Planetary Computer","instrument":"C-SAR VV/VH","product_family":"Radiometric Terrain Corrected backscatter COG","sensing":"sar","has_thermal_band":False,"auth_method":"Public Planetary Computer STAC with signed asset URLs","repository_url":"https://planetarycomputer.microsoft.com/dataset/sentinel-1-rtc","status":"pending","last_checked":None,"last_successful_acquisition":None,"scene_count":None}
+    manifest["sources"].append(source)
 published=[]
 for row in report["results"]:
     scene_dir=a.source_dir/row["scene_id"]
@@ -26,7 +28,7 @@ for row in report["results"]:
             dest.parent.mkdir(parents=True,exist_ok=True)
             shutil.copy2(src,dest)
             assets.append({"id":f"{row['scene_id']}-{key}-{kind}","role":"cog" if kind=="cog" else "preview",
-              "href":dest.relative_to(a.asset_dir.parent).as_posix(),"media_type":"image/tiff; application=geotiff" if kind=="cog" else "image/png",
+              "href":dest.relative_to(a.manifest.parent).as_posix(),"media_type":"image/tiff; application=geotiff" if kind=="cog" else "image/png",
               "title":f"Sentinel-1 RTC {key} {kind}"})
     obs={
       "id":f"sentinel-1-rtc:{row['scene_id']}","source_id":"sentinel-1-rtc","scene_id":row["scene_id"],
