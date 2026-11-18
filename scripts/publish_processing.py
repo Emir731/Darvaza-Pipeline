@@ -88,6 +88,7 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
             if flag.get("code") not in {
                 "DISCOVERY_ONLY", "QA_PIXEL_SCREENED", "ST_QA_SCREENED",
                 "LAND_SURFACE_TEMP_NOT_FIRE_TEMP", "EXPLORATORY_INDICES_NOT_VALIDATED",
+                "MNDWI_IS_WATER_INDEX",
             }
         ]
         obs["quality_flags"].extend([
@@ -141,6 +142,58 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
         raise RuntimeError(
             "No processed scenes matched the current public manifest; refusing to publish an empty update."
         )
+
+    pair_report_path = report_path.parent / "change" / "before-after-report.json"
+    published_pairs = []
+    if pair_report_path.is_file():
+        pair_report = json.loads(pair_report_path.read_text(encoding="utf-8"))
+        change_dir = asset_dir / "change"
+        change_dir.mkdir(parents=True, exist_ok=True)
+        manifest.setdefault("before_after_pairs", [])
+        manifest.setdefault("change_products", [])
+        for pair in pair_report.get("pairs", []):
+            pair_id = safe_name(pair["id"])
+            pair_assets = {}
+            for role, filename in pair.get("files", {}).items():
+                source = report_path.parent / "change" / filename
+                if not source.is_file():
+                    raise FileNotFoundError(f"Missing before/after COG: {source}")
+                final = f"{pair_id}_{role}.tif"
+                shutil.copy2(source, change_dir / final)
+                pair_assets[role] = f"assets/landsat-processing/change/{final}"
+            preview_source = report_path.parent / "change" / pair["preview"]
+            if not preview_source.is_file():
+                raise FileNotFoundError(f"Missing comparison preview: {preview_source}")
+            preview_final = f"{pair_id}_comparison.png"
+            shutil.copy2(preview_source, change_dir / preview_final)
+            layer_preview_assets = {}
+            for role, filename in pair.get("layer_previews", {}).items():
+                layer_source = report_path.parent / "change" / filename
+                if not layer_source.is_file():
+                    raise FileNotFoundError(f"Missing {role} layer preview: {layer_source}")
+                layer_final = f"{pair_id}_{role}.png"
+                shutil.copy2(layer_source, change_dir / layer_final)
+                layer_preview_assets[f"{role}_preview"] = f"assets/landsat-processing/change/{layer_final}"
+            pair_record = {
+                **pair,
+                "assets": {
+                    **pair_assets,
+                    "preview": f"assets/landsat-processing/change/{preview_final}",
+                    **layer_preview_assets,
+                },
+                "pipeline_repository": "https://github.com/Emir731/Darvaza-Pipeline",
+                "processing_version": "landsat-co-registered-change/0.1",
+                "published_at": generated_at,
+            }
+            manifest["before_after_pairs"] = [
+                row for row in manifest["before_after_pairs"]
+                if row.get("id") != pair_record["id"]
+            ] + [pair_record]
+            manifest["change_products"] = [
+                row for row in manifest["change_products"]
+                if row.get("id") != pair_record["id"]
+            ] + [pair_record]
+            published_pairs.append(pair_record["id"])
 
     finished_at = datetime.now(timezone.utc).isoformat()
     errors = product_errors + [
