@@ -25,6 +25,7 @@ ASSET_ROOT = Path(os.getenv("ASSET_OUTPUT", "build/assets"))
 DAYS_BACK = max(7, min(int(os.getenv("DAYS_BACK", "180")), 730))
 LIMIT = max(1, min(int(os.getenv("STAC_LIMIT", "100")), 500))
 FIRMS_DAYS = max(1, min(int(os.getenv("FIRMS_DAYS", "10")), 30))
+FIRMS_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_ARCHIVE_DAYS", "90")), 365))
 TIMEOUT = 45
 NOW = datetime.now(timezone.utc)
 START = NOW - timedelta(days=DAYS_BACK)
