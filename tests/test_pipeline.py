@@ -43,6 +43,10 @@ class PipelineTests(unittest.TestCase):
     def test_iso_rejects_invalid(self):
         self.assertIsNone(pipeline.iso("not-a-date"))
 
+    def test_firms_lookback_is_bounded_to_api_limit(self):
+        self.assertGreaterEqual(pipeline.FIRMS_DAYS, 1)
+        self.assertLessEqual(pipeline.FIRMS_DAYS, 10)
+
     def test_aoi_bbox_is_ordered(self):
         west, south, east, north = pipeline.BBOX
         self.assertLess(west, east)
