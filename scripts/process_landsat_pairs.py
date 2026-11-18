@@ -210,7 +210,7 @@ def _quadrant_change_summary(delta, valid, transform):
             "negative_change_area_km2": round(negative * RESOLUTION_M ** 2 / 1_000_000, 4),
         }
     return {
-        "units": "°C" if False else "product_native_units",
+        "units": "product_native_units",
         "sectors": output,
         "interpretation": "Signed pixel differences by compass sector; not crater-rim displacement or expansion area.",
     }
