@@ -20,6 +20,7 @@ from rasterio.transform import from_origin
 from rasterio.warp import reproject, transform
 from shapely.geometry import shape, mapping, Polygon, MultiPolygon
 from shapely.ops import transform as geom_transform
+from pyproj import Transformer
 from pystac_client import Client
 from scipy import ndimage
 
@@ -151,7 +152,10 @@ def process(item):
     if not candidates: raise RuntimeError("No stable candidate component intersected the 120 m centre seed zone; no area is reported.")
     areas=np.array([x["area_m2"] for x in candidates],dtype=float)
     # This range is algorithmic sensitivity only, not a statistical CI or total uncertainty.
-    geo={"type":"FeatureCollection","name":"Darvaza exploratory segmentation candidates","features":polygons}
+    to_wgs84=Transformer.from_crs(UTM,"EPSG:4326",always_xy=True).transform
+    for feature in polygons:
+        feature["geometry"]=mapping(geom_transform(to_wgs84,shape(feature["geometry"])))
+    geo={"type":"FeatureCollection","name":"Darvaza exploratory segmentation candidates","features":polygons,"crs":{"type":"name","properties":{"name":"EPSG:4326"}}}
     (scene_dir/"candidate-boundaries.geojson").write_text(json.dumps(geo,indent=2)+"\n")
     consensus=np.mean(np.stack(mask_stack),axis=0)
     agreement=(consensus>=0.5)
