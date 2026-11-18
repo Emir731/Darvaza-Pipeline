@@ -5,6 +5,7 @@ on:
     branches:
       - feature/landsat-raster-processing
       - feature/landsat-before-after
+      - feature/crater-segmentation-validation
       - main
   workflow_dispatch:
     inputs:
@@ -24,7 +25,7 @@ permissions:
 
 concurrency:
   group: darvaza-landsat-processing-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   process:
@@ -83,6 +84,12 @@ jobs:
                       assert ds.crs is not None and ds.nodata == -9999.0
                       assert ds.tags().get("product") == product["label"].upper().replace(" ", "_")
                       assert ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") == "COG"
+                  if key == "lst":
+                      stats = product.get("statistics", {})
+                      required = ["min", "p10", "median", "mean", "p90", "max", "valid_pixel_count"]
+                      assert all(k in stats for k in required), f"Missing LST statistics for {row['scene_id']}"
+                      assert stats["min"] <= stats["p10"] <= stats["median"] <= stats["p90"] <= stats["max"]
+                      assert stats["valid_pixel_count"] > 0 and stats["units"] == "°C"
                   product_count += 1
           assert product_count > report["processed_count"], "Expected multiple products per processed scene"
           pair_report = json.loads((root / "change/before-after-report.json").read_text())
@@ -90,6 +97,9 @@ jobs:
           for pair in pair_report["pairs"]:
               assert pair["common_valid_pixel_pct"] >= 20.0
               assert pair["preview_crater_crop_applied"], "Comparison preview is not focused on the Darvaza crater"
+              spatial = pair.get("spatial_change_summary", {})
+              assert set(spatial.get("sectors", {})) == {"north", "east", "south", "west"}
+              assert "not crater-rim displacement" in spatial.get("interpretation", "")
               for filename in [*pair["files"].values(), pair["preview"], *pair["layer_previews"].values()]:
                   assert (root / "change" / filename).is_file(), f"Missing pair output: {filename}"
               for filename in pair["files"].values():

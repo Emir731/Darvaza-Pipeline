@@ -1,0 +1,237 @@
+"""Generate exploratory Darvaza crater-boundary candidates from Sentinel-2 L2A.
+
+No candidate is labelled a verified crater perimeter. The output reports algorithmic
+sensitivity across spectral features, threshold polarity and threshold perturbations.
+A separately sourced expert/reference polygon is required for independent validation.
+"""
+from __future__ import annotations
+import json, math, os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import planetary_computer
+import rasterio
+from rasterio.enums import Resampling
+from rasterio.features import shapes
+from rasterio.transform import from_origin
+from rasterio.warp import reproject, transform
+from shapely.geometry import shape, mapping, Polygon, MultiPolygon
+from shapely.ops import transform as geom_transform
+from pyproj import Transformer
+from pystac_client import Client
+from scipy import ndimage
+
+ROOT=Path(__file__).resolve().parents[1]
+CFG=json.loads((ROOT/"config/darvaza-aoi.json").read_text())
+OUT=Path(os.getenv("SEGMENTATION_OUTPUT","build/crater-segmentation"))
+BBOX=CFG["bbox_wgs84"]
+CENTER=CFG["center"]
+DAYS_BACK=max(30,min(int(os.getenv("DAYS_BACK","730")),3650))
+MAX_SCENES=max(1,min(int(os.getenv("MAX_SCENES","6")),20))
+CLOUD_MAX=max(0,min(float(os.getenv("CLOUD_MAX","20")),100))
+RES=10.0
+UTM="EPSG:32640"
+CATALOG="https://planetarycomputer.microsoft.com/api/stac/v1"
+PIXEL_AREA=RES*RES
+
+def assess_area_sensitivity(valid_pixel_pct, areas):
+    values=np.asarray(areas,dtype=np.float64)
+    if values.size==0 or not np.isfinite(values).all() or np.any(values<=0):
+        raise ValueError("Candidate areas must be finite and positive")
+    minimum=float(values.min()); maximum=float(values.max())
+    median=float(np.median(values)); std=float(values.std())
+    cv=std/median if median else float("inf")
+    ratio=maximum/minimum if minimum else float("inf")
+    diagnostics={"min_m2":round(minimum,2),"median_m2":round(median,2),"max_m2":round(maximum,2),
+      "std_m2":round(std,2),"coefficient_of_variation":round(cv,4),"max_min_ratio":round(ratio,4)}
+    if valid_pixel_pct<30:
+        return "low_valid_pixel_coverage_do_not_use_area",None,diagnostics,"not_reported_low_valid_coverage"
+    if cv>0.35 or ratio>2.0:
+        return "unstable_segmentation_sensitivity_do_not_use_area",None,diagnostics,"not_reported_unstable_segmentation"
+    summary={"min":round(minimum,2),"median":round(median,2),"max":round(maximum,2),"std":round(std,2)}
+    return "usable_for_exploratory_comparison",summary,diagnostics,"algorithmic_sensitivity_only_not_confidence_interval"
+
+def otsu_threshold(values):
+    x=np.asarray(values,dtype=np.float64)
+    x=x[np.isfinite(x)]
+    if x.size<64: raise ValueError("Too few valid pixels for Otsu threshold")
+    lo,hi=np.percentile(x,[1,99])
+    x=x[(x>=lo)&(x<=hi)]
+    hist,edges=np.histogram(x,bins=256,range=(lo,hi))
+    prob=hist.astype(float)/max(1,hist.sum())
+    omega=np.cumsum(prob)
+    centers=(edges[:-1]+edges[1:])/2
+    mean=np.cumsum(prob*centers)
+    total=mean[-1]
+    denom=omega*(1-omega)
+    between=np.zeros_like(denom)
+    ok=denom>0
+    between[ok]=(total*omega[ok]-mean[ok])**2/denom[ok]
+    return float(centers[int(np.argmax(between))])
+
+def read_band(href,shape_out,transform_out,crs_out,resampling):
+    arr=np.zeros(shape_out,dtype=np.float32)
+    with rasterio.open(href) as src:
+        reproject(source=rasterio.band(src,1),destination=arr,
+          src_transform=src.transform,src_crs=src.crs,
+          dst_transform=transform_out,dst_crs=crs_out,
+          resampling=resampling,src_nodata=0,dst_nodata=0)
+    return arr
+
+def connected_candidate(binary,valid,seed_mask,center_rc):
+    lab,n=ndimage.label(binary & valid)
+    if n==0: return None
+    objects=ndimage.find_objects(lab)
+    cy,cx=center_rc
+    candidates=[]
+    for idx,sl in enumerate(objects,1):
+        if sl is None: continue
+        local=(lab[sl]==idx)
+        area=int(local.sum())*PIXEL_AREA
+        if area<400 or area>50000: continue
+        yy,xx=np.where(local)
+        gy=yy+sl[0].start; gx=xx+sl[1].start
+        if not np.any(seed_mask[gy,gx]): continue
+        dist=float(np.hypot(np.mean(gy)-cy,np.mean(gx)-cx))
+        candidates.append((dist,-area,idx))
+    if not candidates: return None
+    chosen=min(candidates)[2]
+    return lab==chosen
+
+def vectorize(mask,transform):
+    geoms=[]
+    for geom,val in shapes(mask.astype("uint8"),mask=mask,transform=transform,connectivity=8):
+        if val==1:
+            g=shape(geom)
+            if g.is_valid and not g.is_empty: geoms.append(g)
+    if not geoms: return None
+    from shapely.ops import unary_union
+    g=unary_union(geoms)
+    if g.geom_type not in {"Polygon","MultiPolygon"}: return None
+    return g
+
+def process(item):
+    signed=planetary_computer.sign(item)
+    for key in ("B04","B08","B11","SCL"):
+        if key not in signed.assets: raise ValueError(f"Missing Sentinel-2 asset {key}")
+    west,south,east,north=BBOX
+    xs,ys=transform("EPSG:4326",UTM,[west,east],[south,north])
+    left,right=min(xs),max(xs); bottom,top=min(ys),max(ys)
+    width=int(math.ceil((right-left)/RES)); height=int(math.ceil((top-bottom)/RES))
+    tr=from_origin(left,top,RES,RES); shp=(height,width)
+    red=read_band(signed.assets["B04"].href,shp,tr,UTM,Resampling.bilinear)/10000.0
+    nir=read_band(signed.assets["B08"].href,shp,tr,UTM,Resampling.bilinear)/10000.0
+    swir=read_band(signed.assets["B11"].href,shp,tr,UTM,Resampling.bilinear)/10000.0
+    scl=read_band(signed.assets["SCL"].href,shp,tr,UTM,Resampling.nearest).astype(np.uint8)
+    valid=(red>0)&(nir>0)&(swir>0)&(~np.isin(scl,[0,1,3,8,9,10,11]))
+    ndvi=np.divide(nir-red,nir+red,out=np.full(shp,np.nan,np.float32),where=(nir+red)>1e-6)
+    ndmi=np.divide(nir-swir,nir+swir,out=np.full(shp,np.nan,np.float32),where=(nir+swir)>1e-6)
+    # Centre and search region are transformed into the fixed UTM grid.
+    cx,cy=transform("EPSG:4326",UTM,[CENTER["longitude"]],[CENTER["latitude"]])
+    cc=int((cx[0]-left)/RES); cr=int((top-cy[0])/RES)
+    yy,xx=np.ogrid[:height,:width]
+    dist=np.hypot((xx-cc)*RES,(yy-cr)*RES)
+    search=dist<=220.0
+    seed=dist<=120.0
+    common=valid & search
+    features={"ndvi":ndvi,"ndmi":ndmi,"swir1_reflectance":swir,"nir_reflectance":nir}
+    candidates=[]; polygons=[]; mask_stack=[]
+    OUT.mkdir(parents=True,exist_ok=True)
+    scene_dir=OUT/item.id; scene_dir.mkdir(parents=True,exist_ok=True)
+    for name,feature in features.items():
+        finite=common&np.isfinite(feature)
+        if finite.sum()<64: continue
+        threshold=otsu_threshold(feature[finite])
+        spread=float(np.nanstd(feature[finite]))
+        for polarity in ("below","above"):
+            for delta in (-0.5,0.0,0.5):
+                t=threshold+delta*spread
+                raw=(feature<=t) if polarity=="below" else (feature>=t)
+                raw &= finite
+                raw=ndimage.binary_closing(raw,structure=np.ones((3,3)))
+                chosen=connected_candidate(raw,finite,seed,(cr,cc))
+                if chosen is None: continue
+                area=float(chosen.sum()*PIXEL_AREA)
+                geom=vectorize(chosen,tr)
+                if geom is None: continue
+                tag=f"{name}_{polarity}_{delta:+.1f}".replace("+","p").replace("-","m").replace(".","")
+                mask_path=scene_dir/f"{tag}.tif"
+                profile={"driver":"GTiff","height":height,"width":width,"count":1,"dtype":"uint8","crs":UTM,"transform":tr,"nodata":0,"compress":"deflate"}
+                with rasterio.open(mask_path,"w",**profile) as ds:
+                    ds.write(chosen.astype("uint8"),1)
+                    ds.update_tags(scientific_status="candidate_not_verified",method=name,threshold=round(t,6),polarity=polarity,threshold_delta_std=delta)
+                candidates.append({"id":tag,"feature":name,"polarity":polarity,"threshold":round(t,7),"threshold_delta_std":delta,"area_m2":round(area,2),"mask":mask_path.name})
+                polygons.append({"type":"Feature","properties":{"candidate_id":tag,"scientific_status":"candidate_not_verified","area_m2":round(area,2),"feature":name,"polarity":polarity,"threshold":round(t,7)},"geometry":mapping(geom)})
+                mask_stack.append(chosen)
+    if not candidates: raise RuntimeError("No stable candidate component intersected the 120 m centre seed zone; no area is reported.")
+    areas=np.array([x["area_m2"] for x in candidates],dtype=float)
+    # This range is algorithmic sensitivity only, not a statistical CI or total uncertainty.
+    to_wgs84=Transformer.from_crs(UTM,"EPSG:4326",always_xy=True).transform
+    for feature in polygons:
+        feature["geometry"]=mapping(geom_transform(to_wgs84,shape(feature["geometry"])))
+    geo={"type":"FeatureCollection","name":"Darvaza exploratory segmentation candidates","features":polygons,"crs":{"type":"name","properties":{"name":"EPSG:4326"}}}
+    (scene_dir/"candidate-boundaries.geojson").write_text(json.dumps(geo,indent=2)+"\n")
+    consensus=np.mean(np.stack(mask_stack),axis=0)
+    agreement=(consensus>=0.5)
+    with rasterio.open(scene_dir/"candidate-consensus.tif","w",driver="GTiff",height=height,width=width,count=1,dtype="float32",crs=UTM,transform=tr,nodata=-9999,compress="deflate") as ds:
+        ds.write(np.where(common,consensus,-9999).astype("float32"),1)
+        ds.update_tags(scientific_status="algorithmic_consensus_not_probability",candidate_count=len(mask_stack))
+    r0=max(0,cr-int(350/RES)); r1=min(height,cr+int(350/RES)+1)
+    c0=max(0,cc-int(350/RES)); c1=min(width,cc+int(350/RES)+1)
+    display=np.where(common[r0:r1,c0:c1],swir[r0:r1,c0:c1],np.nan)
+    lo,hi=np.nanpercentile(display,[2,98]) if np.isfinite(display).any() else (0.0,1.0)
+    fig,ax=plt.subplots(figsize=(7,6),dpi=150)
+    ax.imshow(display,cmap="gray",vmin=float(lo),vmax=float(hi))
+    ax.contour(agreement[r0:r1,c0:c1].astype(float),levels=[.5],colors=["red"],linewidths=1.0)
+    ax.set_title("Darvaza candidate consensus — NOT VERIFIED")
+    ax.set_axis_off(); fig.tight_layout(); fig.savefig(scene_dir/"candidate-preview.png"); plt.close(fig)
+    valid_pct=round(float(common.sum()/max(1,search.sum())*100),2)
+    scl_values,scl_counts=np.unique(scl[search],return_counts=True)
+    scl_distribution={str(int(k)):int(v) for k,v in zip(scl_values,scl_counts)}
+    quality,sensitivity,area_diagnostics,area_status=assess_area_sensitivity(valid_pct,areas)
+    return {"scene_id":item.id,"acquired_at":item.datetime.isoformat(),"cloud_cover_pct":item.properties.get("eo:cloud_cover"),
+      "crs":UTM,"resolution_m":RES,"input_bands":["B04","B08","B11","SCL"],
+      "valid_pixel_pct":valid_pct,"scl_class_counts_in_search_zone":scl_distribution,"candidate_quality_status":quality,
+      "candidate_count":len(candidates),"candidate_area_sensitivity_m2":sensitivity,
+      "candidate_area_diagnostics":area_diagnostics,"area_uncertainty_status":area_status,
+      "reference_validation_status":"pending_external_independent_reference",
+      "assets":{"geojson":str((scene_dir/"candidate-boundaries.geojson").relative_to(OUT)),"consensus":str((scene_dir/"candidate-consensus.tif").relative_to(OUT)),"preview":str((scene_dir/"candidate-preview.png").relative_to(OUT))},
+      "candidates":candidates}
+
+def main():
+    end=datetime.now(timezone.utc); start=end-timedelta(days=DAYS_BACK)
+    catalog=Client.open(CATALOG,modifier=planetary_computer.sign_inplace)
+    search=catalog.search(collections=["sentinel-2-l2a"],bbox=BBOX,datetime=f"{start.date()}/{end.date()}",
+      query={"eo:cloud_cover":{"lt":CLOUD_MAX}},limit=500)
+    discovered=sorted(search.items(),key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
+    items=[]; months=set()
+    for item in discovered:
+        if item.datetime is None: continue
+        month=(item.datetime.year,item.datetime.month)
+        if month in months: continue
+        items.append(item); months.add(month)
+        if len(items)>=MAX_SCENES: break
+    if not items: raise RuntimeError("No Sentinel-2 L2A scenes found for the requested AOI/date/cloud filter")
+    results=[]; failures=[]
+    for item in items:
+        try:
+            row=process(item); results.append(row); print(f"OK segmentation candidates: {item.id} ({row['candidate_count']})")
+        except Exception as exc:
+            failures.append({"scene_id":item.id,"error":f"{type(exc).__name__}: {str(exc)[:240]}"})
+            print(f"SKIP segmentation: {item.id}: {type(exc).__name__}: {str(exc)[:180]}")
+    report={"generated_at":end.isoformat(),"collection":"sentinel-2-l2a","aoi":CFG["name"],
+      "method":"Sentinel-2 L2A spectral feature threshold ensemble; connected components constrained to a central search zone",
+      "processed_count":len(results),"failed_count":len(failures),"results":results,"failures":failures,
+      "scientific_status":"exploratory_candidates_not_verified",
+      "limitations":["Sentinel-2 has no thermal band; no flame/crater-core temperature is inferred.",
+       "The centre and 220 m search radius are approximate and can bias component selection.",
+       "The 20 m B11/SCL bands are resampled to a 10 m output grid; this does not create 10 m SWIR information.",
+       "Area min/median/max/std describe sensitivity to algorithm and thresholds only, not a confidence interval.",
+       "Independent validation requires a separately acquired high-resolution reference polygon and independent annotation."]}
+    (OUT/"segmentation-report.json").write_text(json.dumps(report,indent=2)+"\n")
+    if not results: raise RuntimeError("No Sentinel-2 scene yielded usable segmentation candidates")
+    print(f"REPORT: {len(results)} scenes, {sum(x['candidate_count'] for x in results)} candidates; no validated boundary")
+if __name__=="__main__": main()

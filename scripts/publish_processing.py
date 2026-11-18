@@ -83,6 +83,7 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
         obs["optical_valid_pixel_pct"] = result.get("valid_pixel_pct")
         lst = products.get("lst")
         obs["thermal_valid_pixel_pct"] = lst.get("valid_pixel_pct") if lst else None
+        obs["surface_temperature_c"] = lst.get("statistics") if lst else None
         obs["quality_flags"] = [
             flag for flag in obs.get("quality_flags", [])
             if flag.get("code") not in {

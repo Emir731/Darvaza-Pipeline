@@ -2,7 +2,7 @@ name: Process Darvaza Sentinel-1 RTC
 
 on:
   push:
-    branches: [main, feature/sentinel1-rtc-and-firms-analysis]
+    branches: [main, feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation]
   workflow_dispatch:
     inputs:
       days_back:
@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: darvaza-sentinel1-rtc-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   process:
