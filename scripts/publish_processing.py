@@ -165,11 +165,20 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
                 raise FileNotFoundError(f"Missing comparison preview: {preview_source}")
             preview_final = f"{pair_id}_comparison.png"
             shutil.copy2(preview_source, change_dir / preview_final)
+            layer_preview_assets = {}
+            for role, filename in pair.get("layer_previews", {}).items():
+                layer_source = report_path.parent / "change" / filename
+                if not layer_source.is_file():
+                    raise FileNotFoundError(f"Missing {role} layer preview: {layer_source}")
+                layer_final = f"{pair_id}_{role}.png"
+                shutil.copy2(layer_source, change_dir / layer_final)
+                layer_preview_assets[f"{role}_preview"] = f"assets/landsat-processing/change/{layer_final}"
             pair_record = {
                 **pair,
                 "assets": {
                     **pair_assets,
                     "preview": f"assets/landsat-processing/change/{preview_final}",
+                    **layer_preview_assets,
                 },
                 "pipeline_repository": "https://github.com/Emir731/Darvaza-Pipeline",
                 "processing_version": "landsat-co-registered-change/0.1",
