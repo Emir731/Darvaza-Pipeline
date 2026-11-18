@@ -184,11 +184,14 @@ def _quadrant_change_summary(delta, valid, transform):
     dx = (cols - center_col) * RESOLUTION_M
     dy = (center_row - rows) * RESOLUTION_M
     horizontal = np.abs(dx) > np.abs(dy)
+    # Restrict the directional summary to a 3 km × 3 km window centred
+    # on the crater; full-AOI differences remain available in the COGs.
+    local_window = (np.abs(dx) <= 1500.0) & (np.abs(dy) <= 1500.0)
     sectors = {
-        "north": (dy >= 0) & ~horizontal,
-        "east": (dx > 0) & horizontal,
-        "south": (dy < 0) & ~horizontal,
-        "west": (dx <= 0) & horizontal,
+        "north": local_window & (dy >= 0) & ~horizontal,
+        "east": local_window & (dx > 0) & horizontal,
+        "south": local_window & (dy < 0) & ~horizontal,
+        "west": local_window & (dx <= 0) & horizontal,
     }
     output = {}
     for name, sector in sectors.items():
@@ -211,8 +214,9 @@ def _quadrant_change_summary(delta, valid, transform):
         }
     return {
         "units": "product_native_units",
+        "spatial_extent": "3 km x 3 km window centred on Darvaza crater",
         "sectors": output,
-        "interpretation": "Signed pixel differences by compass sector; not crater-rim displacement or expansion area.",
+        "interpretation": "Signed pixel differences by compass sector within the local 3 km x 3 km window; not crater-rim displacement or expansion area.",
     }
 
 
