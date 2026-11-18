@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/landsat-raster-processing
+      - feature/landsat-before-after
       - main
   workflow_dispatch:
     inputs:
@@ -56,6 +57,8 @@ jobs:
           CLOUD_MAX: "35"
           PROCESSING_OUTPUT: build/processing
         run: python scripts/process_landsat.py
+      - name: Build co-registered before/after change screening
+        run: python scripts/process_landsat_pairs.py --report build/processing/processing-report.json --source-dir build/processing --output-dir build/processing/change
       - name: Validate generated processing report and COGs
         run: |
           python - <<'PY'
@@ -82,6 +85,16 @@ jobs:
                       assert ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") == "COG"
                   product_count += 1
           assert product_count > report["processed_count"], "Expected multiple products per processed scene"
+          pair_report = json.loads((root / "change/before-after-report.json").read_text())
+          for pair in pair_report["pairs"]:
+              assert pair["common_valid_pixel_pct"] >= 20.0
+              for filename in [*pair["files"].values(), pair["preview"]]:
+                  assert (root / "change" / filename).is_file(), f"Missing pair output: {filename}"
+              for filename in pair["files"].values():
+                  with rasterio.open(root / "change" / filename) as ds:
+                      assert ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") == "COG"
+                      assert ds.tags().get("scientific_status") == "exploratory_not_independently_validated"
+          print(f"PASS: validated {pair_report['pair_count']} before/after pairs")
           print(f"PASS: validated {product_count} real COG products across {report['processed_count']} scenes")
           PY
       - name: Upload raster products and report
