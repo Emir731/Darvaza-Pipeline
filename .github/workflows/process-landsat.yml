@@ -23,8 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: darvaza-landsat-processing
-  cancel-in-progress: false
+  group: darvaza-landsat-processing-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   process:
