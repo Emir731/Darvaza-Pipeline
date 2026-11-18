@@ -7,7 +7,7 @@ import numpy as np
 import rasterio
 from rasterio.transform import from_origin
 
-from scripts.process_landsat_pairs import build_pairs
+from scripts.process_landsat_pairs import build_pairs, _crater_preview_window
 
 
 class LandsatPairTests(unittest.TestCase):
@@ -46,6 +46,18 @@ class LandsatPairTests(unittest.TestCase):
                 self.assertEqual(ds.crs.to_string(), "EPSG:32640")
                 self.assertEqual(ds.tags()["scientific_status"], "exploratory_not_independently_validated")
                 self.assertTrue(np.allclose(ds.read(1), 0.2, atol=1e-5))
+
+    def test_preview_crop_centres_on_darvaza(self):
+        values = np.ones((200, 200), dtype=np.float32)
+        valid = np.ones((200, 200), dtype=bool)
+        transform = from_origin(619000, 4459800, 30, 30)
+        cropped, cropped_valid, cropped_transform, applied = _crater_preview_window(values, valid, transform)
+        self.assertTrue(applied)
+        self.assertLess(cropped.shape[0], values.shape[0])
+        self.assertLess(cropped.shape[1], values.shape[1])
+        self.assertEqual(cropped.shape, cropped_valid.shape)
+        self.assertEqual(cropped_transform.a, 30)
+        self.assertEqual(cropped_transform.e, -30)
 
     def test_rejects_short_temporal_gap(self):
         with tempfile.TemporaryDirectory() as tmp:
