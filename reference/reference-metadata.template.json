@@ -13,5 +13,9 @@
   "reference_not_derived_from_candidate": true,
   "reviewer_approved": false,
   "review_date": "YYYY-MM-DD",
+  "horizontal_accuracy_m": 1.0,
+  "annotation_uncertainty_m": 1.0,
+  "co_registration_rmse_m": 1.0,
+  "uncertainty_model": "independent_1sigma_gaussian",
   "notes": "Template only. Do not use until all fields are replaced and the polygon is independently reviewed."
 }
