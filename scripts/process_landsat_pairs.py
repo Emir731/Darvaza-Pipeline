@@ -124,6 +124,18 @@ def _write_triptych(before, after, delta, valid, spec, before_date, after_date, 
     plt.close(fig)
 
 
+def _write_layer_preview(values, valid, output: Path, title: str, spec):
+    label, vmin, vmax, cmap = spec
+    fig, ax = plt.subplots(figsize=(6, 5), dpi=140)
+    image = ax.imshow(np.ma.masked_where(~valid, values), vmin=vmin, vmax=vmax, cmap=cmap)
+    ax.set_title(title, fontsize=10)
+    ax.set_axis_off()
+    fig.colorbar(image, ax=ax, fraction=0.046, pad=0.03, label="°C" if label == "Land surface temperature" else "index")
+    fig.tight_layout()
+    fig.savefig(output, bbox_inches="tight")
+    plt.close(fig)
+
+
 def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
     report = json.loads(report_path.read_text(encoding="utf-8"))
     rows = sorted(
@@ -182,6 +194,17 @@ def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
                 _write_triptych(b_values, a_values, delta, common, spec,
                                 before_dt.date().isoformat(), after_dt.date().isoformat(),
                                 output_dir / preview)
+                layer_previews = {
+                    "before": f"{stem}_before.png",
+                    "after": f"{stem}_after.png",
+                    "delta": f"{stem}_delta.png",
+                }
+                _write_layer_preview(b_values, common, output_dir / layer_previews["before"],
+                                     f"{spec[0]} · {before_dt.date().isoformat()}", spec)
+                _write_layer_preview(a_values, common, output_dir / layer_previews["after"],
+                                     f"{spec[0]} · {after_dt.date().isoformat()}", spec)
+                _write_layer_preview(delta, common, output_dir / layer_previews["delta"],
+                                     f"{spec[0]} difference · after − before", spec)
                 pairs.append({
                     "id": stem,
                     "product": key,
@@ -196,6 +219,7 @@ def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
                     "common_valid_pixel_pct": round(valid_pct, 2),
                     "files": files,
                     "preview": preview,
+                    "layer_previews": layer_previews,
                     "scientific_status": "exploratory_not_independently_validated",
                 })
             except Exception as exc:
