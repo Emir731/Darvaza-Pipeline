@@ -300,36 +300,59 @@ def main() -> int:
         ("viirs-375m", "VIIRS_NOAA21_NRT", 375),
         ("modis-thermal", "MODIS_NRT", 1000),
     ]
-    firms_ok = False
+    firms_success: dict[str, int] = {"viirs-375m": 0, "modis-thermal": 0}
+    firms_found: dict[str, list[dict]] = {"viirs-375m": [], "modis-thermal": []}
+    firms_errors: dict[str, list[str]] = {"viirs-375m": [], "modis-thermal": []}
     firms_started = datetime.now(timezone.utc)
     for source_id, api_source, resolution in firms_jobs:
-        started = datetime.now(timezone.utc)
         try:
             found, skipped = discover_firms(source_id, api_source, resolution)
+            if skipped:
+                print(f"SKIP FIRMS {api_source}: {skipped}")
+                continue
+            firms_success[source_id] += 1
+            firms_found[source_id].extend(found)
             observations.extend(found)
-            firms_ok = True
+            print(f"OK FIRMS {api_source}: {len(found)} detections grouped by acquisition date")
         except Exception as exc:
-            # Never persist request exception text: HTTP errors may include the credential-bearing URL.
-            errors.append({"stage": "discovery", "message": f"FIRMS {api_source}: {type(exc).__name__}; request details withheld.", "scene_id": None})
-            print(f"FAIL FIRMS {api_source}: {type(exc).__name__}")
-    if firms_ok:
-        for source_id in ("viirs-375m", "modis-thermal"):
-            subset = [x for x in observations if x["source_id"] == source_id and x["processing_version"] == "firms-discovery/0.1"]
-            sources[source_id].update({
-                "status": "healthy", "last_checked": iso(NOW),
-                "last_successful_acquisition": max((x["acquired_at"] for x in subset), default=None),
-                "scene_count": len(subset),
-            })
-            runs.append({
-                "id": f"{source_id}-firms-{firms_started.strftime('%Y%m%dT%H%M%SZ')}",
-                "source_id": source_id, "started_at": iso(firms_started),
-                "finished_at": iso(datetime.now(timezone.utc)), "status": "success",
-                "stage_reached": "discovery", "scenes_discovered": len(subset),
-                "scenes_published": 0, "processing_version": "firms-discovery/0.1",
-                "errors": [],
-            })
-    elif not os.getenv("FIRMS_MAP_KEY", "").strip():
-        print("SKIP FIRMS: FIRMS_MAP_KEY not configured")
+            status_code = getattr(getattr(exc, "response", None), "status_code", None)
+            detail = f"HTTP {status_code}" if status_code else type(exc).__name__
+            firms_errors[source_id].append(detail)
+            errors.append({"stage": "discovery", "message": f"FIRMS {api_source}: {detail}; request details withheld.", "scene_id": None})
+            print(f"FAIL FIRMS {api_source}: {detail}")
+
+    for source_id in ("viirs-375m", "modis-thermal"):
+        subset = firms_found[source_id]
+        successes = firms_success[source_id]
+        failures = firms_errors[source_id]
+        if successes:
+            status = "healthy"
+            run_status = "partial" if failures else "success"
+            stage = "discovery"
+            scene_count = len(subset)
+        elif failures:
+            status = "failing"
+            run_status = "failed"
+            stage = "discovery"
+            scene_count = 0
+        else:
+            status = "not_connected"
+            run_status = "skipped"
+            stage = "credentials"
+            scene_count = 0
+        sources[source_id].update({
+            "status": status, "last_checked": iso(firms_started),
+            "last_successful_acquisition": max((x["acquired_at"] for x in subset), default=None),
+            "scene_count": scene_count,
+        })
+        runs.append({
+            "id": f"{source_id}-firms-{firms_started.strftime('%Y%m%dT%H%M%SZ')}",
+            "source_id": source_id, "started_at": iso(firms_started),
+            "finished_at": iso(datetime.now(timezone.utc)), "status": run_status,
+            "stage_reached": stage, "scenes_discovered": scene_count,
+            "scenes_published": 0, "processing_version": "firms-discovery/0.2",
+            "errors": [{"stage": "discovery", "message": x, "scene_id": None} for x in failures],
+        })
 
     # Discovery success is not processing success: processed count remains zero.
     observations.sort(key=lambda x: x["acquired_at"], reverse=True)
