@@ -162,16 +162,23 @@ def process(item):
     with rasterio.open(scene_dir/"candidate-consensus.tif","w",driver="GTiff",height=height,width=width,count=1,dtype="float32",crs=UTM,transform=tr,nodata=-9999,compress="deflate") as ds:
         ds.write(np.where(common,consensus,-9999).astype("float32"),1)
         ds.update_tags(scientific_status="algorithmic_consensus_not_probability",candidate_count=len(mask_stack))
+    r0=max(0,cr-int(350/RES)); r1=min(height,cr+int(350/RES)+1)
+    c0=max(0,cc-int(350/RES)); c1=min(width,cc+int(350/RES)+1)
+    display=np.where(common[r0:r1,c0:c1],swir[r0:r1,c0:c1],np.nan)
+    lo,hi=np.nanpercentile(display,[2,98]) if np.isfinite(display).any() else (0.0,1.0)
     fig,ax=plt.subplots(figsize=(7,6),dpi=150)
-    ax.imshow(np.where(common,swir,np.nan),cmap="gray",vmin=0,vmax=.35)
-    ax.contour(agreement.astype(float),levels=[.5],colors=["red"],linewidths=.8)
+    ax.imshow(display,cmap="gray",vmin=float(lo),vmax=float(hi))
+    ax.contour(agreement[r0:r1,c0:c1].astype(float),levels=[.5],colors=["red"],linewidths=1.0)
     ax.set_title("Darvaza candidate consensus — NOT VERIFIED")
     ax.set_axis_off(); fig.tight_layout(); fig.savefig(scene_dir/"candidate-preview.png"); plt.close(fig)
+    valid_pct=round(float(common.sum()/max(1,search.sum())*100),2)
+    quality="usable_for_exploratory_comparison" if valid_pct>=30 else "low_valid_pixel_coverage_do_not_use_area"
+    sensitivity={"min":round(float(areas.min()),2),"median":round(float(np.median(areas)),2),"max":round(float(areas.max()),2),"std":round(float(areas.std()),2)} if valid_pct>=30 else None
     return {"scene_id":item.id,"acquired_at":item.datetime.isoformat(),"cloud_cover_pct":item.properties.get("eo:cloud_cover"),
       "crs":UTM,"resolution_m":RES,"input_bands":["B04","B08","B11","SCL"],
-      "valid_pixel_pct":round(float(common.sum()/max(1,search.sum())*100),2),
-      "candidate_count":len(candidates),"candidate_area_sensitivity_m2":{"min":round(float(areas.min()),2),"median":round(float(np.median(areas)),2),"max":round(float(areas.max()),2),"std":round(float(areas.std()),2)},
-      "area_uncertainty_status":"algorithmic_sensitivity_only_not_confidence_interval",
+      "valid_pixel_pct":valid_pct,"candidate_quality_status":quality,
+      "candidate_count":len(candidates),"candidate_area_sensitivity_m2":sensitivity,
+      "area_uncertainty_status":"algorithmic_sensitivity_only_not_confidence_interval" if sensitivity else "not_reported_low_valid_coverage",
       "reference_validation_status":"pending_external_independent_reference",
       "assets":{"geojson":str((scene_dir/"candidate-boundaries.geojson").relative_to(OUT)),"consensus":str((scene_dir/"candidate-consensus.tif").relative_to(OUT)),"preview":str((scene_dir/"candidate-preview.png").relative_to(OUT))},
       "candidates":candidates}
