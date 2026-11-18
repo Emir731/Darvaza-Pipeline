@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-from merge_processing import merge
+from merge_processing import merge, is_processed
 from test_publishing import PublishingTests
 
 
@@ -56,6 +56,13 @@ class MergeProcessingTests(unittest.TestCase):
         self.assertEqual({x["role"] for x in obs["assets"]}, {"thumbnail", "preview", "cog"})
         self.assertNotIn("DISCOVERY_ONLY", [x["code"] for x in obs["quality_flags"]])
         self.assertEqual(merged["pipeline_runs"][0]["id"], "landsat-run-1")
+
+    def test_recognizes_sentinel1_rtc_as_processed(self):
+        observation = {
+            "processed_at": "2026-11-18T08:40:00Z",
+            "processing_version": "darvaza-s1-rtc/0.1",
+        }
+        self.assertTrue(is_processed(observation))
 
     def test_retains_processed_scene_missing_from_new_catalogue(self):
         previous = PublishingTests().manifest()
