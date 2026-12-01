@@ -12,3 +12,16 @@ Large source scenes are not copied into Git. Derived products should be cropped 
 ## Publication runtime
 
 The publishing workflow installs both `huggingface_hub` and `requests`, then builds the OSM waterways extract before validating and uploading the national catalogue. The waterways builder retries up to six times across the configured Overpass endpoints. The workflow timeout is sized to allow that retry policy to complete. A GeoJSON layer may reference either a validated local asset path or a traceable HTTPS GeoJSON source; local assets are still checked for safe paths and existence.
+
+
+## Post-publication verification
+
+A successful GitHub Actions job is necessary but not sufficient evidence that the public mirror is readable. After each publication, verify the following paths directly in the target dataset repository:
+
+- `manifest.json`
+- `geography/catalog.json`
+- Every local asset path referenced by the geography catalogue, including `geography/assets/turkmenistan-waterways.geojson` when the waterways builder succeeds.
+
+Check that the GeoJSON parses as a FeatureCollection, its recorded feature count matches the number of features, the retrieval timestamp and bounding box are present, and the OSM attribution and ODbL licence remain attached. Confirm that the public dataset is readable without credentials. A missing or unreadable asset is a publication failure; do not upgrade the corresponding module to `available` just because its map control exists.
+
+The workflow can be started from the GitHub Actions page with **Run workflow** when a fresh publication is needed. It also runs on the configured weekly schedule and on changes to the publisher, validator, waterways builder, or this publication guide. The repository secret `HF_TOKEN` must have write access to the target public dataset. Never place the token in source files or logs.
