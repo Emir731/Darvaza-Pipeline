@@ -120,28 +120,39 @@ def main() -> int:
     referenced: set[str] = set()
     collect_asset_paths(manifest_data, referenced)
 
+    api = HfApi(token=token)
+    info = retry("Check dataset visibility",
+                 lambda: api.repo_info(repo_id=args.repo_id, repo_type="dataset"))
+    if info.private:
+        raise SystemExit("The target Hugging Face dataset must be public.")
+
+    remote_files = retry("List existing dataset files",
+                         lambda: api.list_repo_files(repo_id=args.repo_id, repo_type="dataset"))
+    remote_file_set = set(remote_files)
+
     with tempfile.TemporaryDirectory(prefix="darvaza-hf-") as temp:
         stage = Path(temp)
         shutil.copy2(manifest, stage / "manifest.json")
         staged_assets = 0
+        retained_remote_assets = 0
         for relative in sorted(referenced):
             source = (root / relative).resolve()
-            if assets_root not in source.parents or not source.is_file():
-                raise SystemExit(f"Manifest references a missing or unsafe asset: {relative}")
+            if assets_root not in source.parents:
+                raise SystemExit(f"Unsafe manifest asset path: {relative}")
+            if not source.is_file():
+                if relative in remote_file_set:
+                    retained_remote_assets += 1
+                    print(f"Keeping existing Hugging Face asset: {relative}")
+                    continue
+                raise SystemExit(
+                    f"Manifest references an asset missing both locally and on Hugging Face: {relative}"
+                )
             destination = stage / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
             staged_assets += 1
         (stage / "README.md").write_text(DATASET_CARD, encoding="utf-8")
 
-        api = HfApi(token=token)
-        info = retry("Check dataset visibility",
-                     lambda: api.repo_info(repo_id=args.repo_id, repo_type="dataset"))
-        if info.private:
-            raise SystemExit("The target Hugging Face dataset must be public.")
-
-        remote_files = retry("List existing dataset files",
-                             lambda: api.list_repo_files(repo_id=args.repo_id, repo_type="dataset"))
         stale_assets = sorted(
             name for name in remote_files
             if name.startswith("assets/") and name not in referenced
@@ -163,7 +174,10 @@ def main() -> int:
             commit_message=args.commit_message,
             ignore_patterns=[".git/**", ".cache/**"],
         ))
-        print(f"Published {staged_assets} manifest-referenced assets: {result}")
+        print(
+            f"Published {staged_assets} local assets and retained "
+            f"{retained_remote_assets} existing Hugging Face assets: {result}"
+        )
         print(f"Repository: https://huggingface.co/datasets/{args.repo_id}")
     return 0
 
