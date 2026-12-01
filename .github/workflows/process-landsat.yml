@@ -156,15 +156,23 @@ jobs:
           persist-credentials: true
       - name: Update manifest and publish previews/COGs
         if: steps.central.outputs.enabled == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python pipeline/scripts/publish_processing.py \
             --manifest central-data/manifest.json \
             --report build/processing/processing-report.json \
             --source-dir build/processing \
             --asset-dir central-data/assets/landsat-processing
+          if [ -n "$HF_TOKEN" ]; then
+            python -m pip install huggingface_hub
+            python pipeline/scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Landsat products"
+          else
+            echo "HF_TOKEN missing: keeping legacy GitHub asset publishing enabled."
+          fi
           git -C central-data config user.name "github-actions[bot]"
           git -C central-data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C central-data add manifest.json assets/landsat-processing
+          if [ -n "$HF_TOKEN" ]; then git -C central-data add manifest.json; else git -C central-data add manifest.json assets/landsat-processing; fi
           if git -C central-data diff --cached --quiet; then
             echo "No new processing products to publish."
           else
