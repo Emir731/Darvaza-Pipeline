@@ -67,7 +67,7 @@ jobs:
           name: darvaza-manifest-${{ github.run_id }}
           path: build/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
       - name: Check central data repository configuration
         id: central
