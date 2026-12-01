@@ -32,6 +32,12 @@ def validate(path: Path) -> dict:
         for field in ("name", "summary", "datasets"):
             if not item.get(field):
                 raise ValueError(f"{item.get('id')} is missing {field}")
+        if item.get("url") and urlparse(item["url"]).scheme != "https":
+            raise ValueError(f"{item.get('id')} map service URL must use HTTPS")
+        if item.get("type") and item["type"] not in {"tile", "wms", "geojson"}:
+            raise ValueError(f"{item.get('id')} has unsupported map layer type")
+        if item.get("type") == "wms" and not item.get("layers"):
+            raise ValueError(f"{item.get('id')} WMS layer name is required")
         for dataset in item["datasets"]:
             for field in ("name", "provider", "resolution", "url", "license", "limitations"):
                 if not dataset.get(field):
