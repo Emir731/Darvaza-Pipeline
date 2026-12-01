@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
+from shapely.geometry import shape, mapping
+from shapely.validation import make_valid
 
 SOUTH, WEST, NORTH, EAST = 35.0, 52.0, 43.0, 67.5
 OVERPASS_ENDPOINTS = (
@@ -64,10 +66,70 @@ def to_feature(element: dict) -> dict | None:
     return {"type": "Feature", "id": f"way/{element.get('id')}", "properties": props, "geometry": geom}
 
 
+def fetch_country_boundary(session: requests.Session):
+    """Fetch the open Turkmenistan ADM0 boundary used to clip the rectangular OSM query."""
+    metadata_url = "https://www.geoboundaries.org/api/current/gbOpen/TKM/ADM0/"
+    response = session.get(metadata_url, timeout=(20, 60))
+    response.raise_for_status()
+    metadata = response.json()
+    boundary_url = metadata.get("simplifiedGeometryGeoJSON") or metadata.get("gjDownloadURL")
+    if not boundary_url:
+        raise RuntimeError("geoBoundaries returned no downloadable Turkmenistan ADM0 geometry")
+    boundary_response = session.get(boundary_url, timeout=(20, 120))
+    boundary_response.raise_for_status()
+    boundary_data = boundary_response.json()
+    if boundary_data.get("type") == "FeatureCollection":
+        geometries = [shape(item["geometry"]) for item in boundary_data.get("features", []) if item.get("geometry")]
+        if not geometries:
+            raise RuntimeError("Turkmenistan ADM0 GeoJSON contains no geometry")
+        from shapely.ops import unary_union
+        boundary = unary_union(geometries)
+    elif boundary_data.get("type") == "Feature":
+        boundary = shape(boundary_data["geometry"])
+    else:
+        boundary = shape(boundary_data)
+    boundary = make_valid(boundary)
+    if boundary.is_empty or boundary.geom_type not in ("Polygon", "MultiPolygon"):
+        raise RuntimeError("geoBoundaries ADM0 geometry is empty or not polygonal")
+    return boundary, {
+        "provider": "geoBoundaries",
+        "source_url": boundary_url,
+        "metadata_url": metadata_url,
+        "boundary_id": metadata.get("boundaryID"),
+        "boundary_year": metadata.get("boundaryYearRepresented") or metadata.get("boundaryYear"),
+        "license": metadata.get("boundaryLicense"),
+        "attribution": "geoBoundaries · Turkmenistan ADM0",
+    }
+
+
+def clip_feature(feature: dict, boundary) -> list[dict]:
+    """Clip a mapped water feature to the national polygon, preserving split parts."""
+    source_geometry = shape(feature["geometry"])
+    if not source_geometry.is_valid:
+        source_geometry = make_valid(source_geometry)
+    clipped = source_geometry.intersection(boundary)
+    if clipped.is_empty:
+        return []
+    parts = list(clipped.geoms) if clipped.geom_type == "GeometryCollection" else [clipped]
+    output = []
+    for index, part in enumerate(parts):
+        if part.is_empty or part.geom_type not in ("LineString", "MultiLineString", "Polygon", "MultiPolygon"):
+            continue
+        item = {
+            "type": "Feature",
+            "id": feature["id"] if len(parts) == 1 else f"{feature['id']}#part-{index + 1}",
+            "properties": dict(feature["properties"]),
+            "geometry": mapping(part),
+        }
+        output.append(item)
+    return output
+
+
 def fetch() -> dict:
     session = requests.Session()
     session.headers.update({"User-Agent": "DarvazaWatch/1.0 (open geography research)"})
     errors = []
+    boundary, boundary_metadata = fetch_country_boundary(session)
     for attempt in range(6):
         endpoint = OVERPASS_ENDPOINTS[attempt % len(OVERPASS_ENDPOINTS)]
         try:
@@ -75,7 +137,8 @@ def fetch() -> dict:
             response.raise_for_status()
             payload = response.json()
             elements = payload.get("elements", [])
-            features = [feature for item in elements if (feature := to_feature(item))]
+            source_features = [feature for item in elements if (feature := to_feature(item))]
+            features = [clipped for feature in source_features for clipped in clip_feature(feature, boundary)]
             if not features:
                 raise RuntimeError("Overpass returned no usable water features")
             return {
@@ -86,8 +149,11 @@ def fetch() -> dict:
                     "license": "Open Database License (ODbL)",
                     "attribution": "© OpenStreetMap contributors",
                     "retrieved_at": datetime.now(timezone.utc).isoformat(),
-                    "bbox_wsen": [WEST, SOUTH, EAST, NORTH],
+                    "query_bbox_wsen": [WEST, SOUTH, EAST, NORTH],
+                    "boundary": boundary_metadata,
                     "feature_count": len(features),
+                    "source_feature_count_before_clipping": len(source_features),
+                    "clipping": "All OSM features are intersected with the geoBoundaries Turkmenistan ADM0 polygon; neighboring-country features are excluded.",
                     "limitations": (
                         "Community-mapped features only. Completeness, names, geometry and "
                         "seasonal/intermittent status vary; absence is not evidence that a "

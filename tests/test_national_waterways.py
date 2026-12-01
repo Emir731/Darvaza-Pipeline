@@ -1,6 +1,8 @@
 import unittest
 
-from scripts.build_national_waterways import to_feature
+from shapely.geometry import Polygon
+
+from scripts.build_national_waterways import clip_feature, to_feature
 
 
 class NationalWaterwaysTests(unittest.TestCase):
@@ -37,6 +39,29 @@ class NationalWaterwaysTests(unittest.TestCase):
 
     def test_incomplete_geometry_is_ignored(self):
         self.assertIsNone(to_feature({"id": 1, "geometry": [{"lat": 1, "lon": 2}]}))
+
+    def test_feature_outside_country_boundary_is_excluded(self):
+        feature = {
+            "type": "Feature",
+            "id": "way/1",
+            "properties": {},
+            "geometry": {"type": "LineString", "coordinates": [[10, 10], [11, 11]]},
+        }
+        boundary = Polygon([(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)])
+        self.assertEqual(clip_feature(feature, boundary), [])
+
+    def test_cross_border_feature_is_clipped_to_country_polygon(self):
+        feature = {
+            "type": "Feature",
+            "id": "way/2",
+            "properties": {"name": "Test river"},
+            "geometry": {"type": "LineString", "coordinates": [[-1, 0.5], [2, 0.5]]},
+        }
+        boundary = Polygon([(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)])
+        clipped = clip_feature(feature, boundary)
+        self.assertEqual(len(clipped), 1)
+        self.assertEqual(clipped[0]["geometry"]["coordinates"][0], (0.0, 0.5))
+        self.assertEqual(clipped[0]["geometry"]["coordinates"][-1], (1.0, 0.5))
 
 
 if __name__ == "__main__":
