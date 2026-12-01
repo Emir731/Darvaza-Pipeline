@@ -1,0 +1,57 @@
+name: Publish national geography catalogue
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "31 8 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: turkmenistan-geography-catalogue
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out pipeline
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install publisher dependency
+        run: python -m pip install "huggingface_hub>=0.26"
+      - name: Check central repository settings
+        id: central
+        env:
+          DATA_REPOSITORY: \${{ vars.DATA_REPOSITORY }}
+          DATA_REPO_TOKEN: \${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          if [ -n "$DATA_REPOSITORY" ] && [ -n "$DATA_REPO_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Central data repository credentials are not configured."
+          fi
+      - name: Check out central data repository
+        if: steps.central.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: \${{ vars.DATA_REPOSITORY }}
+          token: \${{ secrets.DATA_REPO_TOKEN }}
+          path: central-data
+          persist-credentials: false
+      - name: Validate geography catalogue
+        if: steps.central.outputs.enabled == 'true'
+        run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
+      - name: Publish catalogue and referenced geography assets to Hugging Face
+        if: steps.central.outputs.enabled == 'true'
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+        run: python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish national geography catalogue"
