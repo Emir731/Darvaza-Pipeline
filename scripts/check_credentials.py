@@ -76,6 +76,25 @@ def main() -> int:
     else:
         print("SKIP: FIRMS_MAP_KEY not configured; hotspot observations are optional.")
 
+    if hf_token:
+        try:
+            response = requests.get(
+                "https://huggingface.co/api/whoami-v2",
+                headers={"Authorization": f"Bearer {hf_token}"},
+                timeout=TIMEOUT,
+            )
+            response.raise_for_status()
+            identity = response.json()
+            if not identity.get("name"):
+                raise RuntimeError("Hugging Face identity response was incomplete")
+            print("OK: Hugging Face token accepted; account identity verified without exposing the token.")
+        except Exception as exc:
+            failures += 1
+            status = exc.response.status_code if isinstance(exc, requests.HTTPError) and exc.response is not None else "unavailable"
+            print(f"FAIL: Hugging Face token check (HTTP {status}; {type(exc).__name__}).")
+    else:
+        print("SKIP: HF_TOKEN not configured; Hugging Face dataset publishing is not enabled.")
+
     if failures:
         print(f"Credential checks completed with {failures} failure(s).")
         return 1
