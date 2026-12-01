@@ -76,7 +76,7 @@ jobs:
           name: darvaza-sentinel1-rtc-pass-${{ matrix.pass }}-${{ github.run_id }}
           path: build/sentinel1-rtc/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
   publish:
     needs: process
     if: ${{ needs.process.result == 'success' }}
