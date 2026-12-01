@@ -54,9 +54,12 @@ jobs:
       - name: Publish catalogue and referenced geography assets to Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish national geography catalogue"
+        run: >-
+          python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish national geography catalogue"
       - name: Record publication provenance
         run: |
-          echo "## Geography catalogue publication" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Source commit: $(git -C central-data rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Dataset: https://huggingface.co/datasets/drake31/darvaza-watch-data" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## Geography catalogue publication"
+            echo "- Source commit: $(git -C central-data rev-parse --short HEAD)"
+            echo "- Dataset: https://huggingface.co/datasets/drake31/darvaza-watch-data"
+          } >> "$GITHUB_STEP_SUMMARY"
