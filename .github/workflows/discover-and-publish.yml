@@ -91,6 +91,10 @@ jobs:
           path: central-data
           persist-credentials: true
 
+      - name: Validate national geography catalogue when present
+        if: steps.central.outputs.configured == 'true' && hashFiles('central-data/geography/catalog.json') != ''
+        run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
+
       - name: Preserve published raster products
         if: steps.central.outputs.configured == 'true'
         run: |
