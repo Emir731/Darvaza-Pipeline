@@ -1,5 +1,5 @@
 name: Publish national geography catalogue
-# This workflow also runs when the catalogue-publication docs PR is merged.
+# This workflow publishes the validated national catalogue and generated assets to Hugging Face.
 
 on:
   push:
