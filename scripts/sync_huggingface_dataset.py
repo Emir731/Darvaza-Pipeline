@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish only manifest-referenced Darvaza Watch assets to a Hugging Face dataset."""
+"""Publish manifest-referenced assets and the national geography catalogue to Hugging Face."""
 from __future__ import annotations
 
 import argparse
@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 from huggingface_hub import HfApi
 
 MAX_ATTEMPTS = 6  # initial attempt plus five retries
+ASSET_PREFIXES = ("assets/", "geography/assets/")
 
 DATASET_CARD = """---
 task_categories:
@@ -25,45 +26,46 @@ tags:
 - sentinel-1
 - sentinel-2
 - turkmenistan
-pretty_name: Darvaza Watch Earth Observation Dataset
+pretty_name: Darvaza Watch and Turkmenistan Geographic Dataset
 ---
 
-# Darvaza Watch — Earth Observation Dataset
+# Darvaza Watch — Turkmenistan Geographic Dataset
 
-Public geospatial observations and derived exploratory products for the Darvaza
-gas crater in Turkmenistan.
+Public geospatial observations, derived exploratory products and a machine-readable
+catalogue of the national geography modules for Turkmenistan.
 
 ## Contents
 
-- `manifest.json`: machine-readable catalogue, provenance, processing status,
-  and relative asset paths.
-- `assets/`: only the previews, Cloud Optimized GeoTIFFs (COGs), masks, and
-  supporting files explicitly referenced by the published manifest.
+- manifest.json: crater-centred observations, provenance and relative asset paths.
+- assets/: only raster previews, COGs, masks and supporting files referenced by
+  the published manifest.
+- geography/catalog.json: the 12-module national geography catalogue, dataset
+  provenance, spatial/temporal resolution and scientific limitations.
+- geography/assets/: only national-geography files explicitly referenced by
+  the geography catalogue.
 
 ## Data sources and attribution
 
-The project discovers and processes observations from USGS/NASA Landsat,
-Copernicus Sentinel missions, Microsoft Planetary Computer, and NASA FIRMS.
-Each observation's manifest entry records its source, acquisition date,
-processing status, and provenance where available. Upstream datasets retain
-their respective provider terms and attribution requirements; consult those
-providers' terms before redistribution or reuse.
+Sources include USGS/NASA Landsat, Copernicus Sentinel missions, NASA FIRMS,
+Copernicus DEM, ESA WorldCover, HydroSHEDS, JRC Global Surface Water, GRACE/GRACE-FO
+and ERA5-Land. Individual products retain their own licences and attribution rules.
+See the geography catalogue before reusing a product.
 
 ## Scientific limitations
 
-Catalogue discovery is not raster processing. Products marked exploratory or
-not independently validated must not be interpreted as verified crater
-boundaries, direct crater-temperature measurements, or definitive causal
-change. Sentinel-2 MSI is optical and has no thermal infrared band. FIRMS
-hotspot detections are not a calibrated thermal raster.
+Catalogue discovery is not raster processing. Products marked exploratory or not
+independently validated must not be interpreted as verified crater boundaries,
+direct crater-core temperature measurements or definitive causal change.
+GRACE/GRACE-FO measure total terrestrial water storage at coarse spatial scales;
+they are not direct local groundwater measurements. Sentinel-2 MSI is optical and
+has no thermal infrared band.
 
 ## Reproducibility
 
-Pipeline source: https://github.com/Emir731/Darvaza-Pipeline
+Pipeline: https://github.com/Emir731/Darvaza-Pipeline
 Website: https://emir731.github.io/Darvaza-Data/
-
-The manifest is the source of truth for file paths and processing metadata.
-Relative asset links are resolved against the manifest URL.
+The manifest and geography catalogue are the source of truth for published paths,
+processing status, provenance and limitations.
 """
 
 
@@ -72,7 +74,7 @@ def retry(label, operation):
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             return operation()
-        except Exception as exc:  # transient Hub/network failures are retried
+        except Exception as exc:
             last_error = exc
             print(f"{label} failed ({attempt}/{MAX_ATTEMPTS}): {type(exc).__name__}: {exc}")
             if attempt < MAX_ATTEMPTS:
@@ -82,10 +84,10 @@ def retry(label, operation):
 
 def collect_asset_paths(value, found: set[str]) -> None:
     if isinstance(value, str):
-        if value.startswith("assets/"):
+        if value.startswith(ASSET_PREFIXES):
             path = PurePosixPath(value)
             if path.is_absolute() or ".." in path.parts or "\\" in value:
-                raise ValueError(f"Unsafe manifest asset path: {value}")
+                raise ValueError(f"Unsafe manifest/catalogue asset path: {value}")
             found.add(path.as_posix())
     elif isinstance(value, list):
         for item in value:
@@ -98,10 +100,9 @@ def collect_asset_paths(value, found: set[str]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--folder", type=Path, required=True,
-                        help="Central data checkout containing manifest.json and assets/")
-    parser.add_argument("--repo-id", default=os.getenv(
-        "HF_DATASET_REPO", "drake31/darvaza-watch-data"))
-    parser.add_argument("--commit-message", default="data: sync Darvaza Watch products")
+                        help="Central data checkout containing manifest.json and optional geography/")
+    parser.add_argument("--repo-id", default=os.getenv("HF_DATASET_REPO", "drake31/darvaza-watch-data"))
+    parser.add_argument("--commit-message", default="data: sync Darvaza Watch and geography products")
     args = parser.parse_args()
 
     token = os.getenv("HF_TOKEN")
@@ -110,15 +111,18 @@ def main() -> int:
 
     root = args.folder.resolve()
     manifest = root / "manifest.json"
-    assets_root = (root / "assets").resolve()
     if not manifest.is_file():
         raise SystemExit(f"Missing manifest: {manifest}")
-    if not assets_root.is_dir():
-        raise SystemExit(f"Missing assets directory: {assets_root}")
 
     manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
     referenced: set[str] = set()
     collect_asset_paths(manifest_data, referenced)
+
+    geography_catalog = root / "geography" / "catalog.json"
+    geography_data = None
+    if geography_catalog.is_file():
+        geography_data = json.loads(geography_catalog.read_text(encoding="utf-8"))
+        collect_asset_paths(geography_data, referenced)
 
     api = HfApi(token=token)
     info = retry("Check dataset visibility",
@@ -133,52 +137,52 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="darvaza-hf-") as temp:
         stage = Path(temp)
         shutil.copy2(manifest, stage / "manifest.json")
+        if geography_data is not None:
+            (stage / "geography").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(geography_catalog, stage / "geography" / "catalog.json")
+        elif "geography/catalog.json" in remote_file_set:
+            print("Keeping existing remote geography/catalog.json; no local replacement supplied.")
+
         staged_assets = 0
         retained_remote_assets = 0
         for relative in sorted(referenced):
             source = (root / relative).resolve()
-            if assets_root not in source.parents:
-                raise SystemExit(f"Unsafe manifest asset path: {relative}")
+            allowed_root = root / ("geography/assets" if relative.startswith("geography/assets/") else "assets")
+            allowed_root = allowed_root.resolve()
+            if allowed_root not in source.parents:
+                raise SystemExit(f"Unsafe asset path: {relative}")
             if not source.is_file():
                 if relative in remote_file_set:
                     retained_remote_assets += 1
                     print(f"Keeping existing Hugging Face asset: {relative}")
                     continue
-                raise SystemExit(
-                    f"Manifest references an asset missing both locally and on Hugging Face: {relative}"
-                )
+                raise SystemExit(f"Referenced asset missing locally and remotely: {relative}")
             destination = stage / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
             staged_assets += 1
-        (stage / "README.md").write_text(DATASET_CARD, encoding="utf-8")
 
+        (stage / "README.md").write_text(DATASET_CARD, encoding="utf-8")
         stale_assets = sorted(
             name for name in remote_files
-            if name.startswith("assets/") and name not in referenced
+            if name.startswith(ASSET_PREFIXES) and name not in referenced
         )
         if stale_assets:
             retry("Remove unreferenced public assets", lambda: api.delete_files(
-                repo_id=args.repo_id,
-                delete_patterns=stale_assets,
-                repo_type="dataset",
-                commit_message="data: remove assets not referenced by manifest",
+                repo_id=args.repo_id, delete_patterns=stale_assets, repo_type="dataset",
+                commit_message="data: remove assets not referenced by published catalogues",
             ))
             print(f"Removed {len(stale_assets)} unreferenced asset(s).")
 
         result = retry("Upload dataset snapshot", lambda: api.upload_folder(
-            repo_id=args.repo_id,
-            repo_type="dataset",
-            folder_path=str(stage),
-            path_in_repo="",
-            commit_message=args.commit_message,
+            repo_id=args.repo_id, repo_type="dataset", folder_path=str(stage),
+            path_in_repo="", commit_message=args.commit_message,
             ignore_patterns=[".git/**", ".cache/**"],
         ))
-        print(
-            f"Published {staged_assets} local assets and retained "
-            f"{retained_remote_assets} existing Hugging Face assets: {result}"
-        )
+        print(f"Published {staged_assets} local assets; retained {retained_remote_assets} remote assets.")
+        print(f"Geography catalogue: {'published' if geography_data is not None else 'unchanged/not present'}")
         print(f"Repository: https://huggingface.co/datasets/{args.repo_id}")
+        print(result)
     return 0
 
 
