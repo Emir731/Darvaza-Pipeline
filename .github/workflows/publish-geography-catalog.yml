@@ -9,6 +9,8 @@ on:
       - "scripts/validate_geography_catalog.py"
   pull_request:
     branches: [main]
+    paths:
+      - "docs/geography-publication.md"
   workflow_dispatch:
   schedule:
     - cron: "31 8 * * 1"
@@ -22,7 +24,6 @@ concurrency:
 
 jobs:
   publish:
-    if: github.event_name != 'pull_request' || github.head_ref == 'ops/publish-geography-catalog-once'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -36,37 +37,21 @@ jobs:
           python-version: "3.12"
       - name: Install publisher dependency
         run: python -m pip install "huggingface_hub>=0.26"
-      - name: Check central repository settings
-        id: central
-        env:
-          DATA_REPOSITORY: ${{ vars.DATA_REPOSITORY }}
-          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
-        run: |
-          if [ -n "$DATA_REPOSITORY" ] && [ -n "$DATA_REPO_TOKEN" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Central data repository credentials are not configured."
-          fi
-      - name: Check out central data repository
-        if: steps.central.outputs.enabled == 'true'
+      - name: Check out public central data repository
         uses: actions/checkout@v4
         with:
-          repository: ${{ vars.DATA_REPOSITORY }}
-          token: ${{ secrets.DATA_REPO_TOKEN }}
+          repository: Emir731/Darvaza-Data
+          ref: main
           path: central-data
           persist-credentials: false
       - name: Validate geography catalogue
-        if: steps.central.outputs.enabled == 'true'
-        run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
+                run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
       - name: Publish catalogue and referenced geography assets to Hugging Face
-        if: steps.central.outputs.enabled == 'true'
-        env:
+                env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish national geography catalogue"
       - name: Record publication provenance
-        if: steps.central.outputs.enabled == 'true'
-        run: |
+                run: |
           echo "## Geography catalogue publication" >> "$GITHUB_STEP_SUMMARY"
           echo "- Source commit: $(git -C central-data rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Dataset: https://huggingface.co/datasets/drake31/darvaza-watch-data" >> "$GITHUB_STEP_SUMMARY"
