@@ -1,4 +1,5 @@
 name: Publish national geography catalogue
+# This workflow also runs when the catalogue-publication docs PR is merged.
 
 on:
   push:
