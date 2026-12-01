@@ -84,7 +84,7 @@ jobs:
           name: darvaza-crater-segmentation-pass-${{ matrix.pass }}-${{ github.run_id }}
           path: build/crater-segmentation/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
   publish:
     needs: process
     if: ${{ needs.process.result == 'success' }}
