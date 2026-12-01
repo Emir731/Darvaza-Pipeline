@@ -6,6 +6,7 @@ on:
       - feature/landsat-raster-processing
       - feature/landsat-before-after
       - feature/crater-segmentation-validation
+      - feature/huggingface-dataset-storage
       - fix/preserve-temperature-statistics
       - main
   workflow_dispatch:
