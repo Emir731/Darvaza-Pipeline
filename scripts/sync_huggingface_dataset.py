@@ -17,7 +17,6 @@ from huggingface_hub import HfApi
 
 
 DATASET_CARD = """---
-license: other
 task_categories:
 - image-segmentation
 tags:
