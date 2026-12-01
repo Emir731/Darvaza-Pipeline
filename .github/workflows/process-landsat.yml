@@ -116,7 +116,7 @@ jobs:
           name: darvaza-landsat-processing-pass-${{ matrix.verification_pass }}-${{ github.run_id }}
           path: build/processing/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
   publish:
     name: Publish products to Darvaza Watch data repository
