@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 EXPECTED_IDS = {
@@ -34,6 +34,15 @@ def validate(path: Path) -> dict:
                 raise ValueError(f"{item.get('id')} is missing {field}")
         if item.get("url") and urlparse(item["url"]).scheme != "https":
             raise ValueError(f"{item.get('id')} map service URL must use HTTPS")
+        if item.get("asset_path"):
+            asset = PurePosixPath(item["asset_path"])
+            if asset.is_absolute() or ".." in asset.parts or not item["asset_path"].startswith("geography/assets/"):
+                raise ValueError(f"{item.get('id')} has an unsafe geography asset path")
+            asset_file = path.parent.parent / Path(*asset.parts)
+            if not asset_file.is_file():
+                raise ValueError(f"{item.get('id')} references a missing published asset: {item['asset_path']}")
+        if item.get("type") == "geojson" and not item.get("asset_path"):
+            raise ValueError(f"{item.get('id')} GeoJSON layer must declare asset_path")
         if item.get("type") and item["type"] not in {"tile", "wms", "geojson"}:
             raise ValueError(f"{item.get('id')} has unsupported map layer type")
         if item.get("type") == "wms" and not item.get("layers"):

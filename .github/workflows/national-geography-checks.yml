@@ -2,7 +2,7 @@ name: National geography pipeline checks
 
 on:
   push:
-    branches: [feature/national-geography-data]
+    branches: ['feature/**']
   pull_request:
     branches: [main]
     paths:
@@ -38,5 +38,7 @@ jobs:
           ref: main
           path: central-data
           persist-credentials: false
-      - name: Validate 12-module public catalogue
+      - name: Build referenced national waterways asset
+        run: python scripts/build_national_waterways.py --output central-data/geography/assets
+      - name: Validate 12-module public catalogue and referenced assets
         run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
