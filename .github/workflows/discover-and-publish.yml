@@ -2,7 +2,7 @@ name: Discover and publish satellite observations
 
 on:
   push:
-    branches: [main, feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation]
+    branches: [feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation]
   workflow_dispatch:
     inputs:
       days_back:
@@ -67,7 +67,7 @@ jobs:
           name: darvaza-manifest-${{ github.run_id }}
           path: build/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
       - name: Check central data repository configuration
         id: central
@@ -104,14 +104,22 @@ jobs:
 
       - name: Publish manifest to central repository
         if: steps.central.outputs.configured == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           mkdir -p central-data/assets
           cp build/manifest.json central-data/manifest.json
           if [ -d build/assets ]; then cp -R build/assets/. central-data/assets/; fi
+          if [ -n "$HF_TOKEN" ]; then
+            python -m pip install huggingface_hub
+            python scripts/sync_huggingface_dataset.py --folder central-data
+          else
+            echo "HF_TOKEN missing: keeping legacy GitHub asset publishing enabled."
+          fi
           cd central-data
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add manifest.json assets
+          if [ -n "$HF_TOKEN" ]; then git add manifest.json; else git add manifest.json assets; fi
           if git diff --cached --quiet; then
             echo "No manifest changes to publish."
           else

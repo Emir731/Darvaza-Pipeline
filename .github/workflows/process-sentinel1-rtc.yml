@@ -2,7 +2,9 @@ name: Process Darvaza Sentinel-1 RTC
 
 on:
   push:
-    branches: [main, feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation]
+    branches: [feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation]
+  schedule:
+    - cron: "23 7 * * 3"
   workflow_dispatch:
     inputs:
       days_back:
@@ -76,7 +78,7 @@ jobs:
           name: darvaza-sentinel1-rtc-pass-${{ matrix.pass }}-${{ github.run_id }}
           path: build/sentinel1-rtc/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
   publish:
     needs: process
     if: ${{ needs.process.result == 'success' }}
@@ -110,11 +112,19 @@ jobs:
           path: central-data
       - name: Publish RTC products and manifest
         if: steps.central.outputs.enabled == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python pipeline/scripts/publish_sentinel1_rtc.py --manifest central-data/manifest.json --report build/sentinel1-rtc/sentinel1-rtc-report.json --source-dir build/sentinel1-rtc --asset-dir central-data/assets/sentinel1-rtc
+          if [ -n "$HF_TOKEN" ]; then
+            python -m pip install huggingface_hub
+            python pipeline/scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Sentinel-1 RTC products"
+          else
+            echo "HF_TOKEN missing: keeping legacy GitHub asset publishing enabled."
+          fi
           git -C central-data config user.name "github-actions[bot]"
           git -C central-data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C central-data add manifest.json assets/sentinel1-rtc
+          if [ -n "$HF_TOKEN" ]; then git -C central-data add manifest.json; else git -C central-data add manifest.json assets/sentinel1-rtc; fi
           if git -C central-data diff --cached --quiet; then
             echo "No new RTC products to publish."
           else
