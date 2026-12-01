@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
-"""Publish the current Darvaza Watch manifest and assets to a Hugging Face dataset repo.
-
-The GitHub repository remains the pipeline's small metadata/control copy. Binary
-products are mirrored to Hugging Face so the website can fetch them without
-depending on GitHub Actions artifact retention.
-"""
+"""Publish only manifest-referenced Darvaza Watch assets to a Hugging Face dataset."""
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import tempfile
-from pathlib import Path
+import time
+from pathlib import Path, PurePosixPath
 
 from huggingface_hub import HfApi
 
+MAX_ATTEMPTS = 6  # initial attempt plus five retries
 
 DATASET_CARD = """---
 task_categories:
@@ -39,8 +37,8 @@ gas crater in Turkmenistan.
 
 - `manifest.json`: machine-readable catalogue, provenance, processing status,
   and relative asset paths.
-- `assets/`: preview images, Cloud Optimized GeoTIFFs (COGs), masks, and
-  supporting geospatial products produced by the Darvaza Watch pipeline.
+- `assets/`: only the previews, Cloud Optimized GeoTIFFs (COGs), masks, and
+  supporting files explicitly referenced by the published manifest.
 
 ## Data sources and attribution
 
@@ -69,6 +67,34 @@ Relative asset links are resolved against the manifest URL.
 """
 
 
+def retry(label, operation):
+    last_error = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            return operation()
+        except Exception as exc:  # transient Hub/network failures are retried
+            last_error = exc
+            print(f"{label} failed ({attempt}/{MAX_ATTEMPTS}): {type(exc).__name__}: {exc}")
+            if attempt < MAX_ATTEMPTS:
+                time.sleep(min(2 ** (attempt - 1), 16))
+    raise RuntimeError(f"{label} failed after {MAX_ATTEMPTS} attempts") from last_error
+
+
+def collect_asset_paths(value, found: set[str]) -> None:
+    if isinstance(value, str):
+        if value.startswith("assets/"):
+            path = PurePosixPath(value)
+            if path.is_absolute() or ".." in path.parts or "\\" in value:
+                raise ValueError(f"Unsafe manifest asset path: {value}")
+            found.add(path.as_posix())
+    elif isinstance(value, list):
+        for item in value:
+            collect_asset_paths(item, found)
+    elif isinstance(value, dict):
+        for item in value.values():
+            collect_asset_paths(item, found)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--folder", type=Path, required=True,
@@ -84,31 +110,60 @@ def main() -> int:
 
     root = args.folder.resolve()
     manifest = root / "manifest.json"
-    assets = root / "assets"
+    assets_root = (root / "assets").resolve()
     if not manifest.is_file():
         raise SystemExit(f"Missing manifest: {manifest}")
-    if not assets.is_dir():
-        raise SystemExit(f"Missing assets directory: {assets}")
+    if not assets_root.is_dir():
+        raise SystemExit(f"Missing assets directory: {assets_root}")
+
+    manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
+    referenced: set[str] = set()
+    collect_asset_paths(manifest_data, referenced)
 
     with tempfile.TemporaryDirectory(prefix="darvaza-hf-") as temp:
         stage = Path(temp)
         shutil.copy2(manifest, stage / "manifest.json")
-        shutil.copytree(assets, stage / "assets", dirs_exist_ok=True)
+        staged_assets = 0
+        for relative in sorted(referenced):
+            source = (root / relative).resolve()
+            if assets_root not in source.parents or not source.is_file():
+                raise SystemExit(f"Manifest references a missing or unsafe asset: {relative}")
+            destination = stage / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+            staged_assets += 1
         (stage / "README.md").write_text(DATASET_CARD, encoding="utf-8")
 
         api = HfApi(token=token)
-        info = api.repo_info(repo_id=args.repo_id, repo_type="dataset")
+        info = retry("Check dataset visibility",
+                     lambda: api.repo_info(repo_id=args.repo_id, repo_type="dataset"))
         if info.private:
             raise SystemExit("The target Hugging Face dataset must be public.")
-        result = api.upload_folder(
+
+        remote_files = retry("List existing dataset files",
+                             lambda: api.list_repo_files(repo_id=args.repo_id, repo_type="dataset"))
+        stale_assets = sorted(
+            name for name in remote_files
+            if name.startswith("assets/") and name not in referenced
+        )
+        if stale_assets:
+            retry("Remove unreferenced public assets", lambda: api.delete_files(
+                repo_id=args.repo_id,
+                paths=stale_assets,
+                repo_type="dataset",
+                commit_message="data: remove assets not referenced by manifest",
+            ))
+            print(f"Removed {len(stale_assets)} unreferenced asset(s).")
+
+        result = retry("Upload dataset snapshot", lambda: api.upload_folder(
             repo_id=args.repo_id,
             repo_type="dataset",
             folder_path=str(stage),
             path_in_repo="",
             commit_message=args.commit_message,
             ignore_patterns=[".git/**", ".cache/**"],
-        )
-        print(f"Published dataset snapshot: {result}")
+        ))
+        print(f"Published {staged_assets} manifest-referenced assets: {result}")
         print(f"Repository: https://huggingface.co/datasets/{args.repo_id}")
     return 0
 
