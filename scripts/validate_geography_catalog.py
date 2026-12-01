@@ -41,8 +41,8 @@ def validate(path: Path) -> dict:
             asset_file = path.parent.parent / Path(*asset.parts)
             if not asset_file.is_file():
                 raise ValueError(f"{item.get('id')} references a missing published asset: {item['asset_path']}")
-        if item.get("type") == "geojson" and not item.get("asset_path"):
-            raise ValueError(f"{item.get('id')} GeoJSON layer must declare asset_path")
+        if item.get("type") == "geojson" and not (item.get("asset_path") or item.get("url")):
+            raise ValueError(f"{item.get('id')} GeoJSON layer must declare an asset_path or HTTPS URL")
         if item.get("type") and item["type"] not in {"tile", "wms", "geojson"}:
             raise ValueError(f"{item.get('id')} has unsupported map layer type")
         if item.get("type") == "wms" and not item.get("layers"):
