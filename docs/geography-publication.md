@@ -7,3 +7,8 @@ The publisher validates all 12 module identifiers, each dataset's provider, reso
 The catalogue is a provenance register, not proof that all analytical layers have been computed. Modules remain planned or partial until their actual data products are published and checked. The website reads the catalogue from Hugging Face first, with the public GitHub copy as a fallback if the dataset copy is not yet available.
 
 Large source scenes are not copied into Git. Derived products should be cropped to the national area of interest, use Cloud Optimized GeoTIFFs and overviews where appropriate, and share common inputs such as the elevation model. The project does not enforce an arbitrary 20 GB ceiling; storage should be measured and optimized against real product requirements.
+
+
+## Publication runtime
+
+The publishing workflow installs both `huggingface_hub` and `requests`, then builds the OSM waterways extract before validating and uploading the national catalogue. The waterways builder retries up to six times across the configured Overpass endpoints. The workflow timeout is sized to allow that retry policy to complete. A GeoJSON layer may reference either a validated local asset path or a traceable HTTPS GeoJSON source; local assets are still checked for safe paths and existence.
