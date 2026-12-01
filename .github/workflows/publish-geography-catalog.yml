@@ -30,8 +30,8 @@ jobs:
       - name: Check central repository settings
         id: central
         env:
-          DATA_REPOSITORY: \${{ vars.DATA_REPOSITORY }}
-          DATA_REPO_TOKEN: \${{ secrets.DATA_REPO_TOKEN }}
+          DATA_REPOSITORY: ${{ vars.DATA_REPOSITORY }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
         run: |
           if [ -n "$DATA_REPOSITORY" ] && [ -n "$DATA_REPO_TOKEN" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
@@ -43,8 +43,8 @@ jobs:
         if: steps.central.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
-          repository: \${{ vars.DATA_REPOSITORY }}
-          token: \${{ secrets.DATA_REPO_TOKEN }}
+          repository: ${{ vars.DATA_REPOSITORY }}
+          token: ${{ secrets.DATA_REPO_TOKEN }}
           path: central-data
           persist-credentials: false
       - name: Validate geography catalogue
@@ -53,5 +53,5 @@ jobs:
       - name: Publish catalogue and referenced geography assets to Hugging Face
         if: steps.central.outputs.enabled == 'true'
         env:
-          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish national geography catalogue"
