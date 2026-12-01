@@ -45,6 +45,8 @@ jobs:
           ref: main
           path: central-data
           persist-credentials: false
+      - name: Build national waterways extract
+        run: python scripts/build_national_waterways.py --output central-data/geography/assets
       - name: Validate geography catalogue
         run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
       - name: Publish catalogue and referenced geography assets to Hugging Face
