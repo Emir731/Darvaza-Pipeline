@@ -35,7 +35,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Emir731/Darvaza-Data
-          ref: feature/turkmenistan-geography-platform
+          ref: main
           path: central-data
           persist-credentials: false
       - name: Validate 12-module public catalogue
