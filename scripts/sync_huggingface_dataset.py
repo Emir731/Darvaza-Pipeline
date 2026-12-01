@@ -165,20 +165,29 @@ def main() -> int:
         (stage / "README.md").write_text(DATASET_CARD, encoding="utf-8")
         stale_assets = sorted(
             name for name in remote_files
-            if name.startswith(ASSET_PREFIXES) and name not in referenced
+            if (
+                name.startswith("assets/") and name not in referenced
+            ) or (
+                geography_data is not None
+                and name.startswith("geography/assets/")
+                and name not in referenced
+            )
         )
-        if stale_assets:
-            retry("Remove unreferenced public assets", lambda: api.delete_files(
-                repo_id=args.repo_id, delete_patterns=stale_assets, repo_type="dataset",
-                commit_message="data: remove assets not referenced by published catalogues",
-            ))
-            print(f"Removed {len(stale_assets)} unreferenced asset(s).")
 
+        # Publish the new manifest/catalogue first. Only remove stale assets after
+        # the new references are safely committed, so a failed upload cannot break
+        # the currently live website.
         result = retry("Upload dataset snapshot", lambda: api.upload_folder(
             repo_id=args.repo_id, repo_type="dataset", folder_path=str(stage),
             path_in_repo="", commit_message=args.commit_message,
             ignore_patterns=[".git/**", ".cache/**"],
         ))
+        if stale_assets:
+            retry("Remove unreferenced public assets", lambda: api.delete_files(
+                repo_id=args.repo_id, delete_patterns=stale_assets, repo_type="dataset",
+                commit_message="data: remove assets not referenced by published catalogues",
+            ))
+            print(f"Removed {len(stale_assets)} unreferenced asset(s) after publishing.")
         print(f"Published {staged_assets} local assets; retained {retained_remote_assets} remote assets.")
         print(f"Geography catalogue: {'published' if geography_data is not None else 'unchanged/not present'}")
         print(f"Repository: https://huggingface.co/datasets/{args.repo_id}")
