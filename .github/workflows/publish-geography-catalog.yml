@@ -39,7 +39,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install publisher dependency
-        run: python -m pip install "huggingface_hub>=0.26" "requests>=2.31"
+        run: python -m pip install "huggingface_hub>=0.26" "requests>=2.31" "shapely>=2.0,<3"
       - name: Check out public central data repository
         uses: actions/checkout@v4
         with:
