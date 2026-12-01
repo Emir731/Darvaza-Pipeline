@@ -63,6 +63,20 @@ class GeographyCatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(self.write_catalog(data, folder))
 
+
+    def test_asset_path_must_be_safe_and_present(self):
+        data = sample_catalog()
+        data["modules"][0]["asset_path"] = "geography/assets/missing.geojson"
+        data["modules"][0]["type"] = "geojson"
+        data["modules"][0]["url"] = "https://example.org/missing.geojson"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                validate(self.write_catalog(data, folder))
+        data["modules"][0]["asset_path"] = "../outside.geojson"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                validate(self.write_catalog(data, folder))
+
     def test_catalog_rejects_non_https_sources(self):
         data = sample_catalog()
         data["modules"][0]["datasets"][0]["url"] = "http://example.org/dataset"
