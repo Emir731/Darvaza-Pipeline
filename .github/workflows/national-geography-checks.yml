@@ -2,7 +2,7 @@ name: National geography pipeline checks
 
 on:
   push:
-    branches: [feature/national-geography-data]
+    branches: ['feature/**']
   pull_request:
     branches: [main]
     paths:
