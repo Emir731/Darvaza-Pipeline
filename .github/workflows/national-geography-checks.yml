@@ -1,0 +1,42 @@
+name: National geography pipeline checks
+
+on:
+  push:
+    branches: [feature/national-geography-data]
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "tests/**"
+      - "geography/**"
+      - ".github/workflows/**"
+      - "requirements.txt"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install geospatial dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check Python syntax
+        run: python -m compileall -q scripts tests
+      - name: Run pipeline unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Check out public geography catalogue
+        uses: actions/checkout@v4
+        with:
+          repository: Emir731/Darvaza-Data
+          ref: feature/turkmenistan-geography-platform
+          path: central-data
+          persist-credentials: false
+      - name: Validate 12-module public catalogue
+        run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
