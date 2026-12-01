@@ -21,6 +21,7 @@ def main() -> int:
     cdse_secret = os.getenv("CDSE_CLIENT_SECRET", "").strip()
     earthdata = os.getenv("EARTHDATA_TOKEN", "").strip()
     firms = os.getenv("FIRMS_MAP_KEY", "").strip()
+    hf_token = os.getenv("HF_TOKEN", "").strip()
 
     if cdse_id and cdse_secret:
         try:
