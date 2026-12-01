@@ -7,6 +7,8 @@ on:
       - ".github/workflows/publish-geography-catalog.yml"
       - "scripts/sync_huggingface_dataset.py"
       - "scripts/validate_geography_catalog.py"
+  pull_request:
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: "31 8 * * 1"
@@ -20,6 +22,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.event_name != 'pull_request' || github.head_ref == 'ops/publish-geography-catalog-once'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
