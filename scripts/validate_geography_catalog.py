@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Validate the public 12-module Turkmenistan geography catalogue."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+
+EXPECTED_IDS = {
+    "topography", "desertification", "rivers", "water", "land-cover", "geology",
+    "elevation-3d", "caspian-coast", "climate", "change-detection", "temperature", "darvaza",
+}
+ALLOWED_STATUS = {"planned", "partial", "available"}
+
+
+def validate(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema_version") != "1.0.0":
+        raise ValueError("schema_version must be 1.0.0")
+    modules = data.get("modules")
+    if not isinstance(modules, list):
+        raise ValueError("modules must be an array")
+    ids = [item.get("id") for item in modules]
+    if len(ids) != len(set(ids)):
+        raise ValueError("module IDs must be unique")
+    if set(ids) != EXPECTED_IDS:
+        raise ValueError(f"module IDs differ from required 12 modules: {sorted(set(ids) ^ EXPECTED_IDS)}")
+    for item in modules:
+        if item.get("status") not in ALLOWED_STATUS:
+            raise ValueError(f"invalid status for {item.get('id')}")
+        for field in ("name", "summary", "datasets"):
+            if not item.get(field):
+                raise ValueError(f"{item.get('id')} is missing {field}")
+        for dataset in item["datasets"]:
+            for field in ("name", "provider", "resolution", "url", "license", "limitations"):
+                if not dataset.get(field):
+                    raise ValueError(f"{item.get('id')} dataset missing {field}")
+            if urlparse(dataset["url"]).scheme != "https":
+                raise ValueError(f"{item.get('id')} dataset URL must use HTTPS")
+    return data
+
+
+def main() -> int:
+    path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("geography/catalog.json")
+    data = validate(path)
+    print(f"PASS: {len(data['modules'])} modules; provenance and limitations present.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
