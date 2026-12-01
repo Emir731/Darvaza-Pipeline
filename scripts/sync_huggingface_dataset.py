@@ -47,9 +47,10 @@ catalogue of the national geography modules for Turkmenistan.
 ## Data sources and attribution
 
 Sources include USGS/NASA Landsat, Copernicus Sentinel missions, NASA FIRMS,
-Copernicus DEM, ESA WorldCover, HydroSHEDS, JRC Global Surface Water, GRACE/GRACE-FO
-and ERA5-Land. Individual products retain their own licences and attribution rules.
-See the geography catalogue before reusing a product.
+Copernicus DEM, ESA WorldCover, HydroSHEDS, OpenStreetMap, JRC Global Surface Water,
+GRACE/GRACE-FO and ERA5-Land. OpenStreetMap-derived waterways are distributed under
+ODbL and require attribution to © OpenStreetMap contributors. Individual products
+retain their own licences and attribution rules; see the geography catalogue before reuse.
 
 ## Scientific limitations
 
