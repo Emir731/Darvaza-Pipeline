@@ -1,6 +1,12 @@
 name: Publish national geography catalogue
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-geography-catalog.yml"
+      - "scripts/sync_huggingface_dataset.py"
+      - "scripts/validate_geography_catalog.py"
   workflow_dispatch:
   schedule:
     - cron: "31 8 * * 1"
