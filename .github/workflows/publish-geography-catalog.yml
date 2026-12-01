@@ -9,6 +9,7 @@ on:
       - "scripts/sync_huggingface_dataset.py"
       - "scripts/validate_geography_catalog.py"
       - "scripts/build_national_waterways.py"
+      - "docs/geography-publication.md"
   pull_request:
     branches: [main]
     paths:
