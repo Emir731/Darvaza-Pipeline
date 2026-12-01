@@ -7,7 +7,7 @@ on:
     paths:
       - ".github/workflows/publish-geography-catalog.yml"
       - "scripts/sync_huggingface_dataset.py"
-      - "scripts/validate_geography_catalog.py"
+      - "scripts/validate_geography_catalog.py"\n      - "scripts/build_national_waterways.py"
   pull_request:
     branches: [main]
     paths:
