@@ -2,7 +2,7 @@ name: Discover and publish satellite observations
 
 on:
   push:
-    branches: [main, feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation, feature/huggingface-dataset-storage]
+    branches: [feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation]
   workflow_dispatch:
     inputs:
       days_back:
