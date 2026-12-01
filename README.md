@@ -1,6 +1,6 @@
 # Darvaza Pipeline
 
-Private automation repository for discovering and publishing satellite observations around the Darvaza gas crater.
+Private automation repository for discovering and publishing satellite observations around the Darvaza gas crater and the wider geography of Turkmenistan.
 
 ## Current automation
 
@@ -64,3 +64,49 @@ The website reads only the central repository's `manifest.json` through `VITE_DA
 - The workflow never prints credential values or embeds the FIRMS key in public output.
 - Do not commit raw satellite scenes or large rasters to Git. Derived public products are mirrored to the Hugging Face dataset repository; GitHub remains the small manifest/control copy.
 - Every observation carries scene/source identifiers and provenance.
+
+
+## National geography platform
+
+The project is expanding into one integrated Turkmenistan geography explorer with 12 modules:
+
+1. Topographic Explorer
+2. Desertification Mapping
+3. River & Water Network
+4. Groundwater & Surface Water
+5. Land Cover Map
+6. Geological Explorer
+7. Elevation 3D Map
+8. Caspian Coastal Geography
+9. Climate Geography
+10. Geographic Change Detection
+11. Temperature Explorer
+12. Darvaza Watch
+
+The machine-readable catalogue lives at `geography/catalog.json` in the central data repository and is mirrored to the public Hugging Face dataset. It records each dataset's provider, resolution, temporal coverage, licence and limitations. A module remains marked planned or partial until its actual data products are published and validated; catalogue metadata is not evidence that a raster layer is ready.
+
+### Candidate data sources and scientific constraints
+
+| Module | Candidate source | Important constraint |
+|---|---|---|
+| Topography / 3D elevation | Copernicus DEM GLO-30 / GLO-90 | GLO-30 access and coverage must be verified; one shared DEM should power both modules. |
+| Desertification | Landsat, Sentinel-2, MODIS vegetation indices | Season, cloud, shadow, soil background and sensor differences must be controlled. |
+| Rivers | HydroSHEDS HydroRIVERS / HydroBASINS, OpenStreetMap | Validate local names, canals and connectivity; preserve ODbL attribution for OSM. |
+| Groundwater / surface water | JRC Global Surface Water, GRACE / GRACE-FO | GRACE measures total water storage at coarse scales, not local groundwater directly. |
+| Land cover | ESA WorldCover, MODIS MCD12Q1 | WorldCover 2020 and 2021 use different algorithm versions; do not treat their raw difference as pure change. |
+| Geology | OneGeology and documented regional datasets | Verify coverage, map scale, licence and fault-data completeness before publication. |
+| Caspian coast | Landsat and JRC Global Surface Water | Water level, season, turbidity, clouds and registration affect shoreline comparisons. |
+| Climate | ERA5-Land | Approximately 9 km native resolution; reanalysis is not a station measurement. |
+| Geographic change | Landsat, Sentinel-1 and Sentinel-2 | Require co-registration, valid-pixel masks, uncertainty notes and independent checks. |
+| Temperature | Landsat ST_B10, MODIS LST, ERA5-Land | Surface temperature is not flame/core temperature; thermal pixels may be mixed. |
+| Darvaza Watch | Existing crater-centred data pipeline | Segmentation candidates remain unverified until independent reference validation. |
+
+### Storage and publication strategy
+
+Storage is not capped at an arbitrary 20 GB. The pipeline should publish only useful, traceable products; reuse common source tiles; keep one copy of shared DEM inputs; generate overviews/previews; avoid committing raw scenes to Git; and remove only assets proven to be unreferenced by the current manifest/catalogue. Hugging Face dataset Git history is versioned, so frequent large binary rewrites should be avoided. Mutable temporary processing output belongs in short-retention Actions artifacts or an appropriate object-storage bucket, not in the public dataset history.
+
+The publisher now supports both the existing crater manifest/assets and the national geography catalogue plus explicitly referenced geography assets. It preserves remote assets that are referenced but not present in the current checkout, and fails safely when a referenced file is missing both locally and remotely.
+
+### Scientific data availability
+
+The first catalogue is a source/provenance register, not a claim that all 12 analytical layers are already computed. Groundwater, detailed geology and some historical layers may have limited Turkmenistan-specific coverage. Missing data must remain visibly unavailable rather than being inferred and shown as an observation.
