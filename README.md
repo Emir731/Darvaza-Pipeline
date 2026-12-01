@@ -21,8 +21,9 @@ Create a separate central data repository (for example `Emir731/Darvaza-Data`) a
 
 - Repository variable `DATA_REPOSITORY`: central repository in `owner/name` format.
 - Repository secret `DATA_REPO_TOKEN`: fine-grained token with Contents: Read and write access to that central repository only.
+- Repository secret `HF_TOKEN`: a Hugging Face write token restricted to the public dataset `drake31/darvaza-watch-data`.
 
-Until both exist, the workflow still produces a downloadable manifest artifact but skips central publishing.
+When `HF_TOKEN` is present, each publishing workflow mirrors the manifest and current assets to Hugging Face. It then commits only the small manifest to the GitHub data repository, avoiding continued growth of GitHub's binary asset history. Until the initial Hugging Face migration is verified, the website continues to use its existing GitHub data feed. If `HF_TOKEN` is absent, the publisher retains the legacy GitHub asset publishing behavior.
 
 Optional:
 - Secret `FIRMS_MAP_KEY`: free NASA FIRMS MAP_KEY. Without it, VIIRS/MODIS FIRMS detection retrieval is skipped while Landsat and Sentinel catalogue searches continue.
@@ -61,5 +62,5 @@ The website reads only the central repository's `manifest.json` through `VITE_DA
 - Never commit API keys, tokens, passwords, or `.env` files.
 - Store credentials only in GitHub Actions secrets.
 - The workflow never prints credential values or embeds the FIRMS key in public output.
-- Do not commit raw satellite scenes or large rasters to Git. Store COGs in external object storage.
+- Do not commit raw satellite scenes or large rasters to Git. Derived public products are mirrored to the Hugging Face dataset repository; GitHub remains the small manifest/control copy.
 - Every observation carries scene/source identifiers and provenance.
