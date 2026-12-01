@@ -149,7 +149,7 @@ def main() -> int:
         if stale_assets:
             retry("Remove unreferenced public assets", lambda: api.delete_files(
                 repo_id=args.repo_id,
-                paths=stale_assets,
+                delete_patterns=stale_assets,
                 repo_type="dataset",
                 commit_message="data: remove assets not referenced by manifest",
             ))
