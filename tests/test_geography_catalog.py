@@ -48,6 +48,21 @@ class GeographyCatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(self.write_catalog(data, folder))
 
+
+    def test_map_service_requires_https_and_wms_layer_name(self):
+        data = sample_catalog()
+        data["modules"][0]["url"] = "http://example.org/wms"
+        data["modules"][0]["type"] = "wms"
+        data["modules"][0]["layers"] = "SAMPLE"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                validate(self.write_catalog(data, folder))
+        data["modules"][0]["url"] = "https://example.org/wms"
+        data["modules"][0].pop("layers")
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                validate(self.write_catalog(data, folder))
+
     def test_catalog_rejects_non_https_sources(self):
         data = sample_catalog()
         data["modules"][0]["datasets"][0]["url"] = "http://example.org/dataset"
