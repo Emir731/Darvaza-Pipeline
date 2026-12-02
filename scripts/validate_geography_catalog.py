@@ -36,6 +36,13 @@ def validate(path: Path) -> dict:
                 raise ValueError(f"{item.get('id')} is missing {field}")
         if item.get("url") and urlparse(item["url"]).scheme != "https":
             raise ValueError(f"{item.get('id')} map service URL must use HTTPS")
+        if item.get("boundary_asset_path"):
+            boundary_asset = PurePosixPath(item["boundary_asset_path"])
+            if boundary_asset.is_absolute() or ".." in boundary_asset.parts or not item["boundary_asset_path"].startswith("geography/assets/"):
+                raise ValueError(f"{item.get('id')} has an unsafe boundary asset path")
+            boundary_file = path.parent.parent / Path(*boundary_asset.parts)
+            if not boundary_file.is_file():
+                raise ValueError(f"{item.get('id')} references a missing boundary asset: {item['boundary_asset_path']}")
         if item.get("analysis_asset_path"):
             analysis_asset = PurePosixPath(item["analysis_asset_path"])
             if analysis_asset.is_absolute() or ".." in analysis_asset.parts or not item["analysis_asset_path"].startswith("geography/assets/"):
