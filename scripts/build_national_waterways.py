@@ -158,6 +158,7 @@ def reuse_published_extract(payload: dict, boundary, boundary_metadata: dict, er
         "source": "OpenStreetMap contributors",
         "license": previous.get("license", "Open Database License (ODbL)"),
         "attribution": previous.get("attribution", "© OpenStreetMap contributors"),
+        "retrieved_at": previous.get("retrieved_at"),
         "source_data_retrieved_at": previous.get("retrieved_at"),
         "reprocessed_at": datetime.now(timezone.utc).isoformat(),
         "query_bbox_wsen": [WEST, SOUTH, EAST, NORTH],
