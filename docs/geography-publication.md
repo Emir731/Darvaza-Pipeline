@@ -24,7 +24,7 @@ A successful GitHub Actions job is necessary but not sufficient evidence that th
 
 Check that the GeoJSON parses as a FeatureCollection, its recorded feature count matches the number of features, the retrieval timestamp and bounding box are present, and the OSM attribution and ODbL licence remain attached. Confirm that the public dataset is readable without credentials. A missing or unreadable asset is a publication failure; do not upgrade the corresponding module to `available` just because its map control exists.
 
-The workflow can be started from the GitHub Actions page with **Run workflow** when a fresh publication is needed. It also runs on the configured weekly schedule and on changes to the publisher, validator, waterways builder, or this publication guide. The repository secret `HF_TOKEN` must have write access to the target public dataset. Never place the token in source files or logs.
+The workflow can be started from the GitHub Actions page with **Run workflow** when a fresh publication is needed. It also runs on the configured weekly schedule and on changes to the publisher, validator, waterways builder, or this publication guide. Pull-request checks use deterministic unit fixtures and do not repeat live Overpass or ORNL MODIS downloads; the main-branch publication workflow performs those integration builds and validates the real assets before publishing. The repository secret `HF_TOKEN` must have write access to the target public dataset. Never place the token in source files or logs.
 
 
 ## Catalogue metadata quality gates
