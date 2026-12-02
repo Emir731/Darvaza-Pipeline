@@ -76,7 +76,7 @@ def validate(path: Path) -> dict:
 
     climate = next(item for item in modules if item.get("id") == "climate")
     climate_note = climate.get("display_note", "")
-    for phrase in ("five cities", "Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat", "1991–2020 reference climatology", "not official station normals", "at least 20 qualifying years"):
+    for phrase in ("five cities", "Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat", "1991–2020 reference climatology", "not official station normals", "at least 20 qualifying years", "complete daily precipitation totals"):
         if phrase not in climate_note:
             raise ValueError(f"climate display_note must document five-city coverage: {phrase}")
     return data
