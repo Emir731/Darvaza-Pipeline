@@ -11,10 +11,6 @@ on:
       - "scripts/build_national_waterways.py"
       - "scripts/build_modis_vegetation_samples.py"
       - "docs/geography-publication.md"
-  pull_request:
-    branches: [main]
-    paths:
-      - "docs/geography-publication.md"
   workflow_dispatch:
   schedule:
     - cron: "31 8 * * 1"
@@ -24,7 +20,7 @@ permissions:
 
 concurrency:
   group: turkmenistan-geography-catalogue
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   publish:
@@ -48,9 +44,34 @@ jobs:
           ref: main
           path: central-data
           persist-credentials: false
+      - name: Determine whether upstream datasets need refreshing
+        id: refresh
+        shell: bash
+        run: |
+          waterways=false
+          modis=false
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            waterways=true
+            modis=true
+          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            changed="$(git diff --name-only "$GITHUB_EVENT_BEFORE" "$GITHUB_SHA")"
+            grep -qx "scripts/build_national_waterways.py" <<< "$changed" && waterways=true || true
+            grep -qx "scripts/build_modis_vegetation_samples.py" <<< "$changed" && modis=true || true
+          fi
+          echo "waterways=$waterways" >> "$GITHUB_OUTPUT"
+          echo "modis=$modis" >> "$GITHUB_OUTPUT"
+      - name: Restore last published geography assets
+        run: |
+          mkdir -p central-data/geography/assets
+          base="https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/assets"
+          curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-adm0.geojson?download=true" -o central-data/geography/assets/turkmenistan-adm0.geojson
+          curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-waterways.geojson?download=true" -o central-data/geography/assets/turkmenistan-waterways.geojson
+          curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/modis-vegetation-samples.json?download=true" -o central-data/geography/assets/modis-vegetation-samples.json
       - name: Build national waterways extract
+        if: steps.refresh.outputs.waterways == 'true'
         run: python scripts/build_national_waterways.py --output central-data/geography/assets
       - name: Build season-matched MODIS vegetation samples
+        if: steps.refresh.outputs.modis == 'true'
         run: python scripts/build_modis_vegetation_samples.py central-data/geography/assets/modis-vegetation-samples.json
       - name: Validate geography catalogue
         run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
