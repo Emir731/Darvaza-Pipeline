@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Build season-matched MODIS NDVI samples for five Turkmenistan city windows.
+
+This is a point-window reference series, not a national desertification map.
+Only MOD13Q1 VI-quality class 0 pixels are summarized.
+"""
+from __future__ import annotations
+import json, statistics, sys, time
+from datetime import datetime, timezone
+from pathlib import Path
+import requests
+
+API = "https://modis.ornl.gov/rst/api/v1"
+PRODUCT = "MOD13Q1"
+START_YEAR, END_YEAR, TARGET_DOY, MAX_DATE_OFFSET = 2016, 2025, 196, 24
+SITES = {
+    "Ashgabat": (37.9601, 58.3261),
+    "Turkmenbashi": (40.0222, 52.9552),
+    "Dashoguz": (41.8363, 59.9666),
+    "Mary": (37.6000, 61.8333),
+    "Turkmenabat": (39.0733, 63.5786),
+}
+
+def select_annual_dates(dates, start_year=START_YEAR, end_year=END_YEAR):
+    grouped = {}
+    for item in dates:
+        modis_date, calendar_date = str(item.get("modis_date", "")), str(item.get("calendar_date", ""))
+        try:
+            year, doy = int(calendar_date[:4]), int(modis_date[-3:])
+        except (TypeError, ValueError):
+            continue
+        if start_year <= year <= end_year:
+            grouped.setdefault(year, []).append((abs(doy-TARGET_DOY), modis_date, calendar_date))
+    selected = []
+    for year in range(start_year, end_year+1):
+        options = grouped.get(year, [])
+        if options:
+            offset, modis_date, calendar_date = min(options)
+            if offset <= MAX_DATE_OFFSET:
+                selected.append({"year":year,"modis_date":modis_date,"calendar_date":calendar_date,
+                                 "target_day_of_year":TARGET_DOY,"offset_days":offset})
+    return selected
+
+def summarize_subset(payload):
+    bands = {str(item.get("band")):item.get("data",[]) for item in payload.get("subset",[])}
+    ndvi, qa = bands.get("250m_16_days_NDVI"), bands.get("250m_16_days_VI_Quality")
+    if not isinstance(ndvi,list) or not isinstance(qa,list):
+        raise ValueError("MOD13Q1 NDVI and VI-quality bands are missing")
+    if len(ndvi) != len(qa):
+        raise ValueError("MOD13Q1 NDVI and VI-quality bands have different lengths")
+    values=[]
+    for raw, quality in zip(ndvi,qa):
+        try: value, flag = int(raw), int(quality)
+        except (TypeError,ValueError): continue
+        if flag == 0 and -2000 <= value <= 10000:
+            values.append(value*0.0001)
+    if not values:
+        return {"mean_ndvi":None,"median_ndvi":None,"valid_pixel_count":0,"quality_rule":"VI quality class 0 only"}
+    return {"mean_ndvi":round(statistics.fmean(values),4),
+            "median_ndvi":round(statistics.median(values),4),
+            "valid_pixel_count":len(values),"quality_rule":"VI quality class 0 only"}
+
+def get_json(session,path,params,retries=4):
+    last=None
+    for attempt in range(retries):
+        try:
+            response=session.get(f"{API}/{path}",params=params,timeout=(15,60))
+            response.raise_for_status()
+            return response.json()
+        except (requests.RequestException,ValueError) as exc:
+            last=exc
+            if attempt+1<retries: time.sleep(min(2**attempt,8))
+    raise RuntimeError(f"ORNL MODIS API failed for {path}: {last}")
+
+def build(session=None):
+    session=session or requests.Session()
+    session.headers.update({"Accept":"application/json","User-Agent":"DarvazaWatch/1.0 geography research"})
+    result={
+      "schema_version":"1.0.0","product":PRODUCT,
+      "product_title":"MODIS/Terra Vegetation Indices 16-Day L3 Global 250 m V061",
+      "provider":"NASA LP DAAC / ORNL DAAC TESViS","spatial_resolution_m":250,
+      "composite_frequency_days":16,"period":f"{START_YEAR}-{END_YEAR}",
+      "sampling_method":"For each year, select the available 16-day composite nearest day 196 (mid-July), within 24 days; summarize the approximately 2 km × 2 km ORNL subset around each fixed city coordinate.",
+      "quality_method":"Use only MOD13Q1 250m_16_days_VI_Quality class 0 (good quality); scale integer NDVI by 0.0001; exclude fill/out-of-range values.",
+      "interpretation":"Five fixed city-centred sample windows only. This is not a country-wide area-weighted NDVI trend and cannot diagnose desertification by itself.",
+      "limitations":[
+        "The five city windows are illustrative reference locations, not a representative national sample.",
+        "A single mid-July composite per year does not capture full seasonal vegetation dynamics.",
+        "NDVI responds to vegetation, soil background, irrigation, rainfall and management; it is not a direct desertification measurement.",
+        "Only VI quality class 0 is retained; remaining atmospheric, aerosol, view-angle and land-cover effects still require interpretation.",
+        "No independent field validation or national pixel-wise trend raster is provided."
+      ],
+      "retrieved_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),"sites":[]}
+    for name,(lat,lon) in SITES.items():
+        dates=get_json(session,f"{PRODUCT}/dates",{"latitude":lat,"longitude":lon})
+        selected=select_annual_dates(dates.get("dates",[]))
+        samples=[]
+        for date in selected:
+            payload=get_json(session,f"{PRODUCT}/subset",{
+                "latitude":lat,"longitude":lon,"startDate":date["modis_date"],"endDate":date["modis_date"],
+                "kmAboveBelow":1,"kmLeftRight":1})
+            samples.append({**date,**summarize_subset(payload)})
+            time.sleep(0.15)
+        result["sites"].append({"name":name,"latitude":lat,"longitude":lon,
+            "window_km_above_below":1,"window_km_left_right":1,"samples":samples,
+            "valid_year_count":sum(x["valid_pixel_count"]>0 for x in samples)})
+    if len(result["sites"])!=5: raise RuntimeError("Expected exactly five fixed city sample windows")
+    return result
+
+def main():
+    output=Path(sys.argv[1] if len(sys.argv)>1 else "geography/assets/modis-vegetation-samples.json")
+    output.parent.mkdir(parents=True,exist_ok=True)
+    data=build()
+    tmp=output.with_suffix(output.suffix+".tmp")
+    tmp.write_text(json.dumps(data,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
+    tmp.replace(output)
+    count=sum(site["valid_year_count"] for site in data["sites"])
+    print(f"MODIS season-matched vegetation samples: {len(data['sites'])} sites; {count} valid site-years")
+    print(f"Output: {output} ({output.stat().st_size} bytes)")
+
+if __name__=="__main__": main()
