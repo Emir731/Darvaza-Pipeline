@@ -2,7 +2,7 @@ name: Discover and publish satellite observations
 
 on:
   push:
-    branches: [feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation]
+    branches: [main, feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation]
   workflow_dispatch:
     inputs:
       days_back:
@@ -90,6 +90,19 @@ jobs:
           token: ${{ secrets.DATA_REPO_TOKEN }}
           path: central-data
           persist-credentials: true
+
+      - name: Restore published geography assets required by catalogue validation
+        if: steps.central.outputs.configured == 'true' && hashFiles('central-data/geography/catalog.json') != ''
+        run: |
+          mkdir -p central-data/geography/assets
+          base="https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/assets"
+          for asset in turkmenistan-adm0.geojson turkmenistan-waterways.geojson modis-vegetation-samples.json; do
+            target="central-data/geography/assets/$asset"
+            if [ ! -s "$target" ]; then
+              curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/$asset?download=true" -o "$target"
+            fi
+            test -s "$target"
+          done
 
       - name: Validate national geography catalogue when present
         if: steps.central.outputs.configured == 'true' && hashFiles('central-data/geography/catalog.json') != ''
