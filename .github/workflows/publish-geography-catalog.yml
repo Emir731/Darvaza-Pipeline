@@ -49,6 +49,8 @@ jobs:
           persist-credentials: false
       - name: Build national waterways extract
         run: python scripts/build_national_waterways.py --output central-data/geography/assets
+      - name: Build season-matched MODIS vegetation samples
+        run: python scripts/build_modis_vegetation_samples.py central-data/geography/assets/modis-vegetation-samples.json
       - name: Validate geography catalogue
         run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
       - name: Publish catalogue and referenced geography assets to Hugging Face
