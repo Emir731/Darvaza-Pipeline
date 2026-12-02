@@ -47,8 +47,6 @@ jobs:
       - name: Determine whether upstream datasets need refreshing
         id: refresh
         shell: bash
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
         run: |
           waterways=false
           modis=false
