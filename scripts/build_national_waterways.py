@@ -125,11 +125,26 @@ def clip_feature(feature: dict, boundary) -> list[dict]:
     return output
 
 
+def make_boundary_feature(boundary, metadata: dict) -> dict:
+    """Serialize the exact geoBoundaries ADM0 geometry used for clipping."""
+    return {
+        "type": "Feature",
+        "properties": {
+            **metadata,
+            "source": "geoBoundaries open ADM0",
+            "boundary_view": "administrative reference",
+            "limitations": "Generalised administrative reference boundary; not legal, cadastral or survey-grade.",
+        },
+        "geometry": mapping(boundary),
+    }
+
+
 def fetch() -> dict:
     session = requests.Session()
     session.headers.update({"User-Agent": "DarvazaWatch/1.0 (open geography research)"})
     errors = []
     boundary, boundary_metadata = fetch_country_boundary(session)
+    boundary_feature = make_boundary_feature(boundary, boundary_metadata)
     for attempt in range(6):
         endpoint = OVERPASS_ENDPOINTS[attempt % len(OVERPASS_ENDPOINTS)]
         try:
@@ -162,6 +177,7 @@ def fetch() -> dict:
                     "overpass_endpoint": endpoint,
                 },
                 "features": features,
+                "boundary_feature": boundary_feature,
             }
         except Exception as exc:
             errors.append(f"{endpoint}: {type(exc).__name__}: {exc}")
@@ -177,11 +193,17 @@ def main() -> int:
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     data = fetch()
+    boundary_feature = data.pop("boundary_feature")
     target = args.output / "turkmenistan-waterways.geojson"
     temporary = target.with_suffix(".geojson.tmp")
     temporary.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     temporary.replace(target)
     print(f"Published candidate: {target} ({data['metadata']['feature_count']} features)")
+    boundary_target = args.output / "turkmenistan-adm0.geojson"
+    boundary_temporary = boundary_target.with_suffix(".geojson.tmp")
+    boundary_temporary.write_text(json.dumps(boundary_feature, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    boundary_temporary.replace(boundary_target)
+    print(f"Published country boundary: {boundary_target} ({boundary_feature['properties']['provider']})")
     print(f"Bytes: {target.stat().st_size}")
     print("Attribution: © OpenStreetMap contributors")
     return 0

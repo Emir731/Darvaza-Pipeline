@@ -86,6 +86,30 @@ class GeographyCatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(self.write_catalog(data, folder))
 
+    def test_boundary_asset_path_must_be_safe_and_present(self):
+        data = sample_catalog()
+        topography = next(item for item in data["modules"] if item["id"] == "topography")
+        topography["boundary_asset_path"] = "../outside.geojson"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "unsafe boundary asset path"):
+                validate(self.write_catalog(data, folder))
+        topography["boundary_asset_path"] = "geography/assets/missing.geojson"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "missing boundary asset"):
+                validate(self.write_catalog(data, folder))
+
+    def test_analysis_asset_path_must_be_safe_and_present(self):
+        data = sample_catalog()
+        desertification = next(item for item in data["modules"] if item["id"] == "desertification")
+        desertification["analysis_asset_path"] = "../outside.json"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "unsafe analysis asset path"):
+                validate(self.write_catalog(data, folder))
+        desertification["analysis_asset_path"] = "geography/assets/missing.json"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "missing analysis asset"):
+                validate(self.write_catalog(data, folder))
+
     def test_catalog_rejects_non_https_sources(self):
         data = sample_catalog()
         data["modules"][0]["datasets"][0]["url"] = "http://example.org/dataset"

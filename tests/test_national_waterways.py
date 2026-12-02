@@ -2,7 +2,7 @@ import unittest
 
 from shapely.geometry import Polygon
 
-from scripts.build_national_waterways import clip_feature, to_feature
+from scripts.build_national_waterways import clip_feature, make_boundary_feature, to_feature
 
 
 class NationalWaterwaysTests(unittest.TestCase):
@@ -39,6 +39,15 @@ class NationalWaterwaysTests(unittest.TestCase):
 
     def test_incomplete_geometry_is_ignored(self):
         self.assertIsNone(to_feature({"id": 1, "geometry": [{"lat": 1, "lon": 2}]}))
+
+    def test_published_boundary_preserves_source_metadata_and_geometry(self):
+        boundary = Polygon([(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)])
+        feature = make_boundary_feature(boundary, {"provider": "geoBoundaries", "license": "CC BY 4.0"})
+        self.assertEqual(feature["type"], "Feature")
+        self.assertEqual(feature["properties"]["provider"], "geoBoundaries")
+        self.assertEqual(feature["properties"]["boundary_view"], "administrative reference")
+        self.assertIn("not legal", feature["properties"]["limitations"])
+        self.assertEqual(feature["geometry"]["type"], "Polygon")
 
     def test_feature_outside_country_boundary_is_excluded(self):
         feature = {
