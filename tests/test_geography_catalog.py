@@ -14,11 +14,18 @@ def sample_catalog():
                 "id": module_id,
                 "name": module_id,
                 "summary": "Test module summary",
+                "display_note": (
+                    "1,296 elevation points on a 36 × 36 grid; 24–31 km apart; not a 90 m-resolution surface"
+                    if module_id == "elevation-3d" else
+                    "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat"
+                    if module_id == "climate" else "Test method note"
+                ),
                 "status": "planned",
                 "datasets": [{
                     "name": "Test dataset",
                     "provider": "Test provider",
                     "resolution": "Documented resolution",
+                    "temporal_coverage": "Test period",
                     "url": "https://example.org/dataset",
                     "license": "Test licence",
                     "limitations": "Test limitation"
@@ -83,6 +90,36 @@ class GeographyCatalogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(ValueError):
                 validate(self.write_catalog(data, folder))
+
+
+    def test_every_dataset_requires_temporal_coverage_and_every_module_requires_display_note(self):
+        data = sample_catalog()
+        data["modules"][0]["datasets"][0].pop("temporal_coverage")
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "temporal_coverage"):
+                validate(self.write_catalog(data, folder))
+        data = sample_catalog()
+        data["modules"][0].pop("display_note")
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "display_note"):
+                validate(self.write_catalog(data, folder))
+
+    def test_elevation_metadata_rejects_stale_sampling_claims(self):
+        data = sample_catalog()
+        elevation = next(item for item in data["modules"] if item["id"] == "elevation-3d")
+        elevation["display_note"] = "Interactive 100-point preview using a 90 m DEM."
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "current mesh provenance"):
+                validate(self.write_catalog(data, folder))
+
+    def test_climate_metadata_requires_all_five_city_names(self):
+        data = sample_catalog()
+        climate = next(item for item in data["modules"] if item["id"] == "climate")
+        climate["display_note"] = "ERA5-Land climate series for Ashgabat only."
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "five-city coverage"):
+                validate(self.write_catalog(data, folder))
+
 
 
 if __name__ == "__main__":
