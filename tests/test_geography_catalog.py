@@ -215,6 +215,11 @@ if __name__ == "__main__":
             path.write_text(json.dumps(sample_modis_asset()), encoding="utf-8")
             result = validate_modis_samples(path)
             self.assertEqual(len(result["sites"]), 5)
+            eight_years = sample_modis_asset()
+            eight_years["sites"][0]["samples"] = eight_years["sites"][0]["samples"][:8]
+            eight_years["sites"][0]["valid_year_count"] = 8
+            path.write_text(json.dumps(eight_years), encoding="utf-8")
+            validate_modis_samples(path)
             bad = sample_modis_asset()
             site = bad["sites"][0]
             for sample in site["samples"][-3:]:
