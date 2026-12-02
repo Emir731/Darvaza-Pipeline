@@ -52,10 +52,10 @@ def validate_modis_samples(path: Path) -> dict:
                 valid_years += 1
                 mean = sample.get("mean_ndvi")
                 median = sample.get("median_ndvi")
-                if not isinstance(mean, (int, float)) or not 0 <= mean <= 1:
-                    raise ValueError(f"{site.get('name')} sample mean NDVI must be within 0–1")
-                if not isinstance(median, (int, float)) or not 0 <= median <= 1:
-                    raise ValueError(f"{site.get('name')} sample median NDVI must be within 0–1")
+                if not isinstance(mean, (int, float)) or not -0.2 <= mean <= 1:
+                    raise ValueError(f"{site.get('name')} sample mean NDVI must be within the MOD13Q1 valid scaled range -0.2–1.0")
+                if not isinstance(median, (int, float)) or not -0.2 <= median <= 1:
+                    raise ValueError(f"{site.get('name')} sample median NDVI must be within the MOD13Q1 valid scaled range -0.2–1.0")
             elif sample.get("mean_ndvi") is not None or sample.get("median_ndvi") is not None:
                 raise ValueError(f"{site.get('name')} missing-quality sample must not contain an interpolated NDVI value")
         if site.get("valid_year_count") != valid_years:
