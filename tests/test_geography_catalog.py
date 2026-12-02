@@ -14,7 +14,12 @@ def sample_catalog():
                 "id": module_id,
                 "name": module_id,
                 "summary": "Test module summary",
-                "display_note": "Test method note",
+                "display_note": (
+                    "1,296 elevation points on a 36 × 36 grid; 24–31 km apart; not a 90 m-resolution surface"
+                    if module_id == "elevation-3d" else
+                    "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat"
+                    if module_id == "climate" else "Test method note"
+                ),
                 "status": "planned",
                 "datasets": [{
                     "name": "Test dataset",
@@ -87,10 +92,6 @@ class GeographyCatalogTests(unittest.TestCase):
                 validate(self.write_catalog(data, folder))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_every_dataset_requires_temporal_coverage_and_every_module_requires_display_note(self):
         data = sample_catalog()
         data["modules"][0]["datasets"][0].pop("temporal_coverage")
@@ -118,3 +119,8 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaisesRegex(ValueError, "five-city coverage"):
                 validate(self.write_catalog(data, folder))
+
+
+
+if __name__ == "__main__":
+    unittest.main()
