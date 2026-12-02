@@ -27,6 +27,8 @@ def validate(path: Path) -> dict:
     if set(ids) != EXPECTED_IDS:
         raise ValueError(f"module IDs differ from required 12 modules: {sorted(set(ids) ^ EXPECTED_IDS)}")
     for item in modules:
+        if not item.get("display_note"):
+            raise ValueError(f"{item.get('id')} is missing a method/limitations display_note")
         if item.get("status") not in ALLOWED_STATUS:
             raise ValueError(f"invalid status for {item.get('id')}")
         for field in ("name", "summary", "datasets"):
@@ -48,11 +50,24 @@ def validate(path: Path) -> dict:
         if item.get("type") == "wms" and not item.get("layers"):
             raise ValueError(f"{item.get('id')} WMS layer name is required")
         for dataset in item["datasets"]:
-            for field in ("name", "provider", "resolution", "url", "license", "limitations"):
+            for field in ("name", "provider", "resolution", "temporal_coverage", "url", "license", "limitations"):
                 if not dataset.get(field):
                     raise ValueError(f"{item.get('id')} dataset missing {field}")
             if urlparse(dataset["url"]).scheme != "https":
                 raise ValueError(f"{item.get('id')} dataset URL must use HTTPS")
+    elevation = next(item for item in modules if item.get("id") == "elevation-3d")
+    elevation_note = elevation.get("display_note", "")
+    for phrase in ("1,296 elevation points", "36 × 36 grid", "24–31 km apart", "not a 90 m-resolution surface"):
+        if phrase not in elevation_note:
+            raise ValueError(f"elevation-3d display_note must include current mesh provenance: {phrase}")
+    if "100-point" in elevation_note or "100 coordinate points" in elevation_note:
+        raise ValueError("elevation-3d display_note contains stale 100-point sampling metadata")
+
+    climate = next(item for item in modules if item.get("id") == "climate")
+    climate_note = climate.get("display_note", "")
+    for phrase in ("five cities", "Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat"):
+        if phrase not in climate_note:
+            raise ValueError(f"climate display_note must document five-city coverage: {phrase}")
     return data
 
 
