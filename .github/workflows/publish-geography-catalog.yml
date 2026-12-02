@@ -47,6 +47,8 @@ jobs:
       - name: Determine whether upstream datasets need refreshing
         id: refresh
         shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
           waterways=false
           modis=false
@@ -54,7 +56,7 @@ jobs:
             waterways=true
             modis=true
           elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            changed="$(git diff --name-only "$GITHUB_EVENT_BEFORE" "$GITHUB_SHA")"
+            changed="$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA")"
             grep -qx "scripts/build_national_waterways.py" <<< "$changed" && waterways=true || true
             grep -qx "scripts/build_modis_vegetation_samples.py" <<< "$changed" && modis=true || true
           fi
