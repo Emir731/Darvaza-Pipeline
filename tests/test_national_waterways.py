@@ -2,7 +2,7 @@ import unittest
 
 from shapely.geometry import Polygon
 
-from scripts.build_national_waterways import clip_feature, make_boundary_feature, to_feature
+from scripts.build_national_waterways import clip_feature, make_boundary_feature, reuse_published_extract, to_feature
 
 
 class NationalWaterwaysTests(unittest.TestCase):
@@ -48,6 +48,24 @@ class NationalWaterwaysTests(unittest.TestCase):
         self.assertEqual(feature["properties"]["boundary_view"], "administrative reference")
         self.assertIn("not legal", feature["properties"]["limitations"])
         self.assertEqual(feature["geometry"]["type"], "Polygon")
+
+    def test_published_extract_fallback_reclips_and_preserves_original_retrieval_time(self):
+        boundary = Polygon([(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)])
+        payload = {
+            "type": "FeatureCollection",
+            "metadata": {"retrieved_at": "2026-11-30T12:00:00Z", "license": "Open Database License (ODbL)"},
+            "features": [{
+                "type": "Feature", "id": "way/7", "properties": {"name": "Cross-border river"},
+                "geometry": {"type": "LineString", "coordinates": [[-1, 0.5], [2, 0.5]]},
+            }],
+        }
+        result = reuse_published_extract(payload, boundary, {"provider": "geoBoundaries"}, ["Overpass HTTP 504"])
+        self.assertEqual(result["metadata"]["source_data_retrieved_at"], "2026-11-30T12:00:00Z")
+        self.assertEqual(result["metadata"]["fallback_source"], "Previously published Hugging Face OSM extract; Overpass unavailable")
+        self.assertEqual(result["metadata"]["feature_count"], 1)
+        self.assertEqual(result["features"][0]["geometry"]["coordinates"][0], (0.0, 0.5))
+        self.assertEqual(result["features"][0]["geometry"]["coordinates"][-1], (1.0, 0.5))
+        self.assertEqual(result["metadata"]["overpass_errors"], ["Overpass HTTP 504"])
 
     def test_feature_outside_country_boundary_is_excluded(self):
         feature = {
