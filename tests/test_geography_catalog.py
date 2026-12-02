@@ -17,7 +17,7 @@ def sample_catalog():
                 "display_note": (
                     "1,296 elevation points on a 36 × 36 grid; 24–31 km apart; not a 90 m-resolution surface"
                     if module_id == "elevation-3d" else
-                    "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat; 1991–2020 reference climatology; not official station normals; at least 20 qualifying years"
+                    "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat; 1991–2020 reference climatology; not official station normals; at least 20 qualifying years; complete daily precipitation totals"
                     if module_id == "climate" else
                     "Esri World Hillshade is not a numeric DEM; Copernicus DEM GLO-30 raster processing is not integrated; coarse sampled slope summary is not a 90 m slope map"
                     if module_id == "topography" else "Test method note"
