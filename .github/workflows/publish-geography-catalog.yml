@@ -56,7 +56,7 @@ jobs:
             waterways=true
             modis=true
           elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            changed="$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA")"
+            changed="$(jq -r '.commits[]? | (.added[]?, .modified[]?, .removed[]?)' "$GITHUB_EVENT_PATH")"
             grep -qx "scripts/build_national_waterways.py" <<< "$changed" && waterways=true || true
             grep -qx "scripts/build_modis_vegetation_samples.py" <<< "$changed" && modis=true || true
           fi
