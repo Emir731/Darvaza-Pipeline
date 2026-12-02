@@ -17,18 +17,20 @@ def sample_catalog():
                 "display_note": (
                     "1,296 elevation points on a 36 × 36 grid; 24–31 km apart; not a 90 m-resolution surface"
                     if module_id == "elevation-3d" else
-                    "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat"
-                    if module_id == "climate" else "Test method note"
+                    "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat; 1991–2020 reference climatology; not official station normals; at least 20 qualifying years"
+                    if module_id == "climate" else
+                    "Esri World Hillshade is not a numeric DEM; Copernicus DEM GLO-30 raster processing is not integrated; coarse sampled slope summary is not a 90 m slope map"
+                    if module_id == "topography" else "Test method note"
                 ),
                 "status": "planned",
                 "datasets": [{
-                    "name": "Test dataset",
-                    "provider": "Test provider",
-                    "resolution": "Documented resolution",
-                    "temporal_coverage": "Test period",
-                    "url": "https://example.org/dataset",
-                    "license": "Test licence",
-                    "limitations": "Test limitation"
+                    "name": "Esri World Hillshade" if module_id == "topography" else "Test dataset",
+                    "provider": "Esri" if module_id == "topography" else "Test provider",
+                    "resolution": "Multi-source visualisation" if module_id == "topography" else "Documented resolution",
+                    "temporal_coverage": "Service composite" if module_id == "topography" else "Test period",
+                    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer" if module_id == "topography" else "https://example.org/dataset",
+                    "license": "Esri service terms" if module_id == "topography" else "Test licence",
+                    "limitations": "Rendered hillshade only" if module_id == "topography" else "Test limitation"
                 }]
             }
             for module_id in sorted(EXPECTED_IDS)
@@ -110,6 +112,23 @@ class GeographyCatalogTests(unittest.TestCase):
         elevation["display_note"] = "Interactive 100-point preview using a 90 m DEM."
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaisesRegex(ValueError, "current mesh provenance"):
+                validate(self.write_catalog(data, folder))
+
+    def test_topography_rejects_an_unconnected_copernicus_dem_as_the_live_layer(self):
+        data = sample_catalog()
+        topography = next(item for item in data["modules"] if item["id"] == "topography")
+        topography["datasets"][0]["name"] = "Copernicus DEM GLO-30"
+        topography["datasets"][0]["provider"] = "Copernicus"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "actual Esri World Hillshade"):
+                validate(self.write_catalog(data, folder))
+
+    def test_climate_metadata_requires_the_published_reference_normals_caveats(self):
+        data = sample_catalog()
+        climate = next(item for item in data["modules"] if item["id"] == "climate")
+        climate["display_note"] = "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "1991–2020 reference climatology"):
                 validate(self.write_catalog(data, folder))
 
     def test_climate_metadata_requires_all_five_city_names(self):
