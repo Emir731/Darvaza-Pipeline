@@ -63,9 +63,20 @@ def validate(path: Path) -> dict:
     if "100-point" in elevation_note or "100 coordinate points" in elevation_note:
         raise ValueError("elevation-3d display_note contains stale 100-point sampling metadata")
 
+    topography = next(item for item in modules if item.get("id") == "topography")
+    hillshade = topography["datasets"][0]
+    if hillshade.get("name") != "Esri World Hillshade" or hillshade.get("provider") != "Esri":
+        raise ValueError("topography must identify the actual Esri World Hillshade layer source")
+    if "World_Hillshade/MapServer" not in hillshade.get("url", ""):
+        raise ValueError("topography dataset URL must identify the live Esri World Hillshade service")
+    topography_note = topography.get("display_note", "")
+    for phrase in ("not a numeric DEM", "Copernicus DEM GLO-30 raster processing is not integrated", "coarse sampled slope summary is not a 90 m slope map"):
+        if phrase not in topography_note:
+            raise ValueError(f"topography display_note must distinguish live hillshade from DEM/slope products: {phrase}")
+
     climate = next(item for item in modules if item.get("id") == "climate")
     climate_note = climate.get("display_note", "")
-    for phrase in ("five cities", "Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat"):
+    for phrase in ("five cities", "Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat", "1991–2020 reference climatology", "not official station normals", "at least 20 qualifying years"):
         if phrase not in climate_note:
             raise ValueError(f"climate display_note must document five-city coverage: {phrase}")
     return data
