@@ -86,6 +86,18 @@ class GeographyCatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(self.write_catalog(data, folder))
 
+    def test_boundary_asset_path_must_be_safe_and_present(self):
+        data = sample_catalog()
+        topography = next(item for item in data["modules"] if item["id"] == "topography")
+        topography["boundary_asset_path"] = "../outside.geojson"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "unsafe boundary asset path"):
+                validate(self.write_catalog(data, folder))
+        topography["boundary_asset_path"] = "geography/assets/missing.geojson"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "missing boundary asset"):
+                validate(self.write_catalog(data, folder))
+
     def test_analysis_asset_path_must_be_safe_and_present(self):
         data = sample_catalog()
         desertification = next(item for item in data["modules"] if item["id"] == "desertification")
