@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.validate_geography_catalog import EXPECTED_IDS, validate
+from scripts.validate_geography_catalog import EXPECTED_IDS, validate, validate_modis_samples
 
 
 def sample_catalog():
@@ -19,6 +19,8 @@ def sample_catalog():
                     if module_id == "elevation-3d" else
                     "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat; 1991–2020 reference climatology; not official station normals; at least 20 qualifying years; complete daily precipitation totals"
                     if module_id == "climate" else
+                    "MODLAND QA-good (00); VI usefulness 0–1; five fixed city-centred 4 km × 4 km windows"
+                    if module_id == "desertification" else
                     "Esri World Hillshade is not a numeric DEM; Copernicus DEM GLO-30 raster processing is not integrated; coarse sampled slope summary is not a 90 m slope map"
                     if module_id == "topography" else "Test method note"
                 ),
@@ -36,6 +38,36 @@ def sample_catalog():
             for module_id in sorted(EXPECTED_IDS)
         ]
     }
+
+
+def sample_modis_asset():
+    quality_rule = "MODLAND QA bits 0–1 = 00 (good); VI usefulness bits 2–5 = 0 or 1; NDVI scaled by 0.0001"
+    sites = []
+    for name in ("Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat"):
+        samples = [{
+            "year": year,
+            "valid_pixel_count": 1,
+            "good_qa_pixel_count": 1,
+            "total_pixel_count": 1,
+            "mean_ndvi": 0.4,
+            "median_ndvi": 0.4,
+            "quality_rule": quality_rule,
+        } for year in range(2016, 2026)]
+        sites.append({
+            "name": name,
+            "window_km_above_below": 2,
+            "window_km_left_right": 2,
+            "samples": samples,
+            "valid_year_count": 10,
+        })
+    return {
+        "schema_version": "1.0.0",
+        "product": "MOD13Q1",
+        "period": "2016-2025",
+        "sampling_method": "Season-matched 4 km × 4 km city windows",
+        "sites": sites,
+    }
+
 
 
 class GeographyCatalogTests(unittest.TestCase):
@@ -167,3 +199,41 @@ class GeographyCatalogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_desertification_metadata_requires_exact_modis_qa_and_window_method(self):
+        data = sample_catalog()
+        desertification = next(item for item in data["modules"] if item["id"] == "desertification")
+        desertification["display_note"] = "VI quality class 0 only; 2 km × 2 km"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "actual MODIS sample method"):
+                validate(self.write_catalog(data, folder))
+
+    def test_modis_asset_requires_five_sites_and_eight_quality_years(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "modis.json"
+            path.write_text(json.dumps(sample_modis_asset()), encoding="utf-8")
+            result = validate_modis_samples(path)
+            self.assertEqual(len(result["sites"]), 5)
+            bad = sample_modis_asset()
+            site = bad["sites"][0]
+            for sample in site["samples"][-3:]:
+                sample.update({"valid_pixel_count": 0, "mean_ndvi": None, "median_ndvi": None})
+            site["valid_year_count"] = 7
+            path.write_text(json.dumps(bad), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "minimum is 8"):
+                validate_modis_samples(path)
+
+    def test_modis_asset_rejects_wrong_window_and_mismatched_pixel_counts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "modis.json"
+            bad = sample_modis_asset()
+            bad["sites"][0]["window_km_left_right"] = 1
+            path.write_text(json.dumps(bad), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "2 km in each direction"):
+                validate_modis_samples(path)
+            bad = sample_modis_asset()
+            bad["sites"][0]["samples"][0]["good_qa_pixel_count"] = 0
+            path.write_text(json.dumps(bad), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "valid ≤ good QA ≤ total"):
+                validate_modis_samples(path)
