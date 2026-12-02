@@ -14,6 +14,57 @@ EXPECTED_IDS = {
 ALLOWED_STATUS = {"planned", "partial", "available"}
 
 
+def validate_modis_samples(path: Path) -> dict:
+    """Validate the published MOD13Q1 sample asset against its documented method."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema_version") != "1.0.0" or data.get("product") != "MOD13Q1":
+        raise ValueError("MODIS vegetation asset must use schema 1.0.0 and product MOD13Q1")
+    if data.get("period") != "2016-2025":
+        raise ValueError("MODIS vegetation asset must cover 2016-2025")
+    if "4 km × 4 km" not in data.get("sampling_method", ""):
+        raise ValueError("MODIS sampling_method must document the 4 km × 4 km city window")
+    expected_sites = {"Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat"}
+    sites = data.get("sites")
+    if not isinstance(sites, list) or {site.get("name") for site in sites} != expected_sites or len(sites) != 5:
+        raise ValueError("MODIS vegetation asset must contain exactly the five documented city sites")
+    quality_phrase = "MODLAND QA bits 0–1 = 00 (good); VI usefulness bits 2–5 = 0 or 1"
+    for site in sites:
+        if site.get("window_km_above_below") != 2 or site.get("window_km_left_right") != 2:
+            raise ValueError(f"{site.get('name')} MODIS window must be 2 km in each direction (4 km × 4 km total)")
+        samples = site.get("samples")
+        if not isinstance(samples, list) or not 8 <= len(samples) <= 10:
+            raise ValueError(f"{site.get('name')} must contain 8–10 season-matched annual samples from 2016–2025")
+        years = [sample.get("year") for sample in samples]
+        if len(set(years)) != len(years) or not set(years).issubset(set(range(2016, 2026))):
+            raise ValueError(f"{site.get('name')} MODIS samples must contain unique years within 2016–2025")
+        valid_years = 0
+        for sample in samples:
+            if quality_phrase not in sample.get("quality_rule", ""):
+                raise ValueError(f"{site.get('name')} sample is missing the exact MODIS QA method")
+            valid = sample.get("valid_pixel_count")
+            good = sample.get("good_qa_pixel_count")
+            total = sample.get("total_pixel_count")
+            if not all(isinstance(value, int) and value >= 0 for value in (valid, good, total)):
+                raise ValueError(f"{site.get('name')} sample pixel counts must be non-negative integers")
+            if not valid <= good <= total:
+                raise ValueError(f"{site.get('name')} sample pixel counts violate valid ≤ good QA ≤ total")
+            if valid > 0:
+                valid_years += 1
+                mean = sample.get("mean_ndvi")
+                median = sample.get("median_ndvi")
+                if not isinstance(mean, (int, float)) or not -0.2 <= mean <= 1:
+                    raise ValueError(f"{site.get('name')} sample mean NDVI must be within the MOD13Q1 valid scaled range -0.2–1.0")
+                if not isinstance(median, (int, float)) or not -0.2 <= median <= 1:
+                    raise ValueError(f"{site.get('name')} sample median NDVI must be within the MOD13Q1 valid scaled range -0.2–1.0")
+            elif sample.get("mean_ndvi") is not None or sample.get("median_ndvi") is not None:
+                raise ValueError(f"{site.get('name')} missing-quality sample must not contain an interpolated NDVI value")
+        if site.get("valid_year_count") != valid_years:
+            raise ValueError(f"{site.get('name')} valid_year_count does not match its samples")
+        if valid_years < 8:
+            raise ValueError(f"{site.get('name')} has only {valid_years}/10 quality-approved MODIS years; minimum is 8")
+    return data
+
+
 def validate(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema_version") != "1.0.0":
@@ -87,6 +138,16 @@ def validate(path: Path) -> dict:
     for phrase in ("not a numeric DEM", "Copernicus DEM GLO-30 raster processing is not integrated", "coarse sampled slope summary is not a 90 m slope map"):
         if phrase not in topography_note:
             raise ValueError(f"topography display_note must distinguish live hillshade from DEM/slope products: {phrase}")
+
+    desertification = next(item for item in modules if item.get("id") == "desertification")
+    desertification_note = desertification.get("display_note", "")
+    for phrase in ("MODLAND QA-good (00)", "VI usefulness 0–1", "4 km × 4 km"):
+        if phrase not in desertification_note:
+            raise ValueError(f"desertification display_note must document the actual MODIS sample method: {phrase}")
+    if desertification.get("analysis_asset_path"):
+        analysis_asset = PurePosixPath(desertification["analysis_asset_path"])
+        analysis_file = path.parent.parent / Path(*analysis_asset.parts)
+        validate_modis_samples(analysis_file)
 
     climate = next(item for item in modules if item.get("id") == "climate")
     climate_note = climate.get("display_note", "")
