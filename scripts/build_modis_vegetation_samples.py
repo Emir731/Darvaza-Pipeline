@@ -2,7 +2,7 @@
 """Build season-matched MODIS NDVI samples for five Turkmenistan city windows.
 
 This is a point-window reference series, not a national desertification map.
-Only MOD13Q1 VI-quality class 0 pixels are summarized.
+MOD13Q1 QA bit fields are decoded; good MODLAND quality and high/near-high usefulness are retained.
 """
 from __future__ import annotations
 import json, statistics, sys, time
@@ -41,6 +41,22 @@ def select_annual_dates(dates, start_year=START_YEAR, end_year=END_YEAR):
                                  "target_day_of_year":TARGET_DOY,"offset_days":offset})
     return selected
 
+def modis_quality_is_acceptable(raw_flag):
+    """Decode the 16-bit MOD13Q1 VI_Quality word.
+
+    Bits 0–1 are MODLAND QA (00 = good); bits 2–5 are VI usefulness
+    (0 = highest, 1 = next-highest). Comparing the entire word to zero
+    incorrectly rejects otherwise good pixels with non-zero ancillary flags.
+    """
+    try:
+        flag = int(raw_flag) & 0xFFFF
+    except (TypeError, ValueError):
+        return False
+    modland_quality = flag & 0b11
+    vi_usefulness = (flag >> 2) & 0b1111
+    return modland_quality == 0 and vi_usefulness <= 1
+
+
 def summarize_subset(payload):
     bands = {str(item.get("band")):item.get("data",[]) for item in payload.get("subset",[])}
     ndvi, qa = bands.get("250m_16_days_NDVI"), bands.get("250m_16_days_VI_Quality")
@@ -49,16 +65,24 @@ def summarize_subset(payload):
     if len(ndvi) != len(qa):
         raise ValueError("MOD13Q1 NDVI and VI-quality bands have different lengths")
     values=[]
+    good_qa_count = 0
     for raw, quality in zip(ndvi,qa):
-        try: value, flag = int(raw), int(quality)
+        try: value = int(raw)
         except (TypeError,ValueError): continue
-        if flag == 0 and -2000 <= value <= 10000:
+        if not modis_quality_is_acceptable(quality):
+            continue
+        good_qa_count += 1
+        if -2000 <= value <= 10000:
             values.append(value*0.0001)
+    quality_rule = "MODLAND QA bits 0–1 = 00 (good); VI usefulness bits 2–5 = 0 or 1; NDVI scaled by 0.0001"
     if not values:
-        return {"mean_ndvi":None,"median_ndvi":None,"valid_pixel_count":0,"quality_rule":"VI quality class 0 only"}
+        return {"mean_ndvi":None,"median_ndvi":None,"valid_pixel_count":0,
+                "good_qa_pixel_count":good_qa_count,"total_pixel_count":len(ndvi),
+                "quality_rule":quality_rule}
     return {"mean_ndvi":round(statistics.fmean(values),4),
             "median_ndvi":round(statistics.median(values),4),
-            "valid_pixel_count":len(values),"quality_rule":"VI quality class 0 only"}
+            "valid_pixel_count":len(values),"good_qa_pixel_count":good_qa_count,
+            "total_pixel_count":len(ndvi),"quality_rule":quality_rule}
 
 def get_json(session,path,params,retries=4):
     last=None
@@ -81,13 +105,13 @@ def build(session=None):
       "provider":"NASA LP DAAC / ORNL DAAC TESViS","spatial_resolution_m":250,
       "composite_frequency_days":16,"period":f"{START_YEAR}-{END_YEAR}",
       "sampling_method":"For each year, select the available 16-day composite nearest day 196 (mid-July), within 24 days; summarize the approximately 2 km × 2 km ORNL subset around each fixed city coordinate.",
-      "quality_method":"Use only MOD13Q1 250m_16_days_VI_Quality class 0 (good quality); scale integer NDVI by 0.0001; exclude fill/out-of-range values.",
+      "quality_method":"Decode the 16-bit MOD13Q1 250m_16_days_VI_Quality word: retain MODLAND QA bits 0–1 = 00 (good) and VI usefulness bits 2–5 = 0 or 1; scale integer NDVI by 0.0001 and exclude fill/out-of-range values.",
       "interpretation":"Five fixed city-centred sample windows only. This is not a country-wide area-weighted NDVI trend and cannot diagnose desertification by itself.",
       "limitations":[
         "The five city windows are illustrative reference locations, not a representative national sample.",
         "A single mid-July composite per year does not capture full seasonal vegetation dynamics.",
         "NDVI responds to vegetation, soil background, irrigation, rainfall and management; it is not a direct desertification measurement.",
-        "Only VI quality class 0 is retained; remaining atmospheric, aerosol, view-angle and land-cover effects still require interpretation.",
+        "Good MODLAND QA and the two highest VI-usefulness classes are retained; remaining aerosol, view-angle and land-cover effects still require interpretation.",
         "No independent field validation or national pixel-wise trend raster is provided."
       ],
       "retrieved_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),"sites":[]}
@@ -101,10 +125,16 @@ def build(session=None):
                 "kmAboveBelow":1,"kmLeftRight":1})
             samples.append({**date,**summarize_subset(payload)})
             time.sleep(0.15)
+        valid_year_count=sum(x["valid_pixel_count"]>0 for x in samples)
+        valid_pixels=sum(x["valid_pixel_count"] for x in samples)
+        print(f"{name}: {len(dates.get('dates', []))} available composites; {len(selected)} season-matched samples; {valid_year_count} valid site-years; {valid_pixels} accepted pixels", flush=True)
         result["sites"].append({"name":name,"latitude":lat,"longitude":lon,
             "window_km_above_below":1,"window_km_left_right":1,"samples":samples,
-            "valid_year_count":sum(x["valid_pixel_count"]>0 for x in samples)})
+            "valid_year_count":valid_year_count,"valid_pixel_count":valid_pixels})
     if len(result["sites"])!=5: raise RuntimeError("Expected exactly five fixed city sample windows")
+    if not all(site["valid_year_count"] > 0 for site in result["sites"]):
+        empty=[site["name"] for site in result["sites"] if site["valid_year_count"] == 0]
+        raise RuntimeError("No quality-approved MODIS NDVI samples for: " + ", ".join(empty))
     return result
 
 def main():
