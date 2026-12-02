@@ -15,7 +15,7 @@ def sample_catalog():
                 "name": module_id,
                 "summary": "Test module summary",
                 "display_note": (
-                    "1,296 elevation points on a 36 × 36 grid; 24–31 km apart; not a 90 m-resolution surface"
+                    "1,296 elevation points on a 36 × 36 grid; 24–37 km apart; not a 90 m-resolution surface"
                     if module_id == "elevation-3d" else
                     "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat; 1991–2020 reference climatology; not official station normals; at least 20 qualifying years; complete daily precipitation totals"
                     if module_id == "climate" else
