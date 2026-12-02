@@ -237,3 +237,17 @@ if __name__ == "__main__":
             path.write_text(json.dumps(bad), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "valid ≤ good QA ≤ total"):
                 validate_modis_samples(path)
+
+
+    def test_modis_asset_accepts_valid_negative_ndvi_and_rejects_out_of_range_values(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "modis.json"
+            data = sample_modis_asset()
+            data["sites"][0]["samples"][0]["mean_ndvi"] = -0.15
+            data["sites"][0]["samples"][0]["median_ndvi"] = -0.15
+            path.write_text(json.dumps(data), encoding="utf-8")
+            validate_modis_samples(path)
+            data["sites"][0]["samples"][0]["mean_ndvi"] = -0.21
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "valid scaled range -0.2–1.0"):
+                validate_modis_samples(path)
