@@ -13,6 +13,8 @@ import requests
 API = "https://modis.ornl.gov/rst/api/v1"
 PRODUCT = "MOD13Q1"
 START_YEAR, END_YEAR, TARGET_DOY, MAX_DATE_OFFSET = 2016, 2025, 196, 24
+SAMPLE_HALF_WIDTH_KM = 2
+MIN_VALID_YEARS_PER_SITE = 8
 SITES = {
     "Ashgabat": (37.9601, 58.3261),
     "Turkmenbashi": (40.0222, 52.9552),
@@ -40,6 +42,9 @@ def select_annual_dates(dates, start_year=START_YEAR, end_year=END_YEAR):
                 selected.append({"year":year,"modis_date":modis_date,"calendar_date":calendar_date,
                                  "target_day_of_year":TARGET_DOY,"offset_days":offset})
     return selected
+
+def has_sufficient_valid_years(samples, minimum=MIN_VALID_YEARS_PER_SITE):
+    return sum(sample.get("valid_pixel_count", 0) > 0 for sample in samples) >= minimum
 
 def modis_quality_is_acceptable(raw_flag):
     """Decode the 16-bit MOD13Q1 VI_Quality word.
@@ -104,7 +109,7 @@ def build(session=None):
       "product_title":"MODIS/Terra Vegetation Indices 16-Day L3 Global 250 m V061",
       "provider":"NASA LP DAAC / ORNL DAAC TESViS","spatial_resolution_m":250,
       "composite_frequency_days":16,"period":f"{START_YEAR}-{END_YEAR}",
-      "sampling_method":"For each year, select the available 16-day composite nearest day 196 (mid-July), within 24 days; summarize the approximately 2 km × 2 km ORNL subset around each fixed city coordinate.",
+      "sampling_method":"For each year, select the available 16-day composite nearest day 196 (mid-July), within 24 days; summarize the approximately 4 km × 4 km ORNL subset around each fixed city coordinate.",
       "quality_method":"Decode the 16-bit MOD13Q1 250m_16_days_VI_Quality word: retain MODLAND QA bits 0–1 = 00 (good) and VI usefulness bits 2–5 = 0 or 1; scale integer NDVI by 0.0001 and exclude fill/out-of-range values.",
       "interpretation":"Five fixed city-centred sample windows only. This is not a country-wide area-weighted NDVI trend and cannot diagnose desertification by itself.",
       "limitations":[
@@ -122,19 +127,25 @@ def build(session=None):
         for date in selected:
             payload=get_json(session,f"{PRODUCT}/subset",{
                 "latitude":lat,"longitude":lon,"startDate":date["modis_date"],"endDate":date["modis_date"],
-                "kmAboveBelow":1,"kmLeftRight":1})
+                "kmAboveBelow":SAMPLE_HALF_WIDTH_KM,"kmLeftRight":SAMPLE_HALF_WIDTH_KM})
             samples.append({**date,**summarize_subset(payload)})
             time.sleep(0.15)
         valid_year_count=sum(x["valid_pixel_count"]>0 for x in samples)
         valid_pixels=sum(x["valid_pixel_count"] for x in samples)
         print(f"{name}: {len(dates.get('dates', []))} available composites; {len(selected)} season-matched samples; {valid_year_count} valid site-years; {valid_pixels} accepted pixels", flush=True)
         result["sites"].append({"name":name,"latitude":lat,"longitude":lon,
-            "window_km_above_below":1,"window_km_left_right":1,"samples":samples,
+            "window_km_above_below":SAMPLE_HALF_WIDTH_KM,"window_km_left_right":SAMPLE_HALF_WIDTH_KM,"samples":samples,
             "valid_year_count":valid_year_count,"valid_pixel_count":valid_pixels})
     if len(result["sites"])!=5: raise RuntimeError("Expected exactly five fixed city sample windows")
-    if not all(site["valid_year_count"] > 0 for site in result["sites"]):
-        empty=[site["name"] for site in result["sites"] if site["valid_year_count"] == 0]
-        raise RuntimeError("No quality-approved MODIS NDVI samples for: " + ", ".join(empty))
+    insufficient=[site["name"] for site in result["sites"]
+                  if site["valid_year_count"] < MIN_VALID_YEARS_PER_SITE]
+    if insufficient:
+        details=[f"{site['name']}={site['valid_year_count']}/{END_YEAR-START_YEAR+1}"
+                 for site in result["sites"] if site["name"] in insufficient]
+        raise RuntimeError(
+            f"Each city must have at least {MIN_VALID_YEARS_PER_SITE} quality-approved years; "
+            + ", ".join(details)
+        )
     return result
 
 def main():
