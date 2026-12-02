@@ -21,7 +21,8 @@ OVERPASS_ENDPOINTS = (
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 )
-QUERY = f"""[out:json][timeout:180][maxsize:536870912];
+PUBLISHED_FALLBACK_URL = "https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/assets/turkmenistan-waterways.geojson?download=true"
+QUERY = f"""[out:json][timeout:90][maxsize:536870912];
 (
   way["waterway"~"^(river|canal|stream|ditch|drain|riverbank)$"]({SOUTH},{WEST},{NORTH},{EAST});
   way["natural"="water"]({SOUTH},{WEST},{NORTH},{EAST});
@@ -139,16 +140,56 @@ def make_boundary_feature(boundary, metadata: dict) -> dict:
     }
 
 
+def reuse_published_extract(payload: dict, boundary, boundary_metadata: dict, errors: list[str]) -> dict:
+    """Re-clip the last published OSM extract without pretending it is a fresh extraction."""
+    if payload.get("type") != "FeatureCollection" or not isinstance(payload.get("features"), list):
+        raise RuntimeError("Published waterways fallback is not a valid FeatureCollection")
+    source_features = payload["features"]
+    features = [
+        clipped
+        for feature in source_features
+        if isinstance(feature, dict) and feature.get("geometry")
+        for clipped in clip_feature(feature, boundary)
+    ]
+    if not features:
+        raise RuntimeError("Published waterways fallback contains no features inside Turkmenistan")
+    previous = payload.get("metadata") or {}
+    metadata = {
+        "source": "OpenStreetMap contributors",
+        "license": previous.get("license", "Open Database License (ODbL)"),
+        "attribution": previous.get("attribution", "© OpenStreetMap contributors"),
+        "retrieved_at": previous.get("retrieved_at"),
+        "source_data_retrieved_at": previous.get("retrieved_at"),
+        "reprocessed_at": datetime.now(timezone.utc).isoformat(),
+        "query_bbox_wsen": [WEST, SOUTH, EAST, NORTH],
+        "boundary": boundary_metadata,
+        "feature_count": len(features),
+        "source_feature_count_before_clipping": len(source_features),
+        "clipping": "Previously published OSM features were re-intersected with the current geoBoundaries Turkmenistan ADM0 polygon; neighboring-country features are excluded.",
+        "limitations": previous.get("limitations", "Community-mapped features only; completeness and geometry vary. Not a flow or water-volume model."),
+        "fallback_source": "Previously published Hugging Face OSM extract; Overpass unavailable",
+        "overpass_errors": errors,
+    }
+    if previous.get("overpass_endpoint"):
+        metadata["original_overpass_endpoint"] = previous["overpass_endpoint"]
+    return {
+        "type": "FeatureCollection",
+        "name": "Turkmenistan mapped waterways and water bodies",
+        "metadata": metadata,
+        "features": features,
+        "boundary_feature": make_boundary_feature(boundary, boundary_metadata),
+    }
+
 def fetch() -> dict:
     session = requests.Session()
     session.headers.update({"User-Agent": "DarvazaWatch/1.0 (open geography research)"})
     errors = []
     boundary, boundary_metadata = fetch_country_boundary(session)
     boundary_feature = make_boundary_feature(boundary, boundary_metadata)
-    for attempt in range(6):
+    for attempt in range(3):
         endpoint = OVERPASS_ENDPOINTS[attempt % len(OVERPASS_ENDPOINTS)]
         try:
-            response = session.post(endpoint, data={"data": QUERY}, timeout=(20, 240))
+            response = session.post(endpoint, data={"data": QUERY}, timeout=(15, 90))
             response.raise_for_status()
             payload = response.json()
             elements = payload.get("elements", [])
@@ -182,9 +223,15 @@ def fetch() -> dict:
         except Exception as exc:
             errors.append(f"{endpoint}: {type(exc).__name__}: {exc}")
             print(f"Overpass attempt {attempt + 1}/6 failed: {errors[-1]}", flush=True)
-            if attempt < 5:
+            if attempt < 2:
                 time.sleep(min(2 ** attempt, 30))
-    raise RuntimeError("All six Overpass attempts failed:\n" + "\n".join(errors))
+    try:
+        print("Overpass unavailable; re-clipping the last published OSM extract.", flush=True)
+        fallback_response = session.get(PUBLISHED_FALLBACK_URL, timeout=(15, 120))
+        fallback_response.raise_for_status()
+        return reuse_published_extract(fallback_response.json(), boundary, boundary_metadata, errors)
+    except Exception as fallback_error:
+        raise RuntimeError("All Overpass attempts and the published-data fallback failed: " + "; ".join(errors) + "; fallback: " + str(fallback_error)) from fallback_error
 
 
 def main() -> int:
