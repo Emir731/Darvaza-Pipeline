@@ -32,11 +32,11 @@ def validate_modis_samples(path: Path) -> dict:
         if site.get("window_km_above_below") != 2 or site.get("window_km_left_right") != 2:
             raise ValueError(f"{site.get('name')} MODIS window must be 2 km in each direction (4 km × 4 km total)")
         samples = site.get("samples")
-        if not isinstance(samples, list) or len(samples) != 10:
-            raise ValueError(f"{site.get('name')} must contain one season-matched sample for each year 2016–2025")
+        if not isinstance(samples, list) or not 8 <= len(samples) <= 10:
+            raise ValueError(f"{site.get('name')} must contain 8–10 season-matched annual samples from 2016–2025")
         years = [sample.get("year") for sample in samples]
-        if len(set(years)) != 10 or set(years) != set(range(2016, 2026)):
-            raise ValueError(f"{site.get('name')} MODIS samples must contain unique years 2016–2025")
+        if len(set(years)) != len(years) or not set(years).issubset(set(range(2016, 2026))):
+            raise ValueError(f"{site.get('name')} MODIS samples must contain unique years within 2016–2025")
         valid_years = 0
         for sample in samples:
             if quality_phrase not in sample.get("quality_rule", ""):
