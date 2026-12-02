@@ -1,5 +1,5 @@
 import unittest
-from scripts.build_modis_vegetation_samples import modis_quality_is_acceptable, select_annual_dates, summarize_subset
+from scripts.build_modis_vegetation_samples import has_sufficient_valid_years, modis_quality_is_acceptable, select_annual_dates, summarize_subset
 
 class ModisVegetationSampleTests(unittest.TestCase):
     def test_selects_nearest_mid_july_composite_per_year(self):
@@ -14,6 +14,11 @@ class ModisVegetationSampleTests(unittest.TestCase):
         self.assertEqual(len({x["year"] for x in result}),3)
     def test_rejects_dates_outside_matching_window(self):
         self.assertEqual(select_annual_dates([{"modis_date":"A2020001","calendar_date":"2020-01-01"}],2020,2020),[])
+    def test_requires_eight_quality_approved_years_per_city(self):
+        self.assertTrue(has_sufficient_valid_years([{"valid_pixel_count": 1}] * 8))
+        self.assertFalse(has_sufficient_valid_years([{"valid_pixel_count": 1}] * 7))
+        self.assertFalse(has_sufficient_valid_years([{"valid_pixel_count": 0}] * 10))
+
     def test_decodes_modland_and_vi_usefulness_bit_fields(self):
         self.assertTrue(modis_quality_is_acceptable(0))
         self.assertTrue(modis_quality_is_acceptable(4))
