@@ -11,7 +11,7 @@ import tempfile
 import time
 from pathlib import Path, PurePosixPath
 
-from huggingface_hub import HfApi, hf_hub_download
+from huggingface_hub import HfApi
 
 MAX_ATTEMPTS = 6
 ASSET_PREFIXES = ("assets/", "geography/assets/")
@@ -167,10 +167,13 @@ def main() -> int:
                          lambda: api.list_repo_files(repo_id=args.repo_id, repo_type="dataset"))
     remote_file_set = set(remote_files)
 
-    # Rewrite every published reference to a deterministic shard. Existing remote
-    # objects are downloaded only when they are not already present in this run's
-    # workspace. The original remote paths are deliberately never deleted.
-    replacements = {path: shard_asset_path(path) for path in referenced}
+    # Shard assets created or present locally in this run. Assets that exist only
+    # remotely keep their current paths; we do not needlessly download/re-upload the
+    # entire historical archive just to publish today's incremental additions.
+    replacements = {
+        path: shard_asset_path(path) if (root / path).is_file() else path
+        for path in referenced
+    }
     rewrite_asset_paths(manifest_data, replacements)
     if geography_data is not None:
         rewrite_asset_paths(geography_data, replacements)
@@ -202,21 +205,18 @@ def main() -> int:
                 raise SystemExit(f"Unsafe asset path: {old_relative}")
 
             if not source.is_file():
-                if old_relative in remote_file_set:
-                    source = Path(retry(
-                        f"Download existing asset {old_relative}",
-                        lambda p=old_relative: hf_hub_download(
-                            repo_id=args.repo_id, repo_type="dataset", filename=p, token=token
-                        ),
-                    ))
+                if new_relative in remote_file_set:
+                    print(f"Keeping existing remote asset without re-upload: {new_relative}")
                     retained_remote_assets += 1
-                elif new_relative in remote_file_set:
-                    print(f"Already present in sharded location: {new_relative}")
                     continue
-                else:
+                if old_relative in remote_file_set:
                     raise SystemExit(
-                        f"Referenced asset missing locally and remotely: {old_relative}"
+                        f"Local asset is absent and its sharded target is not yet present: "
+                        f"{old_relative} -> {new_relative}"
                     )
+                raise SystemExit(
+                    f"Referenced asset missing locally and remotely: {old_relative}"
+                )
 
             destination = stage / new_relative
             destination.parent.mkdir(parents=True, exist_ok=True)
