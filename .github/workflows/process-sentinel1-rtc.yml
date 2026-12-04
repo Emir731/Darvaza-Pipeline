@@ -49,8 +49,8 @@ jobs:
           done
       - name: Process real Sentinel-1 RTC scenes
         env:
-          DAYS_BACK: ${{ inputs.days_back || '730' }}
-          MAX_SCENES: ${{ inputs.max_scenes || '12' }}
+          DAYS_BACK: ${{ inputs.days_back || '45' }}
+          MAX_SCENES: ${{ inputs.max_scenes || '1000' }}
           RTC_OUTPUT: build/sentinel1-rtc
         run: python scripts/process_sentinel1_rtc.py
       - name: Validate RTC COGs and reports
