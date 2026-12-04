@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from huggingface_hub import HfApi
 
 MAX_ATTEMPTS = 6
-ASSET_PREFIXES = ("assets/", "geography/assets/")
+ASSET_PREFIXES = ("assets/", "geography/assets/", "assets-sharded/", "geography-assets-sharded/")
 SHARD_MARKER = "_shards"
 
 
@@ -40,11 +40,11 @@ catalogue of the national geography modules for Turkmenistan.
 ## Contents
 
 - manifest.json: crater-centred observations, provenance and relative asset paths.
-- assets/: raster previews, COGs, masks and supporting files. Asset files are
-  deterministically distributed into small _shards/xx directories to stay below
-  Hugging Face's per-directory entry limit.
+- assets/: historical asset paths retained as-is; no historical file is deleted.
+- assets-sharded/: new and locally available raster products in bounded hash buckets.
 - geography/catalog.json: the 12-module national geography catalogue.
-- geography/assets/: national-geography files referenced by the catalogue.
+- geography/assets/: historical geography asset paths retained as-is.
+- geography-assets-sharded/: new geography assets in bounded hash buckets.
 
 ## Data sources and attribution
 
@@ -110,12 +110,16 @@ def collect_asset_paths(value, found: set[str]) -> None:
 def shard_asset_path(relative: str) -> str:
     """Place each asset under a stable 256-way shard without changing its filename."""
     path = PurePosixPath(relative)
-    if SHARD_MARKER in path.parts:
+    if relative.startswith(("assets-sharded/", "geography-assets-sharded/")):
         return path.as_posix()
-    if not relative.startswith(ASSET_PREFIXES):
-        return relative
     digest = hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:2]
-    return (path.parent / SHARD_MARKER / digest / path.name).as_posix()
+    if relative.startswith("geography/assets/"):
+        tail = PurePosixPath(*path.parts[2:])
+        return (PurePosixPath("geography-assets-sharded") / tail.parent / digest / tail.name).as_posix()
+    if relative.startswith("assets/"):
+        tail = PurePosixPath(*path.parts[1:])
+        return (PurePosixPath("assets-sharded") / tail.parent / digest / tail.name).as_posix()
+    return relative
 
 
 def rewrite_asset_paths(value, replacements: dict[str, str]) -> None:
@@ -197,10 +201,7 @@ def main() -> int:
         for old_relative, new_relative in sorted(replacements.items()):
             # If a path was already sharded, no rewrite or duplicate is needed.
             source = (root / old_relative).resolve()
-            allowed_root = root / (
-                "geography/assets" if old_relative.startswith("geography/assets/") else "assets"
-            )
-            allowed_root = allowed_root.resolve()
+            allowed_root = (root / PurePosixPath(old_relative).parts[0]).resolve()
             if allowed_root not in source.parents:
                 raise SystemExit(f"Unsafe asset path: {old_relative}")
 
@@ -229,7 +230,8 @@ def main() -> int:
         (stage / "README.md").write_text(DATASET_CARD, encoding="utf-8")
 
         # Uploading is additive: no delete_patterns/delete_files call is made.
-        # Old flat paths remain as an archive while manifests point at sharded copies.
+        # Historical flat paths remain untouched; new uploads use sibling top-level
+        # roots so even an already-full legacy directory is never modified.
         result = retry("Upload sharded dataset snapshot", lambda: api.upload_folder(
             repo_id=args.repo_id, repo_type="dataset", folder_path=str(stage),
             path_in_repo="", commit_message=args.commit_message,
