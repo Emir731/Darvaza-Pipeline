@@ -134,6 +134,38 @@ def rewrite_asset_paths(value, replacements: dict[str, str]) -> None:
             rewrite_asset_paths(item, replacements)
 
 
+def prune_missing_manifest_assets(value, root: Path, remote_files: set[str], missing: list[str]):
+    """Drop only dangling manifest references; never delete or mutate remote files."""
+    if isinstance(value, dict):
+        href = value.get("href")
+        if isinstance(href, str) and href.startswith(ASSET_PREFIXES):
+            local = (root / href).is_file()
+            if not local and href not in remote_files:
+                missing.append(href)
+                return None
+        for key, item in list(value.items()):
+            if isinstance(item, str) and item.startswith(ASSET_PREFIXES):
+                if not (root / item).is_file() and item not in remote_files:
+                    missing.append(item)
+                    value.pop(key)
+                    continue
+            cleaned = prune_missing_manifest_assets(item, root, remote_files, missing)
+            if cleaned is None and isinstance(item, (dict, list)):
+                value.pop(key)
+            else:
+                value[key] = cleaned
+        return value
+    if isinstance(value, list):
+        cleaned_items = []
+        for item in value:
+            cleaned = prune_missing_manifest_assets(item, root, remote_files, missing)
+            if cleaned is not None:
+                cleaned_items.append(cleaned)
+        value[:] = cleaned_items
+        return value
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--folder", type=Path, required=True,
@@ -171,9 +203,22 @@ def main() -> int:
                          lambda: api.list_repo_files(repo_id=args.repo_id, repo_type="dataset"))
     remote_file_set = set(remote_files)
 
+    # A previous publisher version may have left stale manifest references to
+    # assets that are absent both locally and remotely. Remove only those dangling
+    # references (never files), and make the omission visible in the run log.
+    missing_manifest_assets: list[str] = []
+    prune_missing_manifest_assets(manifest_data, root, remote_file_set, missing_manifest_assets)
+    if missing_manifest_assets:
+        print(
+            f"WARNING: omitted {len(missing_manifest_assets)} dangling manifest asset "
+            "reference(s); no files were deleted. First examples: "
+            + ", ".join(sorted(set(missing_manifest_assets))[:8])
+        )
+    referenced = set()
+    collect_asset_paths(manifest_data, referenced)
+
     # Shard assets created or present locally in this run. Assets that exist only
-    # remotely keep their current paths; we do not needlessly download/re-upload the
-    # entire historical archive just to publish today's incremental additions.
+    # remotely keep their current paths; the historical archive is not downloaded.
     replacements = {
         path: shard_asset_path(path) if (root / path).is_file() else path
         for path in referenced
