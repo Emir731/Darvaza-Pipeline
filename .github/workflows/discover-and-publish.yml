@@ -49,7 +49,7 @@ jobs:
           DAYS_BACK: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive && '20000') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '180' }}
           FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
           FIRMS_DAYS: "10"
-          FIRMS_ARCHIVE_DAYS: "20000"
+          FIRMS_ARCHIVE_DAYS: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive && '20000') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '45' }}
           FIRMS_FULL_ARCHIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) }}
           MANIFEST_OUTPUT: build/manifest.json
           ASSET_OUTPUT: build/assets
