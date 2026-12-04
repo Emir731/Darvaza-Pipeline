@@ -9,6 +9,11 @@ on:
         description: Catalogue lookback window (days)
         required: false
         default: "20000"
+      full_archive:
+        description: Backfill all historical NASA FIRMS Standard Processing detections
+        required: false
+        type: boolean
+        default: true
   schedule:
     - cron: "17 5 * * *"
 
@@ -23,7 +28,7 @@ jobs:
   discover:
     name: Discover scenes and FIRMS detections
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 240
     steps:
       - name: Check out pipeline
         uses: actions/checkout@v4
@@ -41,10 +46,11 @@ jobs:
 
       - name: Discover catalogue items
         env:
-          DAYS_BACK: ${{ github.event.inputs.days_back || '180' }}
+          DAYS_BACK: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '20000' || inputs.days_back || '180' }}
           FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
           FIRMS_DAYS: "10"
-          FIRMS_ARCHIVE_DAYS: "90"
+          FIRMS_ARCHIVE_DAYS: "20000"
+          FIRMS_FULL_ARCHIVE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || inputs.full_archive }}
           MANIFEST_OUTPUT: build/manifest.json
           ASSET_OUTPUT: build/assets
         run: python scripts/discover_scenes.py
