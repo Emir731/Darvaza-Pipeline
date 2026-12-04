@@ -1,13 +1,6 @@
 name: Process Darvaza Landsat optical scenes
 
 on:
-  push:
-    branches:
-      - feature/landsat-raster-processing
-      - feature/landsat-before-after
-      - feature/crater-segmentation-validation
-      - main
-      - fix/preserve-temperature-statistics
   workflow_dispatch:
     inputs:
       days_back:
@@ -18,8 +11,6 @@ on:
         description: Maximum scenes to process per verification pass
         required: false
         default: "1000"
-  schedule:
-    - cron: "41 6 * * 1"
 
 permissions:
   contents: read
