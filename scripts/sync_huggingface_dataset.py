@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish a non-destructive, directory-sharded Hugging Face dataset snapshot."""
+"""Publish a non-destructive, satellite/year/month-organized Hugging Face dataset snapshot."""
 from __future__ import annotations
 
 import argparse
@@ -41,7 +41,7 @@ catalogue of the national geography modules for Turkmenistan.
 
 - manifest.json: crater-centred observations, provenance and relative asset paths.
 - assets/: historical asset paths retained as-is; no historical file is deleted.
-- assets-sharded/: new and locally available raster products in bounded hash buckets.
+- satellites/<mission>/<year>/<month>/: new and locally available satellite products, grouped automatically by source and acquisition date.
 - geography/catalog.json: the 12-module national geography catalogue.
 - geography/assets/: historical geography asset paths retained as-is.
 - geography-assets-sharded/: new geography assets in bounded hash buckets.
@@ -107,19 +107,108 @@ def collect_asset_paths(value, found: set[str]) -> None:
             collect_asset_paths(item, found)
 
 
-def shard_asset_path(relative: str) -> str:
-    """Place each asset under a stable 256-way shard without changing its filename."""
+SATELLITE_ALIASES = {
+    "landsat-c2-l2": "landsat",
+    "sentinel-1-grd": "sentinel-1",
+    "sentinel-1-rtc": "sentinel-1",
+    "sentinel-2-l2a": "sentinel-2",
+    "viirs-375m": "viirs",
+    "modis-thermal": "modis",
+}
+
+
+def asset_date_from_text(value: str) -> tuple[str, str] | None:
+    """Extract a trustworthy YYYY/MM from ISO dates or common scene-id dates."""
+    import re
+    text = str(value)
+    match = re.search(r"(?<!\\d)(20\\d{2})[-_]?([01]\\d)[-_]?([0-3]\\d)(?!\\d)", text)
+    if not match:
+        return None
+    year, month = match.group(1), match.group(2)
+    if not 1 <= int(month) <= 12:
+        return None
+    return year, month
+
+
+def satellite_metadata(manifest: dict) -> dict[str, tuple[str, str, str]]:
+    """Map each referenced asset to satellite/year/month using its observation."""
+    result: dict[str, tuple[str, str, str]] = {}
+    for observation in manifest.get("observations", []):
+        if not isinstance(observation, dict):
+            continue
+        source_id = str(observation.get("source_id") or "").lower()
+        satellite = SATELLITE_ALIASES.get(source_id)
+        if not satellite:
+            satellite = next((name for key, name in SATELLITE_ALIASES.items()
+                              if key in source_id), None)
+        acquired = observation.get("acquired_at") or observation.get("datetime") or ""
+        date_parts = asset_date_from_text(str(acquired))
+        if not date_parts:
+            date_parts = asset_date_from_text(str(observation.get("scene_id") or ""))
+        if not satellite or not date_parts:
+            continue
+
+        def visit(value):
+            if isinstance(value, dict):
+                href = value.get("href")
+                if isinstance(href, str) and href.startswith(ASSET_PREFIXES):
+                    result[href] = (satellite, date_parts[0], date_parts[1])
+                for child in value.values():
+                    visit(child)
+            elif isinstance(value, list):
+                for child in value:
+                    visit(child)
+        visit(observation.get("assets", []))
+    return result
+
+
+def satellite_asset_path(relative: str, metadata: dict[str, tuple[str, str, str]]) -> str:
+    """Route an asset into satellites/<mission>/<year>/<month>/... deterministically."""
     path = PurePosixPath(relative)
-    if relative.startswith(("assets-sharded/", "geography-assets-sharded/")):
-        return path.as_posix()
-    digest = hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:2]
-    if relative.startswith("geography/assets/"):
+    if relative.startswith(("geography/assets/", "geography-assets-sharded/")):
+        if relative.startswith("geography-assets-sharded/"):
+            return path.as_posix()
         tail = PurePosixPath(*path.parts[2:])
+        digest = hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:2]
         return (PurePosixPath("geography-assets-sharded") / tail.parent / digest / tail.name).as_posix()
-    if relative.startswith("assets/"):
+
+    if not relative.startswith(("assets/", "assets-sharded/")):
+        return relative
+
+    satellite, year, month = metadata.get(relative, ("", "", ""))
+    if not satellite:
+        lower = relative.lower()
+        satellite = next((name for key, name in SATELLITE_ALIASES.items() if key in lower), "")
+        if not satellite:
+            if "landsat" in lower:
+                satellite = "landsat"
+            elif "sentinel-1" in lower or "sentinel1" in lower or "/s1" in lower:
+                satellite = "sentinel-1"
+            elif "sentinel-2" in lower or "sentinel2" in lower or "/s2" in lower:
+                satellite = "sentinel-2"
+            elif "viirs" in lower:
+                satellite = "viirs"
+            elif "modis" in lower:
+                satellite = "modis"
+            elif "/firms/" in lower:
+                satellite = "firms-unclassified"
+            else:
+                satellite = "unclassified"
+
+    if not year or not month:
+        parsed = asset_date_from_text(relative)
+        if parsed:
+            year, month = parsed
+        else:
+            year, month = "undated", "undated"
+
+    if relative.startswith("assets-sharded/"):
         tail = PurePosixPath(*path.parts[1:])
-        return (PurePosixPath("assets-sharded") / tail.parent / digest / tail.name).as_posix()
-    return relative
+    else:
+        tail = PurePosixPath(*path.parts[1:])
+    # Preserve the old product-family subdirectory below the month. This avoids
+    # filename collisions while keeping every file grouped by mission/year/month.
+    return (PurePosixPath("satellites") / satellite / year / month / tail).as_posix()
 
 
 def rewrite_asset_paths(value, replacements: dict[str, str]) -> None:
@@ -219,10 +308,12 @@ def main() -> int:
     if geography_data is not None:
         collect_asset_paths(geography_data, referenced)
 
-    # Shard assets created or present locally in this run. Assets that exist only
-    # remotely keep their current paths; the historical archive is not downloaded.
+    # Classify every asset by its observation source and acquisition date.
+    # Locally available assets are published into satellite/year/month folders;
+    # remote-only historical assets keep their original paths and are not downloaded.
+    metadata = satellite_metadata(manifest_data)
     replacements = {
-        path: shard_asset_path(path) if (root / path).is_file() else path
+        path: satellite_asset_path(path, metadata) if (root / path).is_file() else path
         for path in referenced
     }
     rewrite_asset_paths(manifest_data, replacements)
@@ -285,7 +376,7 @@ def main() -> int:
             ignore_patterns=[".git/**", ".cache/**"],
         ))
 
-        print(f"Published {staged_assets} referenced assets into sharded paths.")
+        print(f"Published {staged_assets} referenced assets into satellite/year/month paths.")
         print(f"Migrated {migrated_assets} previously remote assets; downloaded {retained_remote_assets}.")
         print("Non-destructive mode: no existing Hugging Face files were deleted.")
         print(f"Geography catalogue: {'published' if geography_data is not None else 'unchanged/not present'}")
