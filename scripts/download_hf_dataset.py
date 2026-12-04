@@ -8,13 +8,13 @@ from pathlib import Path
 from huggingface_hub import snapshot_download
 
 def download_metadata_snapshot(output_dir: Path, repo_id: str, token: str) -> None:
-    """Download only the manifest; raster assets and geography sources are handled separately."""
+    """Download the canonical manifest and geography assets referenced by its catalogue."""
     snapshot_download(
         repo_id=repo_id,
         repo_type="dataset",
         local_dir=str(output_dir),
         token=token,
-        allow_patterns=["manifest.json"],
+        allow_patterns=["manifest.json", "geography/assets/turkmenistan-waterways.geojson"],
     )
 
 
