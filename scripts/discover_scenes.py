@@ -25,7 +25,7 @@ ASSET_ROOT = Path(os.getenv("ASSET_OUTPUT", "build/assets"))
 DAYS_BACK = max(7, min(int(os.getenv("DAYS_BACK", "180")), 20000))
 LIMIT = max(1, min(int(os.getenv("STAC_LIMIT", "100")), 500))
 FIRMS_DAYS = max(1, min(int(os.getenv("FIRMS_DAYS", "10")), 30))
-FIRMS_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_ARCHIVE_DAYS", "90")), 365))
+FIRMS_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_ARCHIVE_DAYS", "90")), 20000))
 TIMEOUT = 45
 NOW = datetime.now(timezone.utc)
 START = NOW - timedelta(days=DAYS_BACK)
@@ -206,6 +206,11 @@ def firms_query_windows(days: int, end_day=None) -> list[tuple[str, int]]:
     """Split a lookback window into FIRMS API requests of at most five days."""
     end_day = end_day or NOW.date()
     start_day = end_day - timedelta(days=max(1, days) - 1)
+    return firms_query_windows_between(start_day, end_day)
+
+
+def firms_query_windows_between(start_day, end_day) -> list[tuple[str, int]]:
+    """Split an inclusive date range into provider-compliant five-day requests."""
     windows: list[tuple[str, int]] = []
     cursor = start_day
     while cursor <= end_day:
@@ -215,14 +220,29 @@ def firms_query_windows(days: int, end_day=None) -> list[tuple[str, int]]:
     return windows
 
 
-def discover_firms(source_id: str, api_source: str, resolution: int, lookback_days: int | None = None) -> tuple[list[dict], str | None]:
+def firms_available_window(api_source: str, key: str):
+    """Read NASA FIRMS archive coverage rather than assuming a fixed start date."""
+    url = f"https://firms.modaps.eosdis.nasa.gov/api/data_availability/csv/{key}/{api_source}"
+    response = SESSION.get(url, timeout=TIMEOUT)
+    response.raise_for_status()
+    rows = list(csv.DictReader(io.StringIO(response.text)))
+    row = next((item for item in rows if item.get("data_id") == api_source), None)
+    if row is None:
+        raise ValueError(f"FIRMS availability response omitted {api_source}")
+    start_day = datetime.strptime(row["min_date"], "%Y-%m-%d").date()
+    end_day = min(datetime.strptime(row["max_date"], "%Y-%m-%d").date(), NOW.date())
+    return firms_query_windows_between(start_day, end_day) if start_day <= end_day else []
+
+
+def discover_firms(source_id: str, api_source: str, resolution: int, lookback_days: int | None = None, full_archive: bool = False) -> tuple[list[dict], str | None]:
     key = os.getenv("FIRMS_MAP_KEY", "").strip()
     if not key:
         return [], "FIRMS_MAP_KEY not configured"
     bbox = ",".join(str(x) for x in BBOX)
     rows: list[dict] = []
     fieldnames: list[str] | None = None
-    for query_date, day_span in firms_query_windows(lookback_days or FIRMS_DAYS):
+    windows = firms_available_window(api_source, key) if full_archive and api_source.endswith("_SP") else firms_query_windows(lookback_days or FIRMS_DAYS)
+    for query_date, day_span in windows:
         url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/{api_source}/{bbox}/{day_span}/{query_date}"
         response = SESSION.get(url, timeout=TIMEOUT)
         response.raise_for_status()
@@ -246,7 +266,7 @@ def discover_firms(source_id: str, api_source: str, resolution: int, lookback_da
         day = iso(date + "T00:00:00Z")
         if not day:
             continue
-        relative = Path("assets") / "firms" / source_id / f"{date}.csv"
+        relative = Path("assets") / "firms" / source_id / api_source / f"{date}.csv"
         path = OUT.parent / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         # Persist only the returned AOI CSV; the API key is never written to the output.
@@ -344,9 +364,10 @@ def main() -> int:
     firms_found: dict[str, list[dict]] = {"viirs-375m": [], "modis-thermal": []}
     firms_errors: dict[str, list[str]] = {"viirs-375m": [], "modis-thermal": []}
     firms_started = datetime.now(timezone.utc)
+    full_firms_archive = os.getenv("FIRMS_FULL_ARCHIVE", "false").strip().lower() == "true"
     for source_id, api_source, resolution, lookback_days in firms_jobs:
         try:
-            found, skipped = discover_firms(source_id, api_source, resolution, lookback_days)
+            found, skipped = discover_firms(source_id, api_source, resolution, lookback_days, full_archive=full_firms_archive)
             if skipped:
                 print(f"SKIP FIRMS {api_source}: {skipped}")
                 continue
