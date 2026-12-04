@@ -46,7 +46,7 @@ def existing_processed_scene_ids(source_id: str, version_prefix: str) -> set[str
         and str(row.get("processing_version", "")).startswith(version_prefix)
         and row.get("scene_id")
     }
-\nCATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
+CATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
 
 def power_to_db(power):
     values = np.asarray(power, dtype=np.float32)
