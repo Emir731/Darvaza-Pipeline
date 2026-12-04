@@ -10,11 +10,11 @@ on:
       days_back:
         description: Sentinel-2 archive lookback (days)
         required: false
-        default: "730"
+        default: "20000"
       max_scenes:
         description: Maximum scenes for candidate segmentation
         required: false
-        default: "4"
+        default: "1000"
 
 permissions:
   contents: read
