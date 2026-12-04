@@ -1,5 +1,6 @@
 """Ensure discovery refreshes do not erase published raster products."""
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 

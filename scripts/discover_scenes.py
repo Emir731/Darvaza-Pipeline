@@ -394,7 +394,10 @@ def main() -> int:
             print(f"OK FIRMS {api_source}: {len(found)} detections grouped by acquisition date")
         except Exception as exc:
             status_code = getattr(getattr(exc, "response", None), "status_code", None)
-            detail = f"HTTP {status_code}" if status_code else type(exc).__name__
+            if isinstance(exc, RuntimeError) and str(exc).startswith("FIRMS API HTTP"):
+                detail = str(exc)[:240]  # firms_get redacts the MAP_KEY before raising
+            else:
+                detail = f"HTTP {status_code}" if status_code else type(exc).__name__
             firms_errors[source_id].append(detail)
             errors.append({"stage": "discovery", "message": f"FIRMS {api_source}: {detail}; request details withheld.", "scene_id": None})
             print(f"FAIL FIRMS {api_source}: {detail}")
