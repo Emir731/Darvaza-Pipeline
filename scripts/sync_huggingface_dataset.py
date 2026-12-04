@@ -216,6 +216,8 @@ def main() -> int:
         )
     referenced = set()
     collect_asset_paths(manifest_data, referenced)
+    if geography_data is not None:
+        collect_asset_paths(geography_data, referenced)
 
     # Shard assets created or present locally in this run. Assets that exist only
     # remotely keep their current paths; the historical archive is not downloaded.
