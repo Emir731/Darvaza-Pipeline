@@ -31,6 +31,41 @@ The pipeline distinguishes catalogue discovery from raster processing. It never 
 
 Provider OAuth credentials are not currently used for public STAC catalogue searches. Do not describe Sentinel-1 GRD as processed until a dedicated raw-GRD processing stage is implemented.
 
+## Automatic Hugging Face archive layout
+
+Every locally available satellite asset is routed automatically into this deterministic hierarchy:
+
+```text
+satellites/
+  landsat/
+    2026/
+      11/
+        landsat-processing/
+        ...
+  sentinel-1/
+    2026/
+      11/
+        ...
+  sentinel-2/
+    2026/
+      11/
+        ...
+  viirs/
+    2026/
+      11/
+        firms/
+        ...
+  modis/
+    2026/
+      11/
+        firms/
+        ...
+```
+
+The publisher classifies an asset from its observation's `source_id` and `acquired_at`, not from a manually maintained file list. It uses scene identifiers or dated filenames only as a fallback. If a mission or acquisition date cannot be established reliably, the asset goes into `unclassified/undated/undated/` rather than being assigned a guessed date. Product-family subfolders are retained beneath each month to avoid filename collisions.
+
+This routing runs on every scheduled and event-triggered publication. It is idempotent: already-organized `satellites/<mission>/<year>/<month>/` paths stay unchanged. Historical paths in the dataset are not deleted; newly published or locally available assets are added under the organized hierarchy and manifest/catalogue references are rewritten to their new locations. Geography catalogue assets remain in their separate geography archive.
+
 ## Reproducibility and quality controls
 
 - Manifest schema and asset references are validated before publication.
