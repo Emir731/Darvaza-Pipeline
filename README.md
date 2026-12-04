@@ -4,7 +4,9 @@ Private automation repository for discovering and publishing satellite observati
 
 ## Current automation
 
-The GitHub Actions workflow runs daily at 05:17 UTC and can also be started manually. It currently:
+The GitHub Actions discovery workflow runs daily at 05:17 UTC and can also be started manually. Its manual `days_back` input now accepts up to 20,000 days (subject to provider catalogue availability and pagination), so the historical catalogue can be populated before raster backfills. The daily schedule remains a recent-window discovery to keep routine runs bounded. Landsat and Sentinel-1 RTC raster processing now run weekly over a 45-day rolling window, and Sentinel-2 candidate segmentation runs monthly over a 60-day rolling window; these schedules process up to 1,000 distinct scenes per run, subject to provider availability and Actions runtime. The overlap is intentional so a temporarily failed run can catch up on recently missed acquisitions.
+
+Historical raster processing is also available through the Landsat, Sentinel-1 RTC and Sentinel-2 segmentation workflow-dispatch inputs. Manual backfills accept up to 20,000 days and up to 1,000 candidate scenes per run. The processors now retain distinct acquisitions rather than intentionally reducing Landsat/Sentinel-1 to one scene per month/orbit-month. This is a bounded batch, not a guarantee that every provider archive fits in one run; inspect each report's discovered/selected/processed/failed counts and repeat date windows for any remaining backlog.
 
 1. Searches Microsoft Planetary Computer for Landsat Collection 2 Level-2 scenes.
 2. Searches Copernicus Data Space STAC for Sentinel-1 GRD and Sentinel-2 L2A scenes.

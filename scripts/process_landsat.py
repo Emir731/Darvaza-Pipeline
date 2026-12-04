@@ -21,8 +21,8 @@ from shapely.geometry import box, mapping
 ROOT = Path(__file__).resolve().parents[1]
 CFG = json.loads((ROOT / "config/darvaza-aoi.json").read_text(encoding="utf-8"))
 OUT = Path(os.getenv("PROCESSING_OUTPUT", "build/processing"))
-DAYS_BACK = max(30, min(int(os.getenv("DAYS_BACK", "180")), 3650))
-MAX_SCENES = max(1, min(int(os.getenv("MAX_SCENES", "12")), 30))
+DAYS_BACK = max(1, min(int(os.getenv("DAYS_BACK", "180")), 20000))
+MAX_SCENES = max(1, min(int(os.getenv("MAX_SCENES", "1000")), 1000))
 CLOUD_MAX = max(0.0, min(float(os.getenv("CLOUD_MAX", "35")), 100.0))
 BBOX = CFG["bbox_wgs84"]
 AOI = mapping(box(*BBOX))
@@ -118,13 +118,16 @@ def select_date_spread(items):
         key=lambda item: item.datetime,
         reverse=True,
     )
-    chosen, months = [], set()
+    # Keep every distinct catalogue scene; historical backfills must not silently
+    # collapse multiple acquisitions from the same month into one representative.
+    seen = set()
+    chosen = []
     for item in ordered:
-        month = (item.datetime.year, item.datetime.month)
-        if month in months:
+        key = (item.id, item.datetime.isoformat())
+        if key in seen:
             continue
+        seen.add(key)
         chosen.append(item)
-        months.add(month)
         if len(chosen) >= MAX_SCENES:
             break
     return chosen
@@ -298,7 +301,7 @@ def main():
         bbox=BBOX,
         datetime=f"{start.isoformat()}/{end.isoformat()}",
         query={"eo:cloud_cover": {"lt": CLOUD_MAX}},
-        max_items=1000,
+        max_items=10000,
     )
     chosen = select_date_spread(list(search.items()))
     if not chosen:

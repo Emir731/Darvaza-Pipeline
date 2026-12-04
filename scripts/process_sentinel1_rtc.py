@@ -24,8 +24,8 @@ from shapely.geometry import box, mapping
 ROOT = Path(__file__).resolve().parents[1]
 CFG = json.loads((ROOT / "config/darvaza-aoi.json").read_text())
 OUT = Path(os.getenv("RTC_OUTPUT", "build/sentinel1-rtc"))
-DAYS_BACK = max(30, min(int(os.getenv("DAYS_BACK", "730")), 3650))
-MAX_SCENES = max(1, min(int(os.getenv("MAX_SCENES", "12")), 30))
+DAYS_BACK = max(1, min(int(os.getenv("DAYS_BACK", "730")), 20000))
+MAX_SCENES = max(1, min(int(os.getenv("MAX_SCENES", "1000")), 1000))
 BBOX = CFG["bbox_wgs84"]
 AOI = mapping(box(*BBOX))
 CATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
@@ -50,17 +50,9 @@ def select_items(items):
             continue
         candidates.append(item)
     candidates.sort(key=lambda x: x.datetime or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
-    chosen, seen = [], set()
-    for item in candidates:
-        props = item.properties
-        orbit = (props.get("sat:relative_orbit"), props.get("sat:orbit_state"), (item.datetime.year, item.datetime.month) if item.datetime else None)
-        if orbit in seen:
-            continue
-        seen.add(orbit)
-        chosen.append(item)
-        if len(chosen) >= MAX_SCENES:
-            break
-    return chosen
+    # Preserve all distinct acquisitions. Do not discard scenes merely because
+    # they share an orbit/month: that would make the historical archive incomplete.
+    return candidates[:MAX_SCENES]
 
 def read_asset(asset, geom):
     with rasterio.open(asset.href) as src:
