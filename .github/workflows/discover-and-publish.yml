@@ -10,7 +10,7 @@ on:
         required: false
         default: "20000"
       full_archive:
-        description: Backfill all historical NASA FIRMS Standard Processing detections
+        description: Include up to 730 days of historical NASA FIRMS Standard Processing detections
         required: false
         type: boolean
         default: true
@@ -34,6 +34,16 @@ jobs:
       - name: Check out pipeline
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
+
+      - name: Check out latest geography catalogue and assets
+        uses: actions/checkout@v4
+        with:
+          repository: Emir731/Darvaza-Data
+          ref: main
+          path: data-source
+          sparse-checkout: |
+            geography
           persist-credentials: false
 
       - name: Set up Python
@@ -78,6 +88,8 @@ jobs:
       - name: Merge fresh catalogue with previously published processing
         run: |
           python scripts/merge_processing.py --previous central-data/manifest.json --current build/manifest.json
+          mkdir -p central-data/geography
+          if [ -d data-source/geography ]; then cp -R data-source/geography/. central-data/geography/; fi
           mkdir -p central-data/assets
           if [ -d build/assets ]; then cp -R build/assets/. central-data/assets/; fi
           cp build/manifest.json central-data/manifest.json

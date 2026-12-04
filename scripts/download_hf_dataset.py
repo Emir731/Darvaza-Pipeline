@@ -8,13 +8,13 @@ from pathlib import Path
 from huggingface_hub import snapshot_download
 
 def download_metadata_snapshot(output_dir: Path, repo_id: str, token: str) -> None:
-    """Download only the small control files; referenced raster assets stay on HF."""
+    """Download only the manifest; raster assets and geography sources are handled separately."""
     snapshot_download(
         repo_id=repo_id,
         repo_type="dataset",
         local_dir=str(output_dir),
         token=token,
-        allow_patterns=["manifest.json", "geography/catalog.json"],
+        allow_patterns=["manifest.json"],
     )
 
 
