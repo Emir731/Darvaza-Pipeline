@@ -78,6 +78,11 @@ jobs:
       - name: Run pipeline tests
         run: python -m unittest discover -s tests -v
 
+      - name: Build season-matched MODIS vegetation reference samples
+        run: |
+          mkdir -p data-source/geography/assets
+          python scripts/build_modis_vegetation_samples.py data-source/geography/assets/modis-vegetation-samples.json
+
       - name: Download canonical Hugging Face dataset
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
