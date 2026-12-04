@@ -12,11 +12,11 @@ on:
       days_back:
         description: Catalogue lookback window
         required: false
-        default: "180"
+        default: "20000"
       max_scenes:
         description: Maximum scenes to process per verification pass
         required: false
-        default: "12"
+        default: "1000"
   schedule:
     - cron: "41 6 * * 1"
 
