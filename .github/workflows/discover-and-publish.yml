@@ -28,7 +28,7 @@ jobs:
   discover:
     name: Discover scenes and FIRMS detections
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 360
     steps:
       - name: Check out pipeline
         uses: actions/checkout@v4
@@ -46,11 +46,11 @@ jobs:
 
       - name: Discover catalogue items
         env:
-          DAYS_BACK: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '20000' || inputs.days_back || '180' }}
+          DAYS_BACK: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive && '20000') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '180' }}
           FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
           FIRMS_DAYS: "10"
           FIRMS_ARCHIVE_DAYS: "20000"
-          FIRMS_FULL_ARCHIVE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || inputs.full_archive }}
+          FIRMS_FULL_ARCHIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) }}
           MANIFEST_OUTPUT: build/manifest.json
           ASSET_OUTPUT: build/assets
         run: python scripts/discover_scenes.py
@@ -67,85 +67,63 @@ jobs:
       - name: Run pipeline tests
         run: python -m unittest discover -s tests -v
 
-      - name: Upload manifest and metadata assets
-        uses: actions/upload-artifact@v4
-        with:
-          name: darvaza-manifest-${{ github.run_id }}
-          path: build/
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Check central data repository configuration
-        id: central
-        env:
-          DATA_REPOSITORY: ${{ vars.DATA_REPOSITORY }}
-          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
-        run: |
-          if [ -n "$DATA_REPOSITORY" ] && [ -n "$DATA_REPO_TOKEN" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "Central publishing skipped: configure DATA_REPOSITORY and DATA_REPO_TOKEN."
-          fi
-
-      - name: Check out central data repository
-        if: steps.central.outputs.configured == 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.DATA_REPOSITORY }}
-          token: ${{ secrets.DATA_REPO_TOKEN }}
-          path: central-data
-          persist-credentials: true
-
-      - name: Restore published geography assets required by catalogue validation
-        if: steps.central.outputs.configured == 'true' && hashFiles('central-data/geography/catalog.json') != ''
-        run: |
-          mkdir -p central-data/geography/assets
-          base="https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/assets"
-          for asset in turkmenistan-adm0.geojson turkmenistan-waterways.geojson modis-vegetation-samples.json; do
-            target="central-data/geography/assets/$asset"
-            if [ ! -s "$target" ]; then
-              curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/$asset?download=true" -o "$target"
-            fi
-            test -s "$target"
-          done
-
-      - name: Validate national geography catalogue when present
-        if: steps.central.outputs.configured == 'true' && hashFiles('central-data/geography/catalog.json') != ''
-        run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
-
-      - name: Preserve published raster products
-        if: steps.central.outputs.configured == 'true'
-        run: |
-          python scripts/merge_processing.py \
-            --previous central-data/manifest.json \
-            --current build/manifest.json
-
-      - name: Validate merged manifest
-        if: steps.central.outputs.configured == 'true'
-        run: python scripts/validate_manifest.py build/manifest.json
-
-      - name: Publish manifest to central repository
-        if: steps.central.outputs.configured == 'true'
+      - name: Download canonical Hugging Face dataset
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
+          python -m pip install huggingface_hub
+          python scripts/download_hf_dataset.py --output-dir central-data
+
+      - name: Merge fresh catalogue with previously published processing
+        run: |
+          python scripts/merge_processing.py --previous central-data/manifest.json --current build/manifest.json
           mkdir -p central-data/assets
-          cp build/manifest.json central-data/manifest.json
           if [ -d build/assets ]; then cp -R build/assets/. central-data/assets/; fi
-          if [ -n "$HF_TOKEN" ]; then
-            python -m pip install huggingface_hub
-            python scripts/sync_huggingface_dataset.py --folder central-data
-          else
-            echo "HF_TOKEN missing: keeping legacy GitHub asset publishing enabled."
+          cp build/manifest.json central-data/manifest.json
+          if [ -f central-data/geography/catalog.json ]; then
+            python scripts/validate_geography_catalog.py central-data/geography/catalog.json
           fi
-          cd central-data
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$HF_TOKEN" ]; then git add manifest.json; else git add manifest.json assets; fi
-          if git diff --cached --quiet; then
-            echo "No manifest changes to publish."
-          else
-            git commit -m "chore(data): publish Darvaza observations"
-            git push
-          fi
+          python scripts/validate_manifest.py central-data/manifest.json
+
+      - name: Publish refreshed catalogue and FIRMS archive to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: refresh satellite catalogue and FIRMS archive"
+
+      - name: Process historical and newly published Landsat scenes
+        env:
+          DAYS_BACK: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive && '20000') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '45' }}
+          MAX_SCENES: "1000"
+          CLOUD_MAX: "35"
+          PROCESSING_OUTPUT: build/processing
+        run: |
+          python scripts/process_landsat.py
+          python scripts/process_landsat_pairs.py --report build/processing/processing-report.json --source-dir build/processing --output-dir build/processing/change
+          python scripts/publish_processing.py --manifest central-data/manifest.json --report build/processing/processing-report.json --source-dir build/processing --asset-dir central-data/assets/landsat-processing
+          python scripts/validate_manifest.py central-data/manifest.json
+          python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Landsat raster products and change screening"
+
+      - name: Process historical and newly published Sentinel-1 RTC scenes
+        env:
+          DAYS_BACK: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive && '20000') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '45' }}
+          MAX_SCENES: "1000"
+          RTC_OUTPUT: build/sentinel1-rtc
+        run: |
+          python scripts/process_sentinel1_rtc.py
+          python scripts/publish_sentinel1_rtc.py --manifest central-data/manifest.json --report build/sentinel1-rtc/sentinel1-rtc-report.json --source-dir build/sentinel1-rtc --asset-dir central-data/assets/sentinel1-rtc
+          python scripts/validate_manifest.py central-data/manifest.json
+          python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Sentinel-1 RTC raster products"
+
+      - name: Process historical and newly published Sentinel-2 candidates
+        env:
+          DAYS_BACK: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive && '20000') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '60' }}
+          MAX_SCENES: "1000"
+          CLOUD_MAX: "20"
+          SEGMENTATION_OUTPUT: build/crater-segmentation
+        run: |
+          python scripts/segment_crater_candidates.py
+          python scripts/publish_crater_segmentation.py --manifest central-data/manifest.json --report build/crater-segmentation/segmentation-report.json --validation build/crater-segmentation/independent-validation-report.json --source-dir build/crater-segmentation --asset-dir central-data/assets/crater-segmentation
+          python scripts/build_validation_matrix.py central-data/manifest.json
+          python scripts/validate_manifest.py central-data/manifest.json
+          python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Sentinel-2 crater candidate products"

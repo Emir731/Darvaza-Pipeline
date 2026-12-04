@@ -110,72 +110,16 @@ jobs:
           print(f"PASS: validated {pair_report['pair_count']} before/after pairs")
           print(f"PASS: validated {product_count} real COG products across {report['processed_count']} scenes")
           PY
-      - name: Upload raster products and report
-        uses: actions/upload-artifact@v4
-        with:
-          name: darvaza-landsat-processing-pass-${{ matrix.verification_pass }}-${{ github.run_id }}
-          path: build/processing/
-          if-no-files-found: error
-          retention-days: 1
-
-  publish:
-    name: Publish products to Darvaza Watch data repository
-    needs: process
-    if: ${{ needs.process.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out pipeline code
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          path: pipeline
-      - name: Download first successful verification artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: darvaza-landsat-processing-pass-1-${{ github.run_id }}
-          path: build/processing
-      - name: Check central publishing configuration
-        id: central
-        env:
-          DATA_REPOSITORY: ${{ vars.DATA_REPOSITORY }}
-          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
-        run: |
-          if [ -n "$DATA_REPOSITORY" ] && [ -n "$DATA_REPO_TOKEN" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Central publishing skipped: DATA_REPOSITORY and DATA_REPO_TOKEN are required."
-          fi
-      - name: Check out central data repository
-        if: steps.central.outputs.enabled == 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.DATA_REPOSITORY }}
-          token: ${{ secrets.DATA_REPO_TOKEN }}
-          path: central-data
-          persist-credentials: true
-      - name: Update manifest and publish previews/COGs
-        if: steps.central.outputs.enabled == 'true'
+      - name: Download canonical Hugging Face dataset
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python pipeline/scripts/publish_processing.py \
-            --manifest central-data/manifest.json \
-            --report build/processing/processing-report.json \
-            --source-dir build/processing \
-            --asset-dir central-data/assets/landsat-processing
-          if [ -n "$HF_TOKEN" ]; then
-            python -m pip install huggingface_hub
-            python pipeline/scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Landsat products"
-          else
-            echo "HF_TOKEN missing: keeping legacy GitHub asset publishing enabled."
-          fi
-          git -C central-data config user.name "github-actions[bot]"
-          git -C central-data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$HF_TOKEN" ]; then git -C central-data add manifest.json; else git -C central-data add manifest.json assets/landsat-processing; fi
-          if git -C central-data diff --cached --quiet; then
-            echo "No new processing products to publish."
-          else
-            git -C central-data commit -m "data: publish exploratory Darvaza Landsat MNDWI products"
-            git -C central-data push
-          fi
+          python -m pip install huggingface_hub
+          python scripts/download_hf_dataset.py --output-dir central-data
+      - name: Publish validated Landsat products to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python scripts/publish_processing.py --manifest central-data/manifest.json --report build/processing/processing-report.json --source-dir build/processing --asset-dir central-data/assets/landsat-processing
+          python scripts/validate_manifest.py central-data/manifest.json
+          python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Landsat raster products"

@@ -81,68 +81,17 @@ jobs:
           PY
       - name: Independent reference validation (pending unless reference is supplied)
         run: python scripts/validate_crater_reference.py build/crater-segmentation/segmentation-report.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: darvaza-crater-segmentation-pass-${{ matrix.pass }}-${{ github.run_id }}
-          path: build/crater-segmentation/
-          if-no-files-found: error
-          retention-days: 1
-  publish:
-    needs: process
-    if: ${{ needs.process.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          path: pipeline
-      - uses: actions/download-artifact@v4
-        with:
-          name: darvaza-crater-segmentation-pass-1-${{ github.run_id }}
-          path: build/crater-segmentation
-      - name: Check publishing credentials
-        id: central
-        env:
-          DATA_REPOSITORY: ${{ vars.DATA_REPOSITORY }}
-          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
-        run: |
-          if [ -n "$DATA_REPOSITORY" ] && [ -n "$DATA_REPO_TOKEN" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Central publishing skipped: data repository settings are missing."
-          fi
-      - uses: actions/checkout@v4
-        if: steps.central.outputs.enabled == 'true'
-        with:
-          repository: ${{ vars.DATA_REPOSITORY }}
-          token: ${{ secrets.DATA_REPO_TOKEN }}
-          path: central-data
-      - name: Publish candidates and validation status
-        if: steps.central.outputs.enabled == 'true'
+      - name: Download canonical Hugging Face dataset
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python pipeline/scripts/publish_crater_segmentation.py \
-            --manifest central-data/manifest.json \
-            --report build/crater-segmentation/segmentation-report.json \
-            --validation build/crater-segmentation/independent-validation-report.json \
-            --source-dir build/crater-segmentation \
-            --asset-dir central-data/assets/crater-segmentation
-          python pipeline/scripts/build_validation_matrix.py central-data/manifest.json
-          python pipeline/scripts/validate_manifest.py central-data/manifest.json
-          if [ -n "$HF_TOKEN" ]; then
-            python -m pip install huggingface_hub
-            python pipeline/scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish crater segmentation products"
-          else
-            echo "HF_TOKEN missing: keeping legacy GitHub asset publishing enabled."
-          fi
-          git -C central-data config user.name "github-actions[bot]"
-          git -C central-data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$HF_TOKEN" ]; then git -C central-data add manifest.json; else git -C central-data add manifest.json assets/crater-segmentation; fi
-          if git -C central-data diff --cached --quiet; then
-            echo "No candidate products to publish."
-          else
-            git -C central-data commit -m "data: publish exploratory crater segmentation candidates"
-            git -C central-data push
-          fi
+          python -m pip install huggingface_hub
+          python scripts/download_hf_dataset.py --output-dir central-data
+      - name: Publish Sentinel-2 candidate products to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python scripts/publish_crater_segmentation.py --manifest central-data/manifest.json --report build/crater-segmentation/segmentation-report.json --validation build/crater-segmentation/independent-validation-report.json --source-dir build/crater-segmentation --asset-dir central-data/assets/crater-segmentation
+          python scripts/build_validation_matrix.py central-data/manifest.json
+          python scripts/validate_manifest.py central-data/manifest.json
+          python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Sentinel-2 crater candidate products"
