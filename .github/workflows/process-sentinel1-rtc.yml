@@ -10,11 +10,11 @@ on:
       days_back:
         description: RTC catalogue lookback (days)
         required: false
-        default: "730"
+        default: "20000"
       max_scenes:
         description: Maximum RTC scenes to process
         required: false
-        default: "12"
+        default: "1000"
 
 permissions:
   contents: read
