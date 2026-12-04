@@ -122,7 +122,7 @@ class MetadataOnlyDownloadTests(unittest.TestCase):
             with patch("download_hf_dataset.snapshot_download") as mocked:
                 download_metadata_snapshot(Path(folder), "drake31/darvaza-watch-data", "test-token")
         kwargs = mocked.call_args.kwargs
-        self.assertEqual(kwargs["allow_patterns"], ["manifest.json"])
+        self.assertEqual(kwargs["allow_patterns"], ["manifest.json", "geography/assets/turkmenistan-waterways.geojson"])
         self.assertEqual(kwargs["repo_type"], "dataset")
 
 
