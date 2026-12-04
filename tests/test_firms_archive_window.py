@@ -21,9 +21,9 @@ class FirmsArchiveWindowTests(unittest.TestCase):
         self.assertIn("invalid key [REDACTED]", str(caught.exception))
         self.assertNotIn("secret-value", str(caught.exception))
 
-    def test_shorter_provider_archive_is_not_padded_or_shifted(self):
-        available_start = date(2025, 1, 1)
-        available_end = date(2025, 12, 31)
+    def test_archive_shorter_than_budget_is_not_padded_or_shifted(self):
+        available_start = date(2025, 11, 15)
+        available_end = date(2025, 12, 4)
         self.assertEqual(cap_firms_archive_start(available_start, available_end), available_start)
 
 
