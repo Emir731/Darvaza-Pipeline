@@ -49,8 +49,8 @@ jobs:
           done
       - name: Generate Sentinel-2 segmentation candidates
         env:
-          DAYS_BACK: ${{ inputs.days_back || '730' }}
-          MAX_SCENES: ${{ inputs.max_scenes || '4' }}
+          DAYS_BACK: ${{ inputs.days_back || '60' }}
+          MAX_SCENES: ${{ inputs.max_scenes || '1000' }}
           CLOUD_MAX: "20"
           SEGMENTATION_OUTPUT: build/crater-segmentation
         run: python scripts/segment_crater_candidates.py
