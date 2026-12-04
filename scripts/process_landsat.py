@@ -29,6 +29,24 @@ AOI = mapping(box(*BBOX))
 QA_BAD_BITS = (0, 1, 2, 3, 4, 5)
 
 
+def existing_processed_scene_ids(source_id: str, version_prefix: str) -> set[str]:
+    manifest_path = os.getenv("EXISTING_MANIFEST")
+    if not manifest_path:
+        return set()
+    path = Path(manifest_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"EXISTING_MANIFEST does not exist: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        str(row.get("scene_id"))
+        for row in data.get("observations", [])
+        if row.get("source_id") == source_id
+        and row.get("processed_at")
+        and str(row.get("processing_version", "")).startswith(version_prefix)
+        and row.get("scene_id")
+    }
+
+
 def qa_clear_mask(qa_pixel):
     qa_ma = np.ma.asarray(qa_pixel)
     qa_mask = np.ma.getmaskarray(qa_ma)
@@ -303,9 +321,21 @@ def main():
         query={"eo:cloud_cover": {"lt": CLOUD_MAX}},
         max_items=10000,
     )
-    chosen = select_date_spread(list(search.items()))
+    existing = existing_processed_scene_ids("landsat-c2-l2", "landsat-environmental/")
+    chosen = select_date_spread([item for item in search.items() if item.id not in existing])
     if not chosen:
-        raise RuntimeError("No Landsat scenes with acquisition timestamps were found for the AOI.")
+        report = {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "aoi": CFG,
+            "stage": "landsat_optical_and_surface_temperature_screening",
+            "scientific_status": "exploratory_not_independently_validated",
+            "selected_count": 0, "processed_count": 0, "failed_count": 0,
+            "results": [], "failures": [],
+            "limitations": ["No unprocessed Landsat scenes were found in the requested lookback window."],
+        }
+        (OUT / "processing-report.json").write_text(json.dumps(report, indent=2) + "\\n")
+        print("NO NEW LANDSAT SCENES: all catalogue acquisitions in the lookback window are already processed.")
+        return
 
     results, failures = [], []
     for original in chosen:

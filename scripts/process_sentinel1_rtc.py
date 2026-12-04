@@ -28,7 +28,25 @@ DAYS_BACK = max(1, min(int(os.getenv("DAYS_BACK", "730")), 20000))
 MAX_SCENES = max(1, min(int(os.getenv("MAX_SCENES", "1000")), 1000))
 BBOX = CFG["bbox_wgs84"]
 AOI = mapping(box(*BBOX))
-CATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
+
+
+def existing_processed_scene_ids(source_id: str, version_prefix: str) -> set[str]:
+    manifest_path = os.getenv("EXISTING_MANIFEST")
+    if not manifest_path:
+        return set()
+    path = Path(manifest_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"EXISTING_MANIFEST does not exist: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        str(row.get("scene_id"))
+        for row in data.get("observations", [])
+        if row.get("source_id") == source_id
+        and row.get("processed_at")
+        and str(row.get("processing_version", "")).startswith(version_prefix)
+        and row.get("scene_id")
+    }
+\nCATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
 
 def power_to_db(power):
     values = np.asarray(power, dtype=np.float32)
@@ -140,9 +158,16 @@ def main():
     catalog=Client.open(CATALOG,modifier=planetary_computer.sign_inplace)
     search=catalog.search(collections=["sentinel-1-rtc"],bbox=BBOX,
         datetime=f"{start.date().isoformat()}/{end.date().isoformat()}",limit=500)
-    items=select_items(list(search.items()))
+    existing = existing_processed_scene_ids("sentinel-1-rtc", "darvaza-s1-rtc/")
+    items=select_items([item for item in search.items() if item.id not in existing])
     if not items:
-        raise RuntimeError("No dual-polarization Sentinel-1 RTC items with VV/VH assets intersect the Darvaza AOI")
+        report={"generated_at":end.isoformat(),"collection":"sentinel-1-rtc","aoi":CFG["name"],
+          "method":"Upstream RTC COGs; local AOI clip; linear-power to dB; dual-pol summaries",
+          "rtc_is_upstream":True,"processed_count":0,"failed_count":0,"results":[],"failures":[],
+          "limitations":["No unprocessed Sentinel-1 RTC scenes were found in the requested lookback window."]}
+        (OUT/"sentinel1-rtc-report.json").write_text(json.dumps(report,indent=2)+"\\n")
+        print("NO NEW SENTINEL-1 RTC SCENES: existing acquisitions are already processed.")
+        return
     results=[]; failures=[]
     for item in items:
         try:

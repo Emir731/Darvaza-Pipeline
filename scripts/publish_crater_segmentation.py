@@ -35,10 +35,15 @@ for row in report["results"]:
       "candidate_area_diagnostics":row.get("candidate_area_diagnostics"),
       "area_uncertainty_status":row["area_uncertainty_status"],"reference_validation_status":row["reference_validation_status"],
       "assets":assets})
+series = manifest.setdefault("time_series",{}).get("crater_segmentation") or {}
+by_scene = {str(row.get("scene_id")): row for row in series.get("candidate_scenes",[]) if row.get("scene_id")}
+for row in published:
+    by_scene[row["scene_id"]] = row
+candidate_scenes = sorted(by_scene.values(), key=lambda row: str(row.get("acquired_at") or ""))
 manifest.setdefault("time_series",{})["crater_segmentation"]={
   "generated_at":report["generated_at"],"status":"exploratory_candidates_not_verified",
   "source":"Sentinel-2 L2A","method":report["method"],
-  "scenes_processed":report["processed_count"],"candidate_scenes":published,
+  "scenes_processed":len(candidate_scenes),"candidate_scenes":candidate_scenes,
   "validated_boundary_available":False,"validated_area_m2":None,
   "algorithmic_sensitivity_is_confidence_interval":False,
   "area_interpretation":"Candidate mask area sensitivity only; not a validated crater area.",

@@ -78,6 +78,38 @@ class MergeProcessingTests(unittest.TestCase):
         self.assertEqual(result["appended_historical_observations"], 1)
         self.assertEqual(current["observations"][0]["scene_id"], "scene-1")
 
+    def test_retains_historical_unprocessed_catalogue_observations(self):
+        previous = PublishingTests().manifest()
+        old = previous["observations"][0]
+        old["processed_at"] = None
+        old["processing_version"] = "catalogue-discovery/0.1"
+        old["assets"] = [
+            {"id": "old-scene-thumbnail", "role": "thumbnail", "href": "thumb.jpg", "media_type": "image/jpeg"}
+        ]
+        current = PublishingTests().manifest()
+        current["observations"] = []
+        result = merge(previous, current)
+        self.assertEqual(result["appended_historical_observations"], 1)
+        self.assertEqual(current["observations"][0]["scene_id"], old["scene_id"])
+        self.assertEqual(current["observations"][0]["assets"][0]["href"], "thumb.jpg")
+
+    def test_retains_historical_firms_csv_observations(self):
+        previous = PublishingTests().manifest()
+        old = previous["observations"][0]
+        old.update({
+            "source_id": "landsat-c2-l2",
+            "scene_id": "VIIRS_NOAA20_SP-2020-01-01",
+            "id": "landsat-c2-l2:VIIRS_NOAA20_SP-2020-01-01",
+            "processed_at": None,
+            "processing_version": "firms-discovery/0.1",
+            "assets": [{"id": "firms-day", "role": "metadata", "href": "assets/firms/2020-01-01.csv", "media_type": "text/csv"}],
+        })
+        current = PublishingTests().manifest()
+        current["observations"] = []
+        result = merge(previous, current)
+        self.assertEqual(result["appended_historical_observations"], 1)
+        self.assertEqual(current["observations"][0]["assets"][0]["href"], "assets/firms/2020-01-01.csv")
+
 
 if __name__ == "__main__":
     unittest.main()

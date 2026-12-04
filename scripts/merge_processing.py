@@ -30,14 +30,29 @@ def merge(previous: dict, current: dict) -> dict:
     appended = 0
 
     for old in previous.get("observations", []):
-        if not is_processed(old):
-            continue
         key = (old.get("source_id"), old.get("scene_id"))
         new = current_by_key.get(key)
         if new is None:
+            # Keep the full historical catalogue, including unprocessed GRD/S2
+            # records and FIRMS CSV observations, across incremental refreshes.
             current_observations.append(old)
             current_by_key[key] = old
             appended += 1
+            continue
+
+        # Keep the fresh catalogue thumbnail when present, but retain older
+        # metadata/CSV/preview assets that the incremental response omitted.
+        assets_by_id = {
+            asset.get("id"): asset
+            for asset in new.get("assets", [])
+            if asset.get("id")
+        }
+        for asset in old.get("assets", []):
+            if asset.get("id") and asset.get("id") not in assets_by_id:
+                assets_by_id[asset["id"]] = asset
+        new["assets"] = list(assets_by_id.values())
+
+        if not is_processed(old):
             continue
 
         for field in (
@@ -46,17 +61,6 @@ def merge(previous: dict, current: dict) -> dict:
         ):
             if field in old:
                 new[field] = old[field]
-
-        # Keep fresh catalogue thumbnails and the already-published preview/COG assets.
-        assets_by_id = {
-            asset.get("id"): asset
-            for asset in new.get("assets", [])
-            if asset.get("id")
-        }
-        for asset in old.get("assets", []):
-            if asset.get("role") in {"preview", "cog"} and asset.get("id"):
-                assets_by_id[asset["id"]] = asset
-        new["assets"] = list(assets_by_id.values())
 
         flags_by_code = {
             flag.get("code"): flag
@@ -78,11 +82,29 @@ def merge(previous: dict, current: dict) -> dict:
     current_runs = current.setdefault("pipeline_runs", [])
     current_run_ids = {run.get("id") for run in current_runs}
     for run in previous.get("pipeline_runs", []):
-        if (
-            str(run.get("processing_version", "")).startswith(PROCESSING_PREFIXES)
-            and run.get("id") not in current_run_ids
-        ):
+        if run.get("id") not in current_run_ids:
             current_runs.append(run)
+            current_run_ids.add(run.get("id"))
+    current_runs.sort(key=lambda run: str(run.get("finished_at") or run.get("started_at") or ""))
+    if len(current_runs) > 1000:
+        current_runs = current_runs[-1000:]
+    current["pipeline_runs"] = current_runs
+
+    # Source counts represent the retained full catalogue, not just the latest
+    # incremental lookback window.
+    by_source = {}
+    for observation in current_observations:
+        by_source.setdefault(observation.get("source_id"), []).append(observation)
+    for source in current.get("sources", []):
+        rows = by_source.get(source.get("id"), [])
+        if rows:
+            source["scene_count"] = len(rows)
+            source["last_successful_acquisition"] = max(
+                (row.get("acquired_at") for row in rows if row.get("acquired_at")),
+                default=source.get("last_successful_acquisition"),
+            )
+
+    current_observations.sort(key=lambda row: str(row.get("acquired_at") or ""), reverse=True)
 
     for field in ("before_after_pairs", "change_products"):
         if not current.get(field) and previous.get(field):

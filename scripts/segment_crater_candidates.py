@@ -37,6 +37,24 @@ UTM="EPSG:32640"
 CATALOG="https://planetarycomputer.microsoft.com/api/stac/v1"
 PIXEL_AREA=RES*RES
 
+
+def existing_processed_scene_ids(source_id: str, version_prefix: str) -> set[str]:
+    manifest_path = os.getenv("EXISTING_MANIFEST")
+    if not manifest_path:
+        return set()
+    path = Path(manifest_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"EXISTING_MANIFEST does not exist: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        str(row.get("scene_id"))
+        for row in data.get("observations", [])
+        if row.get("source_id") == source_id
+        and row.get("processed_at")
+        and str(row.get("processing_version", "")).startswith(version_prefix)
+        and row.get("scene_id")
+    }
+
 def assess_area_sensitivity(valid_pixel_pct, areas):
     values=np.asarray(areas,dtype=np.float64)
     if values.size==0 or not np.isfinite(values).all() or np.any(values<=0):
@@ -207,17 +225,31 @@ def main():
     search=catalog.search(collections=["sentinel-2-l2a"],bbox=BBOX,datetime=f"{start.date()}/{end.date()}",
       query={"eo:cloud_cover":{"lt":CLOUD_MAX}},limit=500)
     discovered=sorted(search.items(),key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
-    # Historical completeness: preserve every distinct acquisition, including
-    # multiple scenes from the same month. The configured cap is a batch limit only.
+    existing = existing_processed_scene_ids("sentinel-2-l2a", "sentinel2-candidate/")
+    # Also use the accumulated candidate-scene history as the authoritative
+    # idempotency index for this product family.
+    manifest_path = os.getenv("EXISTING_MANIFEST")
+    if manifest_path and Path(manifest_path).is_file():
+        existing_data=json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+        series=(existing_data.get("time_series") or {}).get("crater_segmentation") or {}
+        existing.update(str(row.get("scene_id")) for row in series.get("candidate_scenes",[]) if row.get("scene_id"))
     items=[]; seen=set()
     for item in discovered:
-        if item.datetime is None: continue
+        if item.datetime is None or item.id in existing: continue
         key=(item.id,item.datetime.isoformat())
         if key in seen: continue
         seen.add(key)
         items.append(item)
         if len(items)>=MAX_SCENES: break
-    if not items: raise RuntimeError("No Sentinel-2 L2A scenes found for the requested AOI/date/cloud filter")
+    if not items:
+        report={"generated_at":end.isoformat(),"collection":"sentinel-2-l2a","aoi":CFG["name"],
+          "method":"Sentinel-2 L2A spectral feature threshold ensemble; connected components constrained to a central search zone",
+          "processed_count":0,"failed_count":0,"results":[],"failures":[],
+          "scientific_status":"exploratory_candidates_not_verified",
+          "limitations":["No unprocessed Sentinel-2 L2A scenes were found in the requested lookback window."]}
+        (OUT/"segmentation-report.json").write_text(json.dumps(report,indent=2)+"\\n")
+        print("NO NEW SENTINEL-2 SCENES: candidate masks already exist for this lookback window.")
+        return
     results=[]; failures=[]
     for item in items:
         try:

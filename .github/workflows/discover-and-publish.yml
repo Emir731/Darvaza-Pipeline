@@ -97,23 +97,35 @@ jobs:
           MAX_SCENES: "1000"
           CLOUD_MAX: "35"
           PROCESSING_OUTPUT: build/processing
+          EXISTING_MANIFEST: central-data/manifest.json
         run: |
           python scripts/process_landsat.py
-          python scripts/process_landsat_pairs.py --report build/processing/processing-report.json --source-dir build/processing --output-dir build/processing/change
-          python scripts/publish_processing.py --manifest central-data/manifest.json --report build/processing/processing-report.json --source-dir build/processing --asset-dir central-data/assets/landsat-processing
-          python scripts/validate_manifest.py central-data/manifest.json
-          python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Landsat raster products and change screening"
+          count=$(python -c "import json; print(json.load(open('build/processing/processing-report.json'))['processed_count'])")
+          if [ "$count" -gt 0 ]; then
+            python scripts/process_landsat_pairs.py --report build/processing/processing-report.json --source-dir build/processing --output-dir build/processing/change
+            python scripts/publish_processing.py --manifest central-data/manifest.json --report build/processing/processing-report.json --source-dir build/processing --asset-dir central-data/assets/landsat-processing
+            python scripts/validate_manifest.py central-data/manifest.json
+            python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Landsat raster products and change screening"
+          else
+            echo "No new Landsat scenes; keeping the existing published products."
+          fi
 
       - name: Process historical and newly published Sentinel-1 RTC scenes
         env:
           DAYS_BACK: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive && '20000') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '45' }}
           MAX_SCENES: "1000"
           RTC_OUTPUT: build/sentinel1-rtc
+          EXISTING_MANIFEST: central-data/manifest.json
         run: |
           python scripts/process_sentinel1_rtc.py
-          python scripts/publish_sentinel1_rtc.py --manifest central-data/manifest.json --report build/sentinel1-rtc/sentinel1-rtc-report.json --source-dir build/sentinel1-rtc --asset-dir central-data/assets/sentinel1-rtc
-          python scripts/validate_manifest.py central-data/manifest.json
-          python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Sentinel-1 RTC raster products"
+          count=$(python -c "import json; print(json.load(open('build/sentinel1-rtc/sentinel1-rtc-report.json'))['processed_count'])")
+          if [ "$count" -gt 0 ]; then
+            python scripts/publish_sentinel1_rtc.py --manifest central-data/manifest.json --report build/sentinel1-rtc/sentinel1-rtc-report.json --source-dir build/sentinel1-rtc --asset-dir central-data/assets/sentinel1-rtc
+            python scripts/validate_manifest.py central-data/manifest.json
+            python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Sentinel-1 RTC raster products"
+          else
+            echo "No new Sentinel-1 RTC scenes; keeping the existing published products."
+          fi
 
       - name: Process historical and newly published Sentinel-2 candidates
         env:
@@ -121,9 +133,15 @@ jobs:
           MAX_SCENES: "1000"
           CLOUD_MAX: "20"
           SEGMENTATION_OUTPUT: build/crater-segmentation
+          EXISTING_MANIFEST: central-data/manifest.json
         run: |
           python scripts/segment_crater_candidates.py
-          python scripts/publish_crater_segmentation.py --manifest central-data/manifest.json --report build/crater-segmentation/segmentation-report.json --validation build/crater-segmentation/independent-validation-report.json --source-dir build/crater-segmentation --asset-dir central-data/assets/crater-segmentation
-          python scripts/build_validation_matrix.py central-data/manifest.json
-          python scripts/validate_manifest.py central-data/manifest.json
-          python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Sentinel-2 crater candidate products"
+          count=$(python -c "import json; print(json.load(open('build/crater-segmentation/segmentation-report.json'))['processed_count'])")
+          if [ "$count" -gt 0 ]; then
+            python scripts/publish_crater_segmentation.py --manifest central-data/manifest.json --report build/crater-segmentation/segmentation-report.json --validation build/crater-segmentation/independent-validation-report.json --source-dir build/crater-segmentation --asset-dir central-data/assets/crater-segmentation
+            python scripts/build_validation_matrix.py central-data/manifest.json
+            python scripts/validate_manifest.py central-data/manifest.json
+            python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Sentinel-2 crater candidate products"
+          else
+            echo "No new Sentinel-2 scenes; keeping the existing candidate products."
+          fi
