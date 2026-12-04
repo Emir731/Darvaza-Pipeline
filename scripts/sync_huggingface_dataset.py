@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Publish manifest-referenced assets and the national geography catalogue to Hugging Face."""
+"""Publish a non-destructive, directory-sharded Hugging Face dataset snapshot."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -10,10 +11,12 @@ import tempfile
 import time
 from pathlib import Path, PurePosixPath
 
-from huggingface_hub import HfApi
+from huggingface_hub import HfApi, hf_hub_download
 
-MAX_ATTEMPTS = 6  # initial attempt plus five retries
+MAX_ATTEMPTS = 6
 ASSET_PREFIXES = ("assets/", "geography/assets/")
+SHARD_MARKER = "_shards"
+
 
 DATASET_CARD = """---
 task_categories:
@@ -37,12 +40,11 @@ catalogue of the national geography modules for Turkmenistan.
 ## Contents
 
 - manifest.json: crater-centred observations, provenance and relative asset paths.
-- assets/: only raster previews, COGs, masks and supporting files referenced by
-  the published manifest.
-- geography/catalog.json: the 12-module national geography catalogue, dataset
-  provenance, spatial/temporal resolution and scientific limitations.
-- geography/assets/: only national-geography files explicitly referenced by
-  the geography catalogue.
+- assets/: raster previews, COGs, masks and supporting files. Asset files are
+  deterministically distributed into small _shards/xx directories to stay below
+  Hugging Face's per-directory entry limit.
+- geography/catalog.json: the 12-module national geography catalogue.
+- geography/assets/: national-geography files referenced by the catalogue.
 
 ## Data sources and attribution
 
@@ -54,16 +56,19 @@ retain their own licences and attribution rules; see the geography catalogue bef
 
 ## Published processing
 
-Landsat Collection 2 Level-2 products include QA-screened optical indices and, where available, surface-temperature COGs. Sentinel-1 RTC products include clipped VV/VH backscatter and ratio products. Sentinel-2 outputs are exploratory candidate masks with validation metadata. Raw Sentinel-1 GRD remains catalogue-only.
+Landsat Collection 2 Level-2 products include QA-screened optical indices and, where
+available, surface-temperature COGs. Sentinel-1 RTC products include clipped VV/VH
+backscatter and ratio products. Sentinel-2 outputs are exploratory candidate masks
+with validation metadata. Raw Sentinel-1 GRD remains catalogue-only.
 
 ## Scientific limitations
 
 The manifest distinguishes catalogue-only observations from published derived raster
-products. Products marked exploratory or not independently validated must not be interpreted as verified crater boundaries,
-direct crater-core temperature measurements or definitive causal change.
-GRACE/GRACE-FO measure total terrestrial water storage at coarse spatial scales;
-they are not direct local groundwater measurements. Sentinel-2 MSI is optical and
-has no thermal infrared band.
+products. Products marked exploratory or not independently validated must not be
+interpreted as verified crater boundaries, direct crater-core temperature measurements
+or definitive causal change. GRACE/GRACE-FO measure total terrestrial water storage at
+coarse spatial scales; they are not direct local groundwater measurements.
+Sentinel-2 MSI is optical and has no thermal infrared band.
 
 ## Reproducibility
 
@@ -102,6 +107,29 @@ def collect_asset_paths(value, found: set[str]) -> None:
             collect_asset_paths(item, found)
 
 
+def shard_asset_path(relative: str) -> str:
+    """Place each asset under a stable 256-way shard without changing its filename."""
+    path = PurePosixPath(relative)
+    if SHARD_MARKER in path.parts:
+        return path.as_posix()
+    if not relative.startswith(ASSET_PREFIXES):
+        return relative
+    digest = hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:2]
+    return (path.parent / SHARD_MARKER / digest / path.name).as_posix()
+
+
+def rewrite_asset_paths(value, replacements: dict[str, str]) -> None:
+    if isinstance(value, dict):
+        for key, item in list(value.items()):
+            if isinstance(item, str) and item in replacements:
+                value[key] = replacements[item]
+            else:
+                rewrite_asset_paths(item, replacements)
+    elif isinstance(value, list):
+        for item in value:
+            rewrite_asset_paths(item, replacements)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--folder", type=Path, required=True,
@@ -115,11 +143,11 @@ def main() -> int:
         raise SystemExit("HF_TOKEN is required; add it as a GitHub Actions secret.")
 
     root = args.folder.resolve()
-    manifest = root / "manifest.json"
-    if not manifest.is_file():
-        raise SystemExit(f"Missing manifest: {manifest}")
+    manifest_path = root / "manifest.json"
+    if not manifest_path.is_file():
+        raise SystemExit(f"Missing manifest: {manifest_path}")
 
-    manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
     referenced: set[str] = set()
     collect_asset_paths(manifest_data, referenced)
 
@@ -139,61 +167,78 @@ def main() -> int:
                          lambda: api.list_repo_files(repo_id=args.repo_id, repo_type="dataset"))
     remote_file_set = set(remote_files)
 
+    # Rewrite every published reference to a deterministic shard. Existing remote
+    # objects are downloaded only when they are not already present in this run's
+    # workspace. The original remote paths are deliberately never deleted.
+    replacements = {path: shard_asset_path(path) for path in referenced}
+    rewrite_asset_paths(manifest_data, replacements)
+    if geography_data is not None:
+        rewrite_asset_paths(geography_data, replacements)
+
     with tempfile.TemporaryDirectory(prefix="darvaza-hf-") as temp:
         stage = Path(temp)
-        shutil.copy2(manifest, stage / "manifest.json")
+        (stage / "manifest.json").write_text(
+            json.dumps(manifest_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
         if geography_data is not None:
             (stage / "geography").mkdir(parents=True, exist_ok=True)
-            shutil.copy2(geography_catalog, stage / "geography" / "catalog.json")
+            (stage / "geography" / "catalog.json").write_text(
+                json.dumps(geography_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
         elif "geography/catalog.json" in remote_file_set:
             print("Keeping existing remote geography/catalog.json; no local replacement supplied.")
 
         staged_assets = 0
         retained_remote_assets = 0
-        for relative in sorted(referenced):
-            source = (root / relative).resolve()
-            allowed_root = root / ("geography/assets" if relative.startswith("geography/assets/") else "assets")
+        migrated_assets = 0
+        for old_relative, new_relative in sorted(replacements.items()):
+            # If a path was already sharded, no rewrite or duplicate is needed.
+            source = (root / old_relative).resolve()
+            allowed_root = root / (
+                "geography/assets" if old_relative.startswith("geography/assets/") else "assets"
+            )
             allowed_root = allowed_root.resolve()
             if allowed_root not in source.parents:
-                raise SystemExit(f"Unsafe asset path: {relative}")
+                raise SystemExit(f"Unsafe asset path: {old_relative}")
+
             if not source.is_file():
-                if relative in remote_file_set:
+                if old_relative in remote_file_set:
+                    source = Path(retry(
+                        f"Download existing asset {old_relative}",
+                        lambda p=old_relative: hf_hub_download(
+                            repo_id=args.repo_id, repo_type="dataset", filename=p, token=token
+                        ),
+                    ))
                     retained_remote_assets += 1
-                    print(f"Keeping existing Hugging Face asset: {relative}")
+                elif new_relative in remote_file_set:
+                    print(f"Already present in sharded location: {new_relative}")
                     continue
-                raise SystemExit(f"Referenced asset missing locally and remotely: {relative}")
-            destination = stage / relative
+                else:
+                    raise SystemExit(
+                        f"Referenced asset missing locally and remotely: {old_relative}"
+                    )
+
+            destination = stage / new_relative
             destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination)
+            if source.resolve() != destination.resolve():
+                shutil.copy2(source, destination)
             staged_assets += 1
+            if old_relative != new_relative and old_relative in remote_file_set:
+                migrated_assets += 1
 
         (stage / "README.md").write_text(DATASET_CARD, encoding="utf-8")
-        stale_assets = sorted(
-            name for name in remote_files
-            if (
-                name.startswith("assets/") and name not in referenced
-            ) or (
-                geography_data is not None
-                and name.startswith("geography/assets/")
-                and name not in referenced
-            )
-        )
 
-        # Publish the new manifest/catalogue first. Only remove stale assets after
-        # the new references are safely committed, so a failed upload cannot break
-        # the currently live website.
-        result = retry("Upload dataset snapshot", lambda: api.upload_folder(
+        # Uploading is additive: no delete_patterns/delete_files call is made.
+        # Old flat paths remain as an archive while manifests point at sharded copies.
+        result = retry("Upload sharded dataset snapshot", lambda: api.upload_folder(
             repo_id=args.repo_id, repo_type="dataset", folder_path=str(stage),
             path_in_repo="", commit_message=args.commit_message,
             ignore_patterns=[".git/**", ".cache/**"],
         ))
-        if stale_assets:
-            retry("Remove unreferenced public assets", lambda: api.delete_files(
-                repo_id=args.repo_id, delete_patterns=stale_assets, repo_type="dataset",
-                commit_message="data: remove assets not referenced by published catalogues",
-            ))
-            print(f"Removed {len(stale_assets)} unreferenced asset(s) after publishing.")
-        print(f"Published {staged_assets} local assets; retained {retained_remote_assets} remote assets.")
+
+        print(f"Published {staged_assets} referenced assets into sharded paths.")
+        print(f"Migrated {migrated_assets} previously remote assets; downloaded {retained_remote_assets}.")
+        print("Non-destructive mode: no existing Hugging Face files were deleted.")
         print(f"Geography catalogue: {'published' if geography_data is not None else 'unchanged/not present'}")
         print(f"Repository: https://huggingface.co/datasets/{args.repo_id}")
         print(result)
