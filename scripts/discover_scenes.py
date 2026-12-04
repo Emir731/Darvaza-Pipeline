@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / "config" / "darvaza-aoi.json").read_text())
 OUT = Path(os.getenv("MANIFEST_OUTPUT", "build/manifest.json"))
 ASSET_ROOT = Path(os.getenv("ASSET_OUTPUT", "build/assets"))
-DAYS_BACK = max(7, min(int(os.getenv("DAYS_BACK", "180")), 730))
+DAYS_BACK = max(7, min(int(os.getenv("DAYS_BACK", "180")), 20000))
 LIMIT = max(1, min(int(os.getenv("STAC_LIMIT", "100")), 500))
 FIRMS_DAYS = max(1, min(int(os.getenv("FIRMS_DAYS", "10")), 30))
 FIRMS_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_ARCHIVE_DAYS", "90")), 365))
@@ -68,7 +68,7 @@ def stac_search(endpoint: str, collection: str, *, cloud_max: float | None = Non
     url = endpoint.rstrip("/") + "/search"
     items: list[dict] = []
     request_body: dict | None = body
-    for _ in range(5):
+    for _ in range(100):
         payload = get_json(url, body=request_body)
         features = payload.get("features", [])
         if isinstance(features, list):
