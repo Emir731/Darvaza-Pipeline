@@ -8,7 +8,7 @@ on:
       days_back:
         description: Catalogue lookback window (days)
         required: false
-        default: "180"
+        default: "20000"
   schedule:
     - cron: "17 5 * * *"
 
