@@ -121,7 +121,7 @@ def asset_date_from_text(value: str) -> tuple[str, str] | None:
     """Extract a trustworthy YYYY/MM from ISO dates or common scene-id dates."""
     import re
     text = str(value)
-    match = re.search(r"(?<!\\d)(20\\d{2})[-_]?([01]\\d)[-_]?([0-3]\\d)(?!\\d)", text)
+    match = re.search(r"(?<!\d)(20\d{2})[-_]?([01]\d)[-_]?([0-3]\d)(?!\d)", text)
     if not match:
         return None
     year, month = match.group(1), match.group(2)
