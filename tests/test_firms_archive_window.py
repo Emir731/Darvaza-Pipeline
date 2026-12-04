@@ -7,11 +7,11 @@ from scripts.discover_scenes import cap_firms_archive_start, firms_get
 
 
 class FirmsArchiveWindowTests(unittest.TestCase):
-    def test_full_archive_is_bounded_to_latest_730_available_days(self):
+    def test_full_archive_is_bounded_to_latest_90_available_days(self):
         available_start = date(2000, 1, 1)
         available_end = date(2026, 12, 4)
         actual = cap_firms_archive_start(available_start, available_end)
-        self.assertEqual(actual, available_end - timedelta(days=729))
+        self.assertEqual(actual, available_end - timedelta(days=89))
 
     def test_firms_error_message_redacts_map_key(self):
         response = Mock(status_code=400, text="invalid key secret-value")

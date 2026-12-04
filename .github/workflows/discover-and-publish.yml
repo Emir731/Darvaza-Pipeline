@@ -10,7 +10,7 @@ on:
         required: false
         default: "20000"
       full_archive:
-        description: Include up to 730 days of historical NASA FIRMS Standard Processing detections
+        description: Include up to 90 days of historical NASA FIRMS Standard Processing detections
         required: false
         type: boolean
         default: true

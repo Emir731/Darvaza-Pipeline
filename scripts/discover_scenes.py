@@ -25,8 +25,8 @@ ASSET_ROOT = Path(os.getenv("ASSET_OUTPUT", "build/assets"))
 DAYS_BACK = max(7, min(int(os.getenv("DAYS_BACK", "180")), 20000))
 LIMIT = max(1, min(int(os.getenv("STAC_LIMIT", "100")), 500))
 FIRMS_DAYS = max(1, min(int(os.getenv("FIRMS_DAYS", "10")), 30))
-FIRMS_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_ARCHIVE_DAYS", "90")), 730))
-FIRMS_MAX_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_MAX_ARCHIVE_DAYS", "730")), 730))
+FIRMS_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_ARCHIVE_DAYS", "90")), 90))
+FIRMS_MAX_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_MAX_ARCHIVE_DAYS", "90")), 90))
 TIMEOUT = 45
 NOW = datetime.now(timezone.utc)
 START = NOW - timedelta(days=DAYS_BACK)
@@ -230,12 +230,20 @@ def cap_firms_archive_start(start_day, end_day, max_days: int = FIRMS_MAX_ARCHIV
 
 
 def firms_get(url: str, key: str):
-    """Call the FIRMS API and report a sanitized response body on provider errors."""
-    response = SESSION.get(url, timeout=TIMEOUT)
-    if response.status_code >= 400:
+    """Call FIRMS safely, waiting for the documented 10-minute quota reset if needed."""
+    response = None
+    for attempt in range(2):
+        response = SESSION.get(url, timeout=TIMEOUT)
+        if response.status_code < 400:
+            return response
         detail = (response.text or "").replace(key, "[REDACTED]").strip()[:240]
+        quota_error = "Exceeding allowed transaction limit" in detail or "Invalid MAP_KEY" in detail
+        if attempt == 0 and quota_error:
+            print("FIRMS MAP_KEY quota/temporary lock detected; waiting for the 10-minute transaction window to reset.")
+            time.sleep(610)
+            continue
         raise RuntimeError(f"FIRMS API HTTP {response.status_code}: {detail}")
-    return response
+    raise RuntimeError("FIRMS API request failed after quota-reset retry")
 
 
 def firms_available_window(api_source: str, key: str):
