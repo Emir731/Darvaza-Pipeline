@@ -229,11 +229,19 @@ def cap_firms_archive_start(start_day, end_day, max_days: int = FIRMS_MAX_ARCHIV
     return max(start_day, bounded_start)
 
 
+def firms_get(url: str, key: str):
+    """Call the FIRMS API and report a sanitized response body on provider errors."""
+    response = SESSION.get(url, timeout=TIMEOUT)
+    if response.status_code >= 400:
+        detail = (response.text or "").replace(key, "[REDACTED]").strip()[:240]
+        raise RuntimeError(f"FIRMS API HTTP {response.status_code}: {detail}")
+    return response
+
+
 def firms_available_window(api_source: str, key: str):
     """Read NASA FIRMS archive coverage rather than assuming a fixed start date."""
     url = f"https://firms.modaps.eosdis.nasa.gov/api/data_availability/csv/{key}/{api_source}"
-    response = SESSION.get(url, timeout=TIMEOUT)
-    response.raise_for_status()
+    response = firms_get(url, key)
     rows = list(csv.DictReader(io.StringIO(response.text)))
     row = next((item for item in rows if item.get("data_id") == api_source), None)
     if row is None:
@@ -254,8 +262,7 @@ def discover_firms(source_id: str, api_source: str, resolution: int, lookback_da
     windows = firms_available_window(api_source, key) if full_archive and api_source.endswith("_SP") else firms_query_windows(lookback_days or FIRMS_DAYS)
     for query_date, day_span in windows:
         url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/{api_source}/{bbox}/{day_span}/{query_date}"
-        response = SESSION.get(url, timeout=TIMEOUT)
-        response.raise_for_status()
+        response = firms_get(url, key)
         reader = csv.DictReader(io.StringIO(response.text))
         if not reader.fieldnames or "acq_date" not in reader.fieldnames:
             raise ValueError("FIRMS response did not contain the expected detection CSV columns")

@@ -2,7 +2,9 @@
 import unittest
 from datetime import date, timedelta
 
-from scripts.discover_scenes import cap_firms_archive_start
+from unittest.mock import Mock, patch
+
+from scripts.discover_scenes import cap_firms_archive_start, firms_get
 
 
 class FirmsArchiveWindowTests(unittest.TestCase):
@@ -11,6 +13,12 @@ class FirmsArchiveWindowTests(unittest.TestCase):
         available_end = date(2026, 12, 4)
         actual = cap_firms_archive_start(available_start, available_end)
         self.assertEqual(actual, available_end - timedelta(days=729))
+
+    def test_firms_error_message_redacts_map_key(self):
+        response = Mock(status_code=400, text="invalid key secret-value")
+        with patch("scripts.discover_scenes.SESSION.get", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, r"invalid key \\[REDACTED\\]"):
+                firms_get("https://example.test/api", "secret-value")
 
     def test_shorter_provider_archive_is_not_padded_or_shifted(self):
         available_start = date(2025, 1, 1)
