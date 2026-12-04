@@ -25,7 +25,8 @@ ASSET_ROOT = Path(os.getenv("ASSET_OUTPUT", "build/assets"))
 DAYS_BACK = max(7, min(int(os.getenv("DAYS_BACK", "180")), 20000))
 LIMIT = max(1, min(int(os.getenv("STAC_LIMIT", "100")), 500))
 FIRMS_DAYS = max(1, min(int(os.getenv("FIRMS_DAYS", "10")), 30))
-FIRMS_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_ARCHIVE_DAYS", "90")), 20000))
+FIRMS_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_ARCHIVE_DAYS", "90")), 730))
+FIRMS_MAX_ARCHIVE_DAYS = max(5, min(int(os.getenv("FIRMS_MAX_ARCHIVE_DAYS", "730")), 730))
 TIMEOUT = 45
 NOW = datetime.now(timezone.utc)
 START = NOW - timedelta(days=DAYS_BACK)
@@ -220,6 +221,14 @@ def firms_query_windows_between(start_day, end_day) -> list[tuple[str, int]]:
     return windows
 
 
+def cap_firms_archive_start(start_day, end_day, max_days: int = FIRMS_MAX_ARCHIVE_DAYS):
+    """Bound a single full-archive FIRMS pass to the API-safe 5-day-window budget."""
+    if start_day > end_day:
+        return start_day
+    bounded_start = end_day - timedelta(days=max_days - 1)
+    return max(start_day, bounded_start)
+
+
 def firms_available_window(api_source: str, key: str):
     """Read NASA FIRMS archive coverage rather than assuming a fixed start date."""
     url = f"https://firms.modaps.eosdis.nasa.gov/api/data_availability/csv/{key}/{api_source}"
@@ -231,6 +240,7 @@ def firms_available_window(api_source: str, key: str):
         raise ValueError(f"FIRMS availability response omitted {api_source}")
     start_day = datetime.strptime(row["min_date"], "%Y-%m-%d").date()
     end_day = min(datetime.strptime(row["max_date"], "%Y-%m-%d").date(), NOW.date())
+    start_day = cap_firms_archive_start(start_day, end_day)
     return firms_query_windows_between(start_day, end_day) if start_day <= end_day else []
 
 

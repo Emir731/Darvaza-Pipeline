@@ -1,0 +1,22 @@
+"""Keep NASA FIRMS archive requests within the documented API transaction budget."""
+import unittest
+from datetime import date, timedelta
+
+from scripts.discover_scenes import cap_firms_archive_start
+
+
+class FirmsArchiveWindowTests(unittest.TestCase):
+    def test_full_archive_is_bounded_to_latest_730_available_days(self):
+        available_start = date(2000, 1, 1)
+        available_end = date(2026, 12, 4)
+        actual = cap_firms_archive_start(available_start, available_end)
+        self.assertEqual(actual, available_end - timedelta(days=729))
+
+    def test_shorter_provider_archive_is_not_padded_or_shifted(self):
+        available_start = date(2025, 1, 1)
+        available_end = date(2025, 12, 31)
+        self.assertEqual(cap_firms_archive_start(available_start, available_end), available_start)
+
+
+if __name__ == "__main__":
+    unittest.main()
