@@ -207,12 +207,15 @@ def main():
     search=catalog.search(collections=["sentinel-2-l2a"],bbox=BBOX,datetime=f"{start.date()}/{end.date()}",
       query={"eo:cloud_cover":{"lt":CLOUD_MAX}},limit=500)
     discovered=sorted(search.items(),key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
-    items=[]; months=set()
+    # Historical completeness: preserve every distinct acquisition, including
+    # multiple scenes from the same month. The configured cap is a batch limit only.
+    items=[]; seen=set()
     for item in discovered:
         if item.datetime is None: continue
-        month=(item.datetime.year,item.datetime.month)
-        if month in months: continue
-        items.append(item); months.add(month)
+        key=(item.id,item.datetime.isoformat())
+        if key in seen: continue
+        seen.add(key)
+        items.append(item)
         if len(items)>=MAX_SCENES: break
     if not items: raise RuntimeError("No Sentinel-2 L2A scenes found for the requested AOI/date/cloud filter")
     results=[]; failures=[]
