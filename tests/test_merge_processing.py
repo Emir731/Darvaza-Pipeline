@@ -111,5 +111,19 @@ class MergeProcessingTests(unittest.TestCase):
         self.assertEqual(current["observations"][0]["assets"][0]["href"], "assets/firms/2020-01-01.csv")
 
 
+
+
+class MetadataOnlyDownloadTests(unittest.TestCase):
+    def test_snapshot_download_excludes_large_raster_assets(self):
+        from unittest.mock import patch
+        from download_hf_dataset import download_metadata_snapshot
+        with tempfile.TemporaryDirectory() as folder:
+            with patch("download_hf_dataset.snapshot_download") as mocked:
+                download_metadata_snapshot(Path(folder), "drake31/darvaza-watch-data", "test-token")
+        kwargs = mocked.call_args.kwargs
+        self.assertEqual(kwargs["allow_patterns"], ["manifest.json", "geography/catalog.json"])
+        self.assertEqual(kwargs["repo_type"], "dataset")
+
+
 if __name__ == "__main__":
     unittest.main()

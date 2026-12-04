@@ -7,6 +7,17 @@ import os
 from pathlib import Path
 from huggingface_hub import snapshot_download
 
+def download_metadata_snapshot(output_dir: Path, repo_id: str, token: str) -> None:
+    """Download only the small control files; referenced raster assets stay on HF."""
+    snapshot_download(
+        repo_id=repo_id,
+        repo_type="dataset",
+        local_dir=str(output_dir),
+        token=token,
+        allow_patterns=["manifest.json", "geography/catalog.json"],
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -16,12 +27,7 @@ def main() -> int:
     if not token:
         raise SystemExit("HF_TOKEN is required to download and publish the canonical dataset.")
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    snapshot_download(
-        repo_id=args.repo_id,
-        repo_type="dataset",
-        local_dir=str(args.output_dir),
-        token=token,
-    )
+    download_metadata_snapshot(args.output_dir, args.repo_id, token)
     manifest = args.output_dir / "manifest.json"
     if not manifest.is_file():
         raise SystemExit("The Hugging Face dataset snapshot has no manifest.json.")
