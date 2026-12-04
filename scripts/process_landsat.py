@@ -88,18 +88,28 @@ def compute_mndwi(green_dn, swir_dn, qa_pixel):
     return values, valid
 
 
+def thermal_asset_key(assets):
+    """Return the Planetary Computer ST asset key for the Landsat sensor family."""
+    if "lwir11" in assets:
+        return "lwir11"  # Landsat 8/9: ST_B10
+    if "lwir" in assets:
+        return "lwir"  # Landsat 4-7: ST_B6
+    return None
+
+
 def compute_surface_temperature(temp_dn, temp_qa_dn, qa_pixel, max_uncertainty_k=5.0):
     """Return Landsat C2 L2 surface temperature in Celsius and a conservative valid mask.
 
-    The ST_B10/lwir11 scaling is DN * 0.00341802 + 149 K. The ST_QA/qa band
-    is uncertainty in Kelvin at 0.01 K per DN. This is land-surface temperature,
+    Landsat 8/9 ST_B10 (lwir11) and Landsat 4-7 ST_B6 (lwir) use
+    DN * 0.00341802 + 149 K. The ST_QA/qa band is uncertainty in Kelvin at
+    0.01 K per DN. This is land-surface temperature,
     not flame temperature or the temperature inside the gas crater.
     """
     temp_ma = np.ma.asarray(temp_dn)
     uncertainty_ma = np.ma.asarray(temp_qa_dn)
     qa_ma = np.ma.asarray(qa_pixel)
     if temp_ma.shape != uncertainty_ma.shape or temp_ma.shape != qa_ma.shape:
-        raise ValueError("ST_B10, ST_QA and QA_PIXEL arrays must have identical shapes")
+        raise ValueError("Landsat ST band, ST_QA and QA_PIXEL arrays must have identical shapes")
 
     temp_mask = np.ma.getmaskarray(temp_ma)
     uncertainty_mask = np.ma.getmaskarray(uncertainty_ma)
@@ -251,11 +261,12 @@ def process_scene(original):
             }[key],
         }
 
-    # Planetary Computer maps the Level-2 surface-temperature product to lwir11
-    # and its uncertainty band to qa. Keep this product separate from optical indices.
-    if "lwir11" in item.assets and "qa" in item.assets:
+    # Planetary Computer uses lwir11 for Landsat 8/9 ST_B10 and lwir for
+    # Landsat 4-7 ST_B6. Both products share the documented C2 L2 scale/offset.
+    thermal_key = thermal_asset_key(item.assets)
+    if thermal_key is not None and "qa" in item.assets:
         try:
-            temp, temp_transform, temp_crs = read_clip(item.assets["lwir11"], AOI)
+            temp, temp_transform, temp_crs = read_clip(item.assets[thermal_key], AOI)
             temp_qa, qa_transform, qa_crs = read_clip(item.assets["qa"], AOI)
             if temp.shape != clipped["qa_pixel"].shape or temp_qa.shape != temp.shape:
                 raise ValueError("Thermal/uncertainty/QA pixel grids do not match")
@@ -286,14 +297,14 @@ def process_scene(original):
                     "valid_pixel_pct": round(lst_pct, 2),
                     "statistics": temperature_stats,
                     "cog": cog_name, "preview": preview_name,
-                    "method": "Landsat C2 L2 ST_B10 scale/offset; ST_QA <= 5 K; QA_PIXEL bits 0-5 masked",
+                    "method": "Landsat C2 L2 ST_B10/lwir11 or ST_B6/lwir scale/offset; ST_QA <= 5 K; QA_PIXEL bits 0-5 masked",
                 }
             else:
                 product_failures.append({"product": "lst", "error": f"Insufficient valid thermal pixels: {lst_pct:.2f}%"})
         except Exception as exc:
             product_failures.append({"product": "lst", "error": f"{type(exc).__name__}: {str(exc)[:200]}"})
     else:
-        product_failures.append({"product": "lst", "error": "ST_B10/lwir11 or ST_QA/qa asset unavailable"})
+        product_failures.append({"product": "lst", "error": "Sensor-appropriate ST_B10/lwir11 or ST_B6/lwir, or ST_QA/qa asset unavailable"})
 
     if not products:
         raise RuntimeError("No optical or thermal product passed quality screening")
@@ -366,7 +377,7 @@ def main():
         "failures": failures,
         "limitations": [
             "NDVI, NDMI and MNDWI are spectral indices, not crater-boundary measurements.",
-            "Landsat ST_B10 is land-surface temperature, not flame temperature or the temperature inside the gas crater.",
+            "Landsat ST_B10 (Landsat 8/9) or ST_B6 (Landsat 4-7) is land-surface temperature, not flame temperature or the temperature inside the gas crater.",
             "The thermal product is 30 m grid data with mixed-pixel limitations; the crater is smaller than a typical thermal pixel.",
             "No surface-change claim is made by this single-scene stage.",
             "QA_PIXEL and ST_QA screening do not replace visual review or independent validation.",
