@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from huggingface_hub import HfApi
 
 MAX_ATTEMPTS = 6
-ASSET_PREFIXES = ("assets/", "geography/assets/", "assets-sharded/", "geography-assets-sharded/")
+ASSET_PREFIXES = ("assets/", "geography/assets/", "assets-sharded/", "geography-assets-sharded/", "satellites/")
 SHARD_MARKER = "_shards"
 
 
@@ -172,6 +172,8 @@ def satellite_asset_path(relative: str, metadata: dict[str, tuple[str, str, str]
         digest = hashlib.sha256(path.name.encode("utf-8")).hexdigest()[:2]
         return (PurePosixPath("geography-assets-sharded") / tail.parent / digest / tail.name).as_posix()
 
+    if relative.startswith("satellites/"):
+        return path.as_posix()
     if not relative.startswith(("assets/", "assets-sharded/")):
         return relative
 
