@@ -52,10 +52,14 @@ GRACE/GRACE-FO and ERA5-Land. OpenStreetMap-derived waterways are distributed un
 ODbL and require attribution to © OpenStreetMap contributors. Individual products
 retain their own licences and attribution rules; see the geography catalogue before reuse.
 
+## Published processing
+
+Landsat Collection 2 Level-2 products include QA-screened optical indices and, where available, surface-temperature COGs. Sentinel-1 RTC products include clipped VV/VH backscatter and ratio products. Sentinel-2 outputs are exploratory candidate masks with validation metadata. Raw Sentinel-1 GRD remains catalogue-only.
+
 ## Scientific limitations
 
-Catalogue discovery is not raster processing. Products marked exploratory or not
-independently validated must not be interpreted as verified crater boundaries,
+The manifest distinguishes catalogue-only observations from published derived raster
+products. Products marked exploratory or not independently validated must not be interpreted as verified crater boundaries,
 direct crater-core temperature measurements or definitive causal change.
 GRACE/GRACE-FO measure total terrestrial water storage at coarse spatial scales;
 they are not direct local groundwater measurements. Sentinel-2 MSI is optical and

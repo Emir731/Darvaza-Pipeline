@@ -148,8 +148,8 @@ def observation_from_stac(item: dict, source_id: str, resolution: int) -> dict |
 
 SOURCE_BASE = [
     {
-        "id": "landsat-c2-l2", "name": "Landsat 8/9", "provider": "USGS / NASA",
-        "instrument": "OLI / TIRS (OLI-2 / TIRS-2)", "product_family": "Collection 2 Level-2",
+        "id": "landsat-c2-l2", "name": "Landsat 4-9", "provider": "USGS / NASA",
+        "instrument": "TM / ETM+ / OLI / TIRS", "product_family": "Collection 2 Level-2",
         "sensing": "optical_thermal", "has_thermal_band": True,
         "auth_method": "Public STAC catalogue; scene downloads may require provider access",
         "repository_url": None, "status": "not_connected", "last_checked": None,

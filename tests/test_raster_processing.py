@@ -16,6 +16,11 @@ import process_landsat as raster_stage
 
 
 class MndwiTests(unittest.TestCase):
+    def test_thermal_asset_key_supports_landsat_8_9_and_4_7(self):
+        self.assertEqual(raster_stage.thermal_asset_key({"lwir11": object()}), "lwir11")
+        self.assertEqual(raster_stage.thermal_asset_key({"lwir": object()}), "lwir")
+        self.assertIsNone(raster_stage.thermal_asset_key({}))
+
     def test_scaled_reflectance_formula(self):
         green = np.array([[15000]], dtype=np.uint16)
         swir = np.array([[10000]], dtype=np.uint16)

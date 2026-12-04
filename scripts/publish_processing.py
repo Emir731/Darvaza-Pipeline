@@ -119,7 +119,7 @@ def publish(manifest_path: Path, report_path: Path, source_dir: Path, asset_dir:
                 {
                     "code": "LAND_SURFACE_TEMP_NOT_FIRE_TEMP",
                     "severity": "warning",
-                    "message": "Landsat ST_B10 estimates land-surface temperature at 30 m grid spacing; it is not flame temperature or crater-core temperature.",
+                    "message": "Landsat ST_B10 (Landsat 8/9) or ST_B6 (Landsat 4-7) estimates land-surface temperature at 30 m grid spacing; it is not flame temperature or crater-core temperature.",
                 },
             ])
 
