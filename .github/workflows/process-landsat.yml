@@ -53,8 +53,8 @@ jobs:
           done
       - name: Process real Landsat scenes
         env:
-          DAYS_BACK: ${{ inputs.days_back || '180' }}
-          MAX_SCENES: ${{ inputs.max_scenes || '12' }}
+          DAYS_BACK: ${{ inputs.days_back || '45' }}
+          MAX_SCENES: ${{ inputs.max_scenes || '1000' }}
           CLOUD_MAX: "35"
           PROCESSING_OUTPUT: build/processing
         run: python scripts/process_landsat.py
