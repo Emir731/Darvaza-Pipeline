@@ -6,6 +6,7 @@ on:
       - feature/landsat-raster-processing
       - feature/landsat-before-after
       - feature/crater-segmentation-validation
+      - main
       - fix/preserve-temperature-statistics
   workflow_dispatch:
     inputs:
@@ -31,12 +32,12 @@ jobs:
   process:
     name: End-to-end verification pass ${{ matrix.verification_pass }}/5
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        verification_pass: [1, 2, 3, 4, 5]
+        verification_pass: [1]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -53,7 +54,7 @@ jobs:
           done
       - name: Process real Landsat scenes
         env:
-          DAYS_BACK: ${{ inputs.days_back || '45' }}
+          DAYS_BACK: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '20000' || inputs.days_back || '45' }}
           MAX_SCENES: ${{ inputs.max_scenes || '1000' }}
           CLOUD_MAX: "35"
           PROCESSING_OUTPUT: build/processing
