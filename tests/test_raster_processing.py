@@ -99,7 +99,7 @@ class MndwiTests(unittest.TestCase):
         _, valid = raster_stage.compute_surface_temperature(temp_dn, st_qa, qa_pixel)
         self.assertFalse(valid[0, 0])
 
-    def test_date_spread_selects_one_scene_per_month(self):
+    def test_date_spread_preserves_all_distinct_scenes(self):
         items = [
             SimpleNamespace(id="older", datetime=datetime(2026, 1, 2, tzinfo=timezone.utc)),
             SimpleNamespace(id="newer", datetime=datetime(2026, 1, 29, tzinfo=timezone.utc)),
@@ -107,7 +107,7 @@ class MndwiTests(unittest.TestCase):
             SimpleNamespace(id="no-date", datetime=None),
         ]
         selected = raster_stage.select_date_spread(items)
-        self.assertEqual([x.id for x in selected], ["feb", "newer"])
+        self.assertEqual([x.id for x in selected], ["feb", "newer", "older"])
 
 
 if __name__ == "__main__":
