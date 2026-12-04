@@ -90,6 +90,15 @@ class GeographyCatalogTests(unittest.TestCase):
                 validate(self.write_catalog(data, folder))
 
 
+    def test_manifest_map_layer_type_is_supported(self):
+        data = sample_catalog()
+        darvaza = next(item for item in data["modules"] if item["id"] == "darvaza")
+        darvaza["type"] = "manifest"
+        darvaza["url"] = "https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/manifest.json"
+        with tempfile.TemporaryDirectory() as folder:
+            validated = validate(self.write_catalog(data, folder))
+        self.assertEqual(next(item for item in validated["modules"] if item["id"] == "darvaza")["type"], "manifest")
+
     def test_map_service_requires_https_and_wms_layer_name(self):
         data = sample_catalog()
         data["modules"][0]["url"] = "http://example.org/wms"
