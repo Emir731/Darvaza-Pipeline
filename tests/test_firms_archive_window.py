@@ -1,7 +1,6 @@
 """Keep NASA FIRMS archive requests within the documented API transaction budget."""
 import unittest
 from datetime import date, timedelta
-
 from unittest.mock import Mock, patch
 
 from scripts.discover_scenes import cap_firms_archive_start, firms_get
@@ -17,8 +16,10 @@ class FirmsArchiveWindowTests(unittest.TestCase):
     def test_firms_error_message_redacts_map_key(self):
         response = Mock(status_code=400, text="invalid key secret-value")
         with patch("scripts.discover_scenes.SESSION.get", return_value=response):
-            with self.assertRaisesRegex(RuntimeError, r"invalid key \\[REDACTED\\]"):
+            with self.assertRaises(RuntimeError) as caught:
                 firms_get("https://example.test/api", "secret-value")
+        self.assertIn("invalid key [REDACTED]", str(caught.exception))
+        self.assertNotIn("secret-value", str(caught.exception))
 
     def test_shorter_provider_archive_is_not_padded_or_shifted(self):
         available_start = date(2025, 1, 1)
