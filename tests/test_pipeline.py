@@ -78,6 +78,40 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown source id"):
             validate(data)
 
+    def test_stac_observation_preserves_scene_geometry_and_bbox(self):
+        item = {
+            "id": "LC08_TEST_SCENE",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[58.40, 40.20], [58.50, 40.20],
+                                 [58.50, 40.30], [58.40, 40.30],
+                                 [58.40, 40.20]]],
+            },
+            "bbox": [58.40, 40.20, 58.50, 40.30],
+            "properties": {
+                "datetime": "2026-01-02T03:04:05Z",
+                "proj:epsg": 32640,
+                "eo:cloud_cover": 12.5,
+            },
+        }
+        observation = pipeline.observation_from_stac(item, "landsat-c2-l2", 30)
+        self.assertEqual(observation["geometry"], item["geometry"])
+        self.assertEqual(observation["bbox"], item["bbox"])
+        data = deepcopy(self.manifest)
+        data["observations"] = [observation]
+        self.assertTrue(validate(data))
+
+    def test_stac_observation_ignores_invalid_bbox(self):
+        item = {
+            "id": "LC08_BAD_BBOX",
+            "geometry": None,
+            "bbox": [58.50, 40.30, 58.40, 40.20],
+            "properties": {"datetime": "2026-01-02T03:04:05Z"},
+        }
+        observation = pipeline.observation_from_stac(item, "landsat-c2-l2", 30)
+        self.assertNotIn("bbox", observation)
+        self.assertNotIn("geometry", observation)
+
     def test_rejects_invalid_bbox(self):
         data = deepcopy(self.manifest)
         data["aoi"]["bbox"] = [1, 2, 0, 3]
