@@ -165,7 +165,7 @@ def main():
           "method":"Upstream RTC COGs; local AOI clip; linear-power to dB; dual-pol summaries",
           "rtc_is_upstream":True,"processed_count":0,"failed_count":0,"results":[],"failures":[],
           "limitations":["No unprocessed Sentinel-1 RTC scenes were found in the requested lookback window."]}
-        (OUT/"sentinel1-rtc-report.json").write_text(json.dumps(report,indent=2)+"\\n")
+        (OUT/"sentinel1-rtc-report.json").write_text(json.dumps(report,indent=2)+"\n")
         print("NO NEW SENTINEL-1 RTC SCENES: existing acquisitions are already processed.")
         return
     results=[]; failures=[]
