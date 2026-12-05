@@ -111,7 +111,7 @@ jobs:
       - name: Process historical and newly published Landsat scenes
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          DAYS_BACK: "20000"
+          DAYS_BACK: "${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive && '20000') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '180' }}"
           MAX_SCENES: "1000"
           CLOUD_MAX: "35"
           PROCESSING_OUTPUT: build/processing
@@ -131,7 +131,7 @@ jobs:
       - name: Process historical and newly published Sentinel-1 RTC scenes
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          DAYS_BACK: "20000"
+          DAYS_BACK: "${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive && '20000') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '180' }}"
           MAX_SCENES: "1000"
           RTC_OUTPUT: build/sentinel1-rtc
           EXISTING_MANIFEST: central-data/manifest.json
@@ -149,7 +149,7 @@ jobs:
       - name: Process historical and newly published Sentinel-2 candidates
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          DAYS_BACK: "20000"
+          DAYS_BACK: "${{ (github.event_name == 'workflow_dispatch' && inputs.full_archive && '20000') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '180' }}"
           MAX_SCENES: "1000"
           CLOUD_MAX: "20"
           SEGMENTATION_OUTPUT: build/crater-segmentation
