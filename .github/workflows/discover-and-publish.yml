@@ -158,7 +158,7 @@ jobs:
           python scripts/segment_crater_candidates.py
           count=$(python -c "import json; print(json.load(open('build/crater-segmentation/segmentation-report.json'))['processed_count'])")
           if [ "$count" -gt 0 ]; then
-            python scripts/publish_crater_segmentation.py --manifest central-data/manifest.json --report build/crater-segmentation/segmentation-report.json --validation build/crater-segmentation/independent-validation-report.json --source-dir build/crater-segmentation --asset-dir central-data/assets/crater-segmentation
+            python scripts/publish_crater_segmentation.py --manifest central-data/manifest.json --report build/crater-segmentation/segmentation-report.json --source-dir build/crater-segmentation --asset-dir central-data/assets/crater-segmentation
             python scripts/build_validation_matrix.py central-data/manifest.json
             python scripts/validate_manifest.py central-data/manifest.json
             python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Sentinel-2 crater candidate products"
