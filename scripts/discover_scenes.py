@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import os
 import sys
 import time
@@ -119,7 +120,7 @@ def observation_from_stac(item: dict, source_id: str, resolution: int) -> dict |
         cloud = None
     epsg = props.get("proj:epsg")
     crs = f"EPSG:{epsg}" if epsg else "EPSG:4326"
-    return {
+    observation = {
         "id": f"{source_id}:{scene_id}",
         "source_id": source_id,
         "scene_id": scene_id,
@@ -146,6 +147,37 @@ def observation_from_stac(item: dict, source_id: str, resolution: int) -> dict |
             "published_at": None,
         },
     }
+
+    # STAC Item geometry and bbox are WGS84 GeoJSON coordinates. Preserve them
+    # so the public map can draw scene coverage instead of inventing locations.
+    geometry = item.get("geometry")
+    supported_geometry_types = {
+        "Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon"
+    }
+    if (
+        isinstance(geometry, dict)
+        and geometry.get("type") in supported_geometry_types
+        and isinstance(geometry.get("coordinates"), list)
+        and geometry["coordinates"]
+    ):
+        observation["geometry"] = geometry
+
+    bbox = item.get("bbox")
+    if isinstance(bbox, list) and len(bbox) in (4, 6):
+        try:
+            west, south, east, north = (float(value) for value in bbox[:4])
+        except (TypeError, ValueError):
+            pass
+        else:
+            if (
+                all(math.isfinite(value) for value in (west, south, east, north))
+                and -180 <= west <= 180 and -180 <= east <= 180
+                and -90 <= south <= 90 and -90 <= north <= 90
+                and west < east and south < north
+            ):
+                observation["bbox"] = [west, south, east, north]
+
+    return observation
 
 
 SOURCE_BASE = [
