@@ -208,6 +208,10 @@ def write_preview(values, valid, output_path: Path, title: str, units: str, vmin
     plt.close(fig)
 
 
+class NoValidProductsError(RuntimeError):
+    """A scene was read successfully but no product passed documented QA thresholds."""
+
+
 def process_scene(original):
     item = planetary_computer.sign(original)
     optical_assets = ("green", "red", "nir08", "swir16", "qa_pixel")
@@ -307,7 +311,11 @@ def process_scene(original):
         product_failures.append({"product": "lst", "error": "Sensor-appropriate ST_B10/lwir11 or ST_B6/lwir, or ST_QA/qa asset unavailable"})
 
     if not products:
-        raise RuntimeError("No optical or thermal product passed quality screening")
+        details = "; ".join(
+            f"{issue.get('product', 'product')}: {issue.get('error', 'rejected')}"
+            for issue in product_failures
+        ) or "No product passed the configured quality thresholds"
+        raise NoValidProductsError(details)
     optical_valid = [v["valid_pixel_pct"] for k, v in products.items() if k in {"ndvi", "ndmi", "mndwi"}]
     return {
         "scene_id": original.id,
@@ -348,7 +356,7 @@ def main():
         print("NO NEW LANDSAT SCENES: all catalogue acquisitions in the lookback window are already processed.")
         return
 
-    results, failures = [], []
+    results, failures, rejected_scenes = [], [], []
     for original in chosen:
         try:
             result = process_scene(original)
@@ -358,6 +366,12 @@ def main():
                 print(f"  {key.upper()}: {product['valid_pixel_pct']:.2f}% valid")
             for issue in result["product_failures"]:
                 print(f"  SKIPPED {issue['product']}: {issue['error']}")
+        except NoValidProductsError as exc:
+            rejected_scenes.append({
+                "scene_id": original.id,
+                "reason": str(exc)[:1000],
+            })
+            print(f"QUALITY REJECTED {original.id}: {str(exc)[:500]}")
         except Exception as exc:
             failures.append({
                 "scene_id": original.id,
@@ -373,8 +387,10 @@ def main():
         "selected_count": len(chosen),
         "processed_count": len(results),
         "failed_count": len(failures),
+        "quality_rejected_count": len(rejected_scenes),
         "results": results,
         "failures": failures,
+        "quality_rejections": rejected_scenes,
         "limitations": [
             "NDVI, NDMI and MNDWI are spectral indices, not crater-boundary measurements.",
             "Landsat ST_B10 (Landsat 8/9) or ST_B6 (Landsat 4-7) is land-surface temperature, not flame temperature or the temperature inside the gas crater.",
@@ -389,8 +405,16 @@ def main():
     )
     product_total = sum(len(row["products"]) for row in results)
     print(f"REPORT: {len(results)} scenes, {product_total} products, {len(failures)} failed scenes")
-    if not results:
-        raise RuntimeError("No Landsat scene produced a valid raster; refusing a success result.")
+    if not results and failures:
+        raise RuntimeError(
+            f"No Landsat scene produced a valid raster and {len(failures)} scene(s) had processing errors; "
+            "see processing-report.json. Quality-only rejections are recorded separately."
+        )
+    if not results and rejected_scenes:
+        print(
+            f"NO PUBLISHABLE LANDSAT PRODUCTS: {len(rejected_scenes)} scene(s) failed documented QA thresholds; "
+            "details are recorded in processing-report.json. Downstream sensors may continue."
+        )
 
 
 if __name__ == "__main__":
