@@ -6,13 +6,17 @@ from datetime import datetime,timezone
 p=argparse.ArgumentParser()
 p.add_argument("--manifest",type=Path,required=True)
 p.add_argument("--report",type=Path,required=True)
-p.add_argument("--validation",type=Path,required=True)
+p.add_argument("--validation",type=Path,default=None)
 p.add_argument("--source-dir",type=Path,required=True)
 p.add_argument("--asset-dir",type=Path,required=True)
 a=p.parse_args()
 manifest=json.loads(a.manifest.read_text())
 report=json.loads(a.report.read_text())
-validation=json.loads(a.validation.read_text())
+validation=(json.loads(a.validation.read_text()) if a.validation and a.validation.is_file() else {
+  "status":"pending_independent_evidence",
+  "reference_validation_performed":False,
+  "reason":"No independent reference-validation report was generated; automated segmentation QA is not independent scientific validation."
+})
 published=[]
 for row in report["results"]:
     source=a.source_dir/row["scene_id"]
