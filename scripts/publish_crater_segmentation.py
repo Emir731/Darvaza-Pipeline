@@ -33,6 +33,7 @@ for row in report["results"]:
         media="application/geo+json" if name.endswith(".geojson") else "image/png" if name.endswith(".png") else "image/tiff; application=geotiff"
         assets.append({"href":target.relative_to(a.manifest.parent).as_posix(),"media_type":media,"title":name})
     published.append({"scene_id":row["scene_id"],"acquired_at":row["acquired_at"],
+      "processing_version":report.get("processing_version","sentinel2-candidate/0.2"),
       "candidate_count":row["candidate_count"],"valid_pixel_pct":row["valid_pixel_pct"],
       "candidate_quality_status":row.get("candidate_quality_status"),
       "candidate_area_sensitivity_m2":row["candidate_area_sensitivity_m2"],
@@ -44,10 +45,18 @@ by_scene = {str(row.get("scene_id")): row for row in series.get("candidate_scene
 for row in published:
     by_scene[row["scene_id"]] = row
 candidate_scenes = sorted(by_scene.values(), key=lambda row: str(row.get("acquired_at") or ""))
+rejections_by_scene = {str(row.get("scene_id")): row for row in series.get("quality_rejections", []) if row.get("scene_id")}
+for row in report.get("quality_rejections", []):
+    rejections_by_scene[str(row["scene_id"])] = row
+for row in published:
+    rejections_by_scene.pop(str(row["scene_id"]), None)
+quality_rejections = sorted(rejections_by_scene.values(), key=lambda row: str(row.get("acquired_at") or ""))
 manifest.setdefault("time_series",{})["crater_segmentation"]={
   "generated_at":report["generated_at"],"status":"exploratory_candidates_not_verified",
   "source":"Sentinel-2 L2A","method":report["method"],
+  "processing_version":report.get("processing_version","sentinel2-candidate/0.2"),
   "scenes_processed":len(candidate_scenes),"candidate_scenes":candidate_scenes,
+  "quality_rejected_count":len(quality_rejections),"quality_rejections":quality_rejections,
   "validated_boundary_available":False,"validated_area_m2":None,
   "algorithmic_sensitivity_is_confidence_interval":False,
   "area_interpretation":"Candidate mask area sensitivity only; not a validated crater area.",

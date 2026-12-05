@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
-from segment_crater_candidates import otsu_threshold,assess_area_sensitivity
+from segment_crater_candidates import otsu_threshold,assess_area_sensitivity,is_quality_rejection
 from validate_crater_reference import overlap_metrics,boundary_f1,validate_reference_metadata
 
 class SegmentationTests(unittest.TestCase):
@@ -31,6 +31,14 @@ class SegmentationTests(unittest.TestCase):
         threshold=otsu_threshold(values)
         self.assertGreater(threshold,-1.0)
         self.assertLess(threshold,1.0)
+
+    def test_scene_suitability_rejections_are_not_pipeline_faults(self):
+        self.assertTrue(is_quality_rejection(RuntimeError(
+            "No stable candidate component intersected the 120 m centre seed zone; no area is reported."
+        )))
+        self.assertTrue(is_quality_rejection(ValueError("Too few valid pixels for Otsu threshold")))
+        self.assertFalse(is_quality_rejection(RuntimeError("HTTP 503 from raster asset host")))
+        self.assertFalse(is_quality_rejection(ValueError("Missing Sentinel-2 asset B11")))
 
     def test_perfect_overlap(self):
         mask=np.zeros((20,20),dtype=bool); mask[5:15,5:15]=True

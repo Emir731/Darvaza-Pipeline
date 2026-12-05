@@ -58,6 +58,26 @@ class MergeProcessingTests(unittest.TestCase):
         self.assertNotIn("DISCOVERY_ONLY", [x["code"] for x in obs["quality_flags"]])
         self.assertEqual(merged["pipeline_runs"][0]["id"], "landsat-run-1")
 
+    def test_preserves_candidate_and_quality_rejection_history(self):
+        previous = PublishingTests().manifest()
+        previous["time_series"]["crater_segmentation"] = {
+            "status": "exploratory_candidates_not_verified",
+            "candidate_scenes": [{"scene_id": "S2-accepted", "acquired_at": "2026-11-01T00:00:00Z"}],
+            "quality_rejections": [{"scene_id": "S2-rejected", "acquired_at": "2026-10-01T00:00:00Z", "processing_version": "sentinel2-candidate/0.2"}],
+        }
+        current = PublishingTests().manifest()
+        current["time_series"]["crater_segmentation"] = {
+            "status": "exploratory_candidates_not_verified",
+            "candidate_scenes": [{"scene_id": "S2-new", "acquired_at": "2026-11-15T00:00:00Z"}],
+            "quality_rejections": [],
+        }
+        result = merge(previous, current)
+        series = result["manifest"]["time_series"]["crater_segmentation"]
+        self.assertEqual({x["scene_id"] for x in series["candidate_scenes"]}, {"S2-accepted", "S2-new"})
+        self.assertEqual([x["scene_id"] for x in series["quality_rejections"]], ["S2-rejected"])
+        self.assertEqual(series["scenes_processed"], 2)
+        self.assertEqual(series["quality_rejected_count"], 1)
+
     def test_recognizes_sentinel1_rtc_as_processed(self):
         observation = {
             "processed_at": "2026-11-18T08:40:00Z",

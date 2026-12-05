@@ -115,6 +115,19 @@ def merge(previous: dict, current: dict) -> dict:
     for key, value in old_series.items():
         if new_series.get(key) is None and value is not None:
             new_series[key] = value
+        elif key == "crater_segmentation" and isinstance(value, dict) and isinstance(new_series.get(key), dict):
+            # Preserve accumulated candidate scenes and suitability rejections when discovery
+            # emits an empty segmentation placeholder or a partial series object.
+            merged_series = {**value, **new_series[key]}
+            for list_key in ("candidate_scenes", "quality_rejections"):
+                by_scene = {str(row.get("scene_id")): row for row in value.get(list_key, []) if row.get("scene_id")}
+                for row in new_series[key].get(list_key, []):
+                    if row.get("scene_id"):
+                        by_scene[str(row["scene_id"])] = row
+                merged_series[list_key] = sorted(by_scene.values(), key=lambda row: str(row.get("acquired_at") or ""))
+            merged_series["scenes_processed"] = len(merged_series.get("candidate_scenes", []))
+            merged_series["quality_rejected_count"] = len(merged_series.get("quality_rejections", []))
+            new_series[key] = merged_series
 
     validate(current)
     return {

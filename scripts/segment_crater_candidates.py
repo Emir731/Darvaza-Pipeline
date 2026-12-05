@@ -34,8 +34,18 @@ MAX_SCENES=max(1,min(int(os.getenv("MAX_SCENES","1000")),1000))
 CLOUD_MAX=max(0,min(float(os.getenv("CLOUD_MAX","20")),100))
 RES=10.0
 UTM="EPSG:32640"
+SEGMENTATION_VERSION="sentinel2-candidate/0.2"
 CATALOG="https://planetarycomputer.microsoft.com/api/stac/v1"
 PIXEL_AREA=RES*RES
+
+
+def is_quality_rejection(exc: Exception) -> bool:
+    """True only for scene-suitability outcomes, not transport or processing faults."""
+    message = str(exc).lower()
+    return (
+        "no stable candidate component intersected" in message
+        or "too few valid pixels for otsu threshold" in message
+    )
 
 
 def existing_processed_scene_ids(source_id: str, version_prefix: str) -> set[str]:
@@ -233,6 +243,12 @@ def main():
         existing_data=json.loads(Path(manifest_path).read_text(encoding="utf-8"))
         series=(existing_data.get("time_series") or {}).get("crater_segmentation") or {}
         existing.update(str(row.get("scene_id")) for row in series.get("candidate_scenes",[]) if row.get("scene_id"))
+        # Cache suitability rejections only for the exact algorithm version.
+        existing.update(
+            str(row.get("scene_id"))
+            for row in series.get("quality_rejections", [])
+            if row.get("scene_id") and row.get("processing_version") == SEGMENTATION_VERSION
+        )
     items=[]; seen=set()
     for item in discovered:
         if item.datetime is None or item.id in existing: continue
@@ -247,19 +263,33 @@ def main():
           "processed_count":0,"failed_count":0,"results":[],"failures":[],
           "scientific_status":"exploratory_candidates_not_verified",
           "limitations":["No unprocessed Sentinel-2 L2A scenes were found in the requested lookback window."]}
-        (OUT/"segmentation-report.json").write_text(json.dumps(report,indent=2)+"\\n")
+        (OUT/"segmentation-report.json").write_text(json.dumps(report,indent=2)+"\n")
         print("NO NEW SENTINEL-2 SCENES: candidate masks already exist for this lookback window.")
         return
-    results=[]; failures=[]
+    results=[]; failures=[]; quality_rejections=[]
     for item in items:
         try:
             row=process(item); results.append(row); print(f"OK segmentation candidates: {item.id} ({row['candidate_count']})")
         except Exception as exc:
-            failures.append({"scene_id":item.id,"error":f"{type(exc).__name__}: {str(exc)[:240]}"})
-            print(f"SKIP segmentation: {item.id}: {type(exc).__name__}: {str(exc)[:180]}")
+            detail=f"{type(exc).__name__}: {str(exc)[:240]}"
+            if is_quality_rejection(exc):
+                quality_rejections.append({
+                    "scene_id":item.id,
+                    "acquired_at":item.datetime.isoformat(),
+                    "cloud_cover_pct":item.properties.get("eo:cloud_cover"),
+                    "processing_version":SEGMENTATION_VERSION,
+                    "reason":detail
+                })
+                print(f"QUALITY REJECTED {item.id}: {str(exc)[:180]}")
+            else:
+                failures.append({"scene_id":item.id,"error":detail})
+                print(f"PROCESSING FAILURE {item.id}: {detail[:180]}")
     report={"generated_at":end.isoformat(),"collection":"sentinel-2-l2a","aoi":CFG["name"],
       "method":"Sentinel-2 L2A spectral feature threshold ensemble; connected components constrained to a central search zone",
-      "processed_count":len(results),"failed_count":len(failures),"results":results,"failures":failures,
+      "processing_version":SEGMENTATION_VERSION,
+      "processed_count":len(results),"failed_count":len(failures),
+      "quality_rejected_count":len(quality_rejections),
+      "results":results,"failures":failures,"quality_rejections":quality_rejections,
       "scientific_status":"exploratory_candidates_not_verified",
       "limitations":["Sentinel-2 has no thermal band; no flame/crater-core temperature is inferred.",
        "The centre and 220 m search radius are approximate and can bias component selection.",
@@ -267,6 +297,10 @@ def main():
        "Area min/median/max/std describe sensitivity to algorithm and thresholds only, not a confidence interval.",
        "Independent validation requires a separately acquired high-resolution reference polygon and independent annotation."]}
     (OUT/"segmentation-report.json").write_text(json.dumps(report,indent=2)+"\n")
-    if not results: raise RuntimeError("No Sentinel-2 scene yielded usable segmentation candidates")
-    print(f"REPORT: {len(results)} scenes, {sum(x['candidate_count'] for x in results)} candidates; no validated boundary")
+    if not results and failures:
+        raise RuntimeError("No Sentinel-2 scene yielded usable candidates and unexpected processing failures occurred")
+    if not results:
+        print(f"NO USABLE SENTINEL-2 CANDIDATES: {len(quality_rejections)} scenes rejected by suitability screening; existing published candidates are preserved.")
+        return
+    print(f"REPORT: {len(results)} scenes, {sum(x['candidate_count'] for x in results)} candidates, {len(quality_rejections)} suitability rejections; no validated boundary")
 if __name__=="__main__": main()
