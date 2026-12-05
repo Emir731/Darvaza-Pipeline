@@ -18,6 +18,8 @@ The website consumes one JSON document named `manifest.json` from the central da
 
 Each observation includes `id`, `source_id`, `scene_id`, `acquired_at`, `processed_at`, `processing_version`, cloud and valid-pixel percentages (nullable), CRS, native resolution, quality flags, assets, and provenance.
 
+STAC-discovered observations also preserve optional `geometry` (the source STAC item's WGS84 GeoJSON geometry) and `bbox` (`[west, south, east, north]` in WGS84, when supplied and valid). The website draws the exact scene geometry when available and uses the bbox only as an explicitly approximate extent fallback. Missing geometry is left unmapped; the crater AOI is never substituted for a scene footprint.
+
 A catalogue-discovered scene has `processed_at: null`, processing version `catalogue-discovery/0.1`, and a `DISCOVERY_ONLY` quality flag. It must not be presented as a processed or analysed scene.
 
 FIRMS records are daily point-detection CSVs stored as `metadata` assets. Their quality flag states that they are not a calibrated thermal raster. They must never be interpreted as crater temperature.
