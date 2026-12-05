@@ -125,7 +125,7 @@ jobs:
             python scripts/validate_manifest.py central-data/manifest.json
             python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Landsat raster products and change screening"
           else
-            echo "No new Landsat scenes; keeping the existing published products."
+            echo "No publishable Landsat products in this run; quality rejections are recorded in processing-report.json. Keeping existing published products and continuing with other sensors."
           fi
 
       - name: Process historical and newly published Sentinel-1 RTC scenes
