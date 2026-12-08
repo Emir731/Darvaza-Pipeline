@@ -137,7 +137,7 @@ def validate(path: Path) -> dict:
     if "World_Hillshade/MapServer" not in hillshade.get("url", ""):
         raise ValueError("topography dataset URL must identify the live Esri World Hillshade service")
     topography_note = topography.get("display_note", "")
-    for phrase in ("not a numeric DEM", "Copernicus DEM raster processing is not part of this hillshade layer", "not a 30 m slope map"):
+    for phrase in ("not a numeric DEM", "Copernicus DEM raster processing is not part of this hillshade layer", "not a 30 m display or a 30 m slope map"):
         if phrase not in topography_note:
             raise ValueError(f"topography display_note must distinguish live hillshade from DEM/slope products: {phrase}")
 
