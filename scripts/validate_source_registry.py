@@ -27,30 +27,31 @@ def validate(path: Path) -> dict:
         raise ValueError("registry must contain exactly the 12 unique Darvaza geography modules")
     for module in modules:
         seen_sources = set()
-        if not module.get("measurement_group") or not module.get("primary") or not isinstance(module.get("backups"), list) or not module["backups"]:
-            raise ValueError(f"{module.get('id')} needs a measurement_group, primary, and at least one backup")
-        records = [module["primary"], *module["backups"]]
-        for index, source in enumerate(records):
+        backups = module.get("backups")
+        contexts = module.get("context_sources", [])
+        if not module.get("measurement_group") or not module.get("primary") or not isinstance(backups, list) or not isinstance(contexts, list):
+            raise ValueError(f"{module.get('id')} needs a measurement_group, primary, backups array and context_sources array")
+        if not backups and "No directly comparable backup" not in module.get("backup_policy", ""):
+            raise ValueError(f"{module['id']} has no compatible backup and must explain that limitation")
+        records = [(module["primary"], "primary"), *[(item, "backup") for item in backups], *[(item, "context_only") for item in contexts]]
+        for source, expected_role in records:
             sid = source.get("id")
             if not sid or sid in seen_sources:
-                raise ValueError(f"missing or duplicate source id: {sid}")
+                raise ValueError(f"missing or duplicate source id in {module['id']}: {sid}")
             seen_sources.add(sid)
-            for key in ("name", "provider", "resolution", "url"):
+            for key in ("name", "provider", "resolution", "url", "integration_status"):
                 if not source.get(key):
                     raise ValueError(f"{sid} is missing {key}")
             if urlparse(source["url"]).scheme != "https":
                 raise ValueError(f"{sid} source URL must use HTTPS")
-            expected_role = "primary" if index == 0 else "backup"
             if source.get("role") != expected_role:
                 raise ValueError(f"{sid} must have role={expected_role}")
-            if source.get("measurement_group") != module["measurement_group"]:
+            if expected_role != "context_only" and source.get("measurement_group") != module["measurement_group"]:
                 raise ValueError(f"{sid} is not compatible with measurement group {module['measurement_group']}")
             if source.get("automatic_substitution") is not False:
                 raise ValueError(f"{sid} must prohibit silent automatic substitution")
-        if len(module["backups"]) < 1:
-            raise ValueError(f"{module['id']} must define at least one backup")
-        if not module.get("quality_gate") or not module.get("scientific_limitations"):
-            raise ValueError(f"{module['id']} needs quality_gate and scientific_limitations")
+        if not module.get("quality_gate") or not module.get("scientific_limitations") or not module.get("backup_policy"):
+            raise ValueError(f"{module['id']} needs quality_gate, scientific_limitations and backup_policy")
     status = data.get("automation_status", {})
     for key in ("registry", "validation", "scheduled_provider_health", "cross_sensor_raster_ingestion", "automatic_fusion", "note"):
         if key not in status:
@@ -62,7 +63,7 @@ def validate(path: Path) -> dict:
 def main() -> int:
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("geography/source-registry.json")
     data = validate(path)
-    print(f"PASS: {len(data['modules'])} modules; {sum(1 + len(m['backups']) for m in data['modules'])} source records; no silent cross-variable substitution.")
+    print(f"PASS: {len(data['modules'])} modules; {sum(1 + len(m['backups']) + len(m.get('context_sources', [])) for m in data['modules'])} source records; no silent cross-variable substitution.")
     return 0
 
 if __name__ == "__main__":
