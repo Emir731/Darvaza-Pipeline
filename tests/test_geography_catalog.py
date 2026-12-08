@@ -17,7 +17,7 @@ def sample_catalog():
                 "display_note": (
                     "240 × 180 country-clipped mesh with roughly 5 km spacing; not a 30 m display; vertical display scale is 8×"
                     if module_id == "elevation-3d" else
-                    "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat; 1991–2020 reference climatology; not official station normals; at least 20 qualifying years; complete daily precipitation totals"
+                    "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat; 1991–2020 reference climatology; not official station normals; at least 20 qualifying years; complete daily records"
                     if module_id == "climate" else
                     "MODLAND QA-good (00); VI usefulness 0–1; five fixed city-centred 4 km × 4 km windows"
                     if module_id == "desertification" else
