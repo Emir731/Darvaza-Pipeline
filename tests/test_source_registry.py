@@ -9,9 +9,9 @@ def fixture():
     for mid in sorted(EXPECTED):
         modules.append({
             "id": mid, "measurement_group": "same-variable",
-            "primary": {"id": mid + "_P", "name": "Primary", "provider": "A", "resolution": "10 m", "url": "https://example.org/a", "role": "primary", "measurement_group": "same-variable", "automatic_substitution": False},
-            "backups": [{"id": mid + "_B", "name": "Backup", "provider": "B", "resolution": "20 m", "url": "https://example.org/b", "role": "backup", "measurement_group": "same-variable", "automatic_substitution": False}],
-            "quality_gate": "Check QA and dates", "scientific_limitations": "Not interchangeable without alignment."
+            "primary": {"id": mid + "_P", "name": "Primary", "provider": "A", "resolution": "10 m", "url": "https://example.org/a", "role": "primary", "measurement_group": "same-variable", "automatic_substitution": False, "integration_status": "connected_primary_layer"},
+            "backups": [{"id": mid + "_B", "name": "Backup", "provider": "B", "resolution": "20 m", "url": "https://example.org/b", "role": "backup", "measurement_group": "same-variable", "automatic_substitution": False, "integration_status": "candidate_not_yet_ingested_as_module_product"}],
+            "context_sources": [], "backup_policy": "Independent cross-check only.", "quality_gate": "Check QA and dates", "scientific_limitations": "Not interchangeable without alignment."
         })
     return {
         "schema_version": "1.0.0",
