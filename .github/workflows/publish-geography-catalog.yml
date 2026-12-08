@@ -65,12 +65,22 @@ jobs:
         run: |
           mkdir -p central-data/geography/assets
           base="https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/assets"
-          # The GitHub checkout contains a lightweight site snapshot. Restore the
-          # full canonical manifest before publishing geography-only changes.
-          curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors \
-            "https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/manifest.json?download=true" \
-            -o central-data/manifest.json
+          # The GitHub checkout contains a lightweight 182-row site snapshot.
+          # The canonical dataset manifest is much larger and must never be replaced
+          # by that snapshot during a geography-only publication.
+          canonical="https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/manifest.json?download=true"
+          curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$canonical" -o /tmp/manifest-main.json
+          observations="$(python -c 'import json; print(len(json.load(open("/tmp/manifest-main.json", encoding="utf-8"))["observations"]))')"
+          if [ "$observations" -lt 1000 ]; then
+            echo "Canonical main manifest is unexpectedly small ($observations); restoring the last known-good full archive."
+            curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors \
+              "https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/f634e6e9855e74cdbb86bd867d5be88d1a30b52d/manifest.json?download=true" \
+              -o central-data/manifest.json
+          else
+            cp /tmp/manifest-main.json central-data/manifest.json
+          fi
           python scripts/validate_manifest.py central-data/manifest.json
+          python -c 'import json; n=len(json.load(open("central-data/manifest.json", encoding="utf-8"))["observations"]); assert n >= 1000, f"Refusing to publish truncated canonical manifest: {n} observations"; print(f"Canonical manifest preserved: {n} observations")'
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-adm0.geojson?download=true" -o central-data/geography/assets/turkmenistan-adm0.geojson
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-waterways.geojson?download=true" -o central-data/geography/assets/turkmenistan-waterways.geojson
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/modis-vegetation-samples.json?download=true" -o central-data/geography/assets/modis-vegetation-samples.json
