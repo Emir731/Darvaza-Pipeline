@@ -22,9 +22,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: darvaza-discovery
-  # A newer full-archive or corrected pipeline run supersedes stale queued work.
-  cancel-in-progress: true
+  # Serialize all publishers that write the shared Hugging Face dataset.
+  group: darvaza-hf-dataset-publish
+  cancel-in-progress: false
 
 jobs:
   discover:
