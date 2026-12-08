@@ -2,15 +2,12 @@ name: Publish national geography catalogue
 # This workflow publishes the validated national catalogue and generated assets to Hugging Face.
 
 on:
-  push:
+  # Run after the satellite publisher finishes so both workflows never race
+  # while writing the shared Hugging Face dataset.
+  workflow_run:
+    workflows: ["Discover and publish satellite observations"]
+    types: [completed]
     branches: [main]
-    paths:
-      - ".github/workflows/publish-geography-catalog.yml"
-      - "scripts/sync_huggingface_dataset.py"
-      - "scripts/validate_geography_catalog.py"
-      - "scripts/build_national_waterways.py"
-      - "scripts/build_modis_vegetation_samples.py"
-      - "docs/geography-publication.md"
   workflow_dispatch:
   schedule:
     - cron: "31 8 * * 1"
