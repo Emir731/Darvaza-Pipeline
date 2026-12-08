@@ -3,6 +3,18 @@ name: Discover and publish satellite observations
 on:
   push:
     branches: [main, feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation]
+    paths:
+      - "config/**"
+      - "scripts/discover_scenes.py"
+      - "scripts/analyze_firms.py"
+      - "scripts/process_landsat.py"
+      - "scripts/process_landsat_pairs.py"
+      - "scripts/process_sentinel1_rtc.py"
+      - "scripts/segment_crater_candidates.py"
+      - "scripts/publish_*.py"
+      - "scripts/merge_processing.py"
+      - "scripts/sync_huggingface_dataset.py"
+      - "requirements.txt"
   workflow_dispatch:
     inputs:
       days_back:
