@@ -1,0 +1,388 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-08",
+  "policy": {
+    "principle": "Use independent sources for cross-checking; never silently substitute a different physical variable or resolution class.",
+    "fallback": "A backup may be used only when it measures the same variable with documented comparable semantics. Otherwise it is context-only.",
+    "disagreement": "Preserve every source observation, calculate differences only after spatial/temporal alignment, flag disagreement, and do not auto-average incompatible products.",
+    "missing_data": "Never fabricate, interpolate, or relabel missing observations as measured values.",
+    "provenance": [
+      "provider",
+      "mission_or_product",
+      "product_version",
+      "acquisition_or_reference_period",
+      "native_resolution",
+      "crs",
+      "quality_flags",
+      "licence",
+      "processing_version",
+      "retrieval_timestamp"
+    ]
+  },
+  "modules": [
+    [
+      "topography",
+      "elevation",
+      "Copernicus DEM GLO-30",
+      "ESA Copernicus",
+      "30 m DSM",
+      "https://copernicus-dem-30m.s3.amazonaws.com/readme.html",
+      [
+        [
+          "NASADEM_HGT",
+          "NASADEM",
+          "NASA / USGS",
+          "30 m elevation model",
+          "https://lpdaac.usgs.gov/products/nasadem_hgtv001/"
+        ],
+        [
+          "ALOS_AW3D30",
+          "ALOS World 3D 30m",
+          "JAXA",
+          "~30 m DSM",
+          "https://www.eorc.jaxa.jp/ALOS/en/aw3d30/"
+        ],
+        [
+          "FABDEM",
+          "Forest And Buildings removed DEM",
+          "University of Bristol",
+          "~30 m terrain-adjusted DEM",
+          "https://data.bris.ac.uk/data/dataset/s5hqmjcdj8yo2ibzi9b4ew3sn"
+        ]
+      ],
+      "Compare aligned elevations and terrain derivatives; do not average DSM and terrain-adjusted DTM products without a documented model."
+    ],
+    [
+      "desertification",
+      "vegetation-index",
+      "Landsat Collection 2 Level-2",
+      "USGS / NASA",
+      "30 m optical",
+      "https://www.usgs.gov/landsat-missions/landsat-collection-2",
+      [
+        [
+          "SENTINEL2_L2A",
+          "Sentinel-2 L2A",
+          "ESA / Copernicus",
+          "10–20 m optical",
+          "https://dataspace.copernicus.eu/"
+        ],
+        [
+          "MODIS_MOD13Q1",
+          "MODIS MOD13Q1",
+          "NASA",
+          "250 m vegetation index",
+          "https://lpdaac.usgs.gov/products/mod13q1v061/"
+        ]
+      ],
+      "Season-match observations and apply cloud, shadow, aerosol and product QA; MODIS is regional context, not a pixel-equivalent 30 m backup."
+    ],
+    [
+      "rivers",
+      "hydrography",
+      "HydroRIVERS / HydroBASINS",
+      "HydroSHEDS",
+      "Global vector network",
+      "https://www.hydrosheds.org/products",
+      [
+        [
+          "OSM_WATERWAYS",
+          "OpenStreetMap waterways",
+          "OpenStreetMap contributors",
+          "Community vector mapping",
+          "https://www.openstreetmap.org/copyright"
+        ],
+        [
+          "SENTINEL2_WATER",
+          "Sentinel-2 water observations",
+          "ESA / Copernicus",
+          "10 m optical observations",
+          "https://dataspace.copernicus.eu/"
+        ],
+        [
+          "SENTINEL1_WATER",
+          "Sentinel-1 SAR water observations",
+          "ESA / Copernicus",
+          "SAR observations",
+          "https://dataspace.copernicus.eu/"
+        ]
+      ],
+      "Vector hydrography and satellite-derived water detections are different products; imagery can validate presence/seasonality but cannot replace named river-network topology."
+    ],
+    [
+      "water",
+      "surface-water-and-storage",
+      "JRC Global Surface Water v1.5",
+      "EC JRC / Google",
+      "30 m Landsat-derived occurrence",
+      "https://global-surface-water.appspot.com/download",
+      [
+        [
+          "SENTINEL1_WATER",
+          "Sentinel-1 SAR water observations",
+          "ESA / Copernicus",
+          "SAR observations",
+          "https://dataspace.copernicus.eu/"
+        ],
+        [
+          "SENTINEL2_WATER",
+          "Sentinel-2 NDWI/MNDWI observations",
+          "ESA / Copernicus",
+          "10 m optical observations",
+          "https://dataspace.copernicus.eu/"
+        ],
+        [
+          "GRACE_FO",
+          "GRACE / GRACE-FO mascon",
+          "NASA JPL",
+          "Coarse monthly total-water-storage anomaly",
+          "https://grace.jpl.nasa.gov/data/get-data/"
+        ]
+      ],
+      "Surface-water extent and total terrestrial water storage are separate variables. GRACE is context-only and never a local groundwater-depth backup."
+    ],
+    [
+      "land-cover",
+      "land-cover-classification",
+      "ESA WorldCover 2021 v200",
+      "ESA",
+      "10 m classification",
+      "https://esa-worldcover.org/en/data-access",
+      [
+        [
+          "DYNAMIC_WORLD",
+          "Dynamic World",
+          "Google / World Resources Institute",
+          "10 m Sentinel-2-derived probabilities",
+          "https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_DYNAMICWORLD_V1"
+        ],
+        [
+          "MODIS_MCD12Q1",
+          "MODIS MCD12Q1",
+          "NASA",
+          "500 m annual classification",
+          "https://lpdaac.usgs.gov/products/mcd12q1v061/"
+        ]
+      ],
+      "Retain class legend and algorithm version; do not subtract different classification products as if their classes were identical."
+    ],
+    [
+      "geology",
+      "geological-mapping",
+      "Macrostrat integrated global geology",
+      "Macrostrat / University of Wisconsin",
+      "Multi-scale compiled map",
+      "https://macrostrat.org/docs/data-services",
+      [
+        [
+          "ONEGEOLOGY",
+          "OneGeology services",
+          "OneGeology / national geological agencies",
+          "Source-map-dependent scale",
+          "https://www.onegeology.org/"
+        ],
+        [
+          "GEM_FAULTS",
+          "GEM Global Active Faults",
+          "Global Earthquake Model",
+          "Regional/global fault vectors",
+          "https://github.com/GEMScienceTools/gem-global-active-faults"
+        ]
+      ],
+      "Remote sensing can identify surface proxies but cannot substitute for geological mapping or prove the absence of faults."
+    ],
+    [
+      "elevation-3d",
+      "elevation",
+      "Copernicus DEM GLO-30",
+      "ESA Copernicus",
+      "30 m DSM source; current national mesh ~2.5 km",
+      "https://copernicus-dem-30m.s3.amazonaws.com/readme.html",
+      [
+        [
+          "NASADEM_HGT",
+          "NASADEM",
+          "NASA / USGS",
+          "30 m elevation model",
+          "https://lpdaac.usgs.gov/products/nasadem_hgtv001/"
+        ],
+        [
+          "ALOS_AW3D30",
+          "ALOS World 3D 30m",
+          "JAXA",
+          "~30 m DSM",
+          "https://www.eorc.jaxa.jp/ALOS/en/aw3d30/"
+        ],
+        [
+          "FABDEM",
+          "Forest And Buildings removed DEM",
+          "University of Bristol",
+          "~30 m terrain-adjusted DEM",
+          "https://data.bris.ac.uk/data/dataset/s5hqmjcdj8yo2ibzi9b4ew3sn"
+        ]
+      ],
+      "A higher-resolution mesh must be sampled from native raster pixels. Align vertical datums and compare source-specific surfaces; never invent mountain peaks from visual imagery."
+    ],
+    [
+      "caspian-coast",
+      "shoreline-water-boundary",
+      "Landsat Collection 2 Level-2",
+      "USGS / NASA",
+      "30 m optical",
+      "https://www.usgs.gov/landsat-missions/landsat-collection-2",
+      [
+        [
+          "SENTINEL2_L2A",
+          "Sentinel-2 L2A",
+          "ESA / Copernicus",
+          "10 m optical",
+          "https://dataspace.copernicus.eu/"
+        ],
+        [
+          "SENTINEL1_GRD",
+          "Sentinel-1 GRD / RTC",
+          "ESA / Copernicus",
+          "SAR; acquisition-dependent",
+          "https://dataspace.copernicus.eu/"
+        ],
+        [
+          "JRC_GSW",
+          "JRC Global Surface Water v1.5",
+          "EC JRC / Google",
+          "30 m historical occurrence",
+          "https://global-surface-water.appspot.com/"
+        ]
+      ],
+      "Match season and water level where possible; water masks are not automatically survey-grade shorelines. Record acquisition dates and georegistration error."
+    ],
+    [
+      "climate",
+      "climate-and-precipitation",
+      "ERA5-Land",
+      "ECMWF / Copernicus C3S",
+      "~9 km reanalysis",
+      "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land",
+      [
+        [
+          "ERA5",
+          "ERA5 reanalysis",
+          "ECMWF / Copernicus C3S",
+          "~25 km reanalysis",
+          "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels"
+        ],
+        [
+          "GPM_IMERG",
+          "GPM IMERG",
+          "NASA",
+          "~0.1° satellite precipitation",
+          "https://gpm.nasa.gov/data/imerg"
+        ],
+        [
+          "CHIRPS",
+          "CHIRPS precipitation",
+          "Climate Hazards Center",
+          "~0.05° satellite/station blend",
+          "https://www.chc.ucsb.edu/data/chirps"
+        ]
+      ],
+      "Reanalysis, satellite precipitation and station blends have different error structures; compare monthly totals and do not label gridded estimates as station observations."
+    ],
+    [
+      "change-detection",
+      "surface-change",
+      "Landsat Collection 2 Level-2",
+      "USGS / NASA",
+      "30 m optical",
+      "https://www.usgs.gov/landsat-missions/landsat-collection-2",
+      [
+        [
+          "SENTINEL1_GRD",
+          "Sentinel-1 GRD / RTC",
+          "ESA / Copernicus",
+          "SAR; acquisition-dependent",
+          "https://dataspace.copernicus.eu/"
+        ],
+        [
+          "SENTINEL2_L2A",
+          "Sentinel-2 L2A",
+          "ESA / Copernicus",
+          "10–20 m optical",
+          "https://dataspace.copernicus.eu/"
+        ],
+        [
+          "MODIS_MOD13Q1",
+          "MODIS MOD13Q1",
+          "NASA",
+          "250 m vegetation index",
+          "https://lpdaac.usgs.gov/products/mod13q1v061/"
+        ]
+      ],
+      "Only compare co-registered, season-matched observations with sensor-specific QA; optical indices and SAR backscatter are complementary, not interchangeable."
+    ],
+    [
+      "temperature",
+      "land-surface-temperature",
+      "Landsat Collection 2 Level-2 ST",
+      "USGS / NASA",
+      "Delivered 30 m grid; effective thermal resolution coarser",
+      "https://www.usgs.gov/landsat-missions/landsat-collection-2",
+      [
+        [
+          "MODIS_LST",
+          "MODIS land-surface temperature",
+          "NASA",
+          "~1 km",
+          "https://modis.gsfc.nasa.gov/data/dataprod/mod11.php"
+        ],
+        [
+          "VIIRS_LST",
+          "VIIRS land-surface temperature",
+          "NASA / NOAA",
+          "~750 m class",
+          "https://www.earthdata.nasa.gov/data/catalog/lpcloud-vnp21a1d-002"
+        ]
+      ],
+      "Compare clear-sky land-surface temperature only after overpass-time and emissivity considerations; none is crater flame or subsurface temperature."
+    ],
+    [
+      "darvaza",
+      "crater-observation",
+      "Landsat Collection 2 Level-2",
+      "USGS / NASA",
+      "30 m optical; thermal product coarser effective resolution",
+      "https://www.usgs.gov/landsat-missions/landsat-collection-2",
+      [
+        [
+          "SENTINEL1_RTC",
+          "Sentinel-1 RTC",
+          "ESA / Copernicus / Planetary Computer",
+          "SAR backscatter",
+          "https://planetarycomputer.microsoft.com/dataset/sentinel-1-rtc"
+        ],
+        [
+          "SENTINEL2_L2A",
+          "Sentinel-2 L2A",
+          "ESA / Copernicus",
+          "10–20 m optical",
+          "https://dataspace.copernicus.eu/"
+        ],
+        [
+          "VIIRS_FIRMS",
+          "VIIRS active-fire detections",
+          "NASA FIRMS",
+          "Point detections; sensor footprint varies",
+          "https://firms.modaps.eosdis.nasa.gov/"
+        ]
+      ],
+      "Optical, SAR, thermal and active-fire detections measure different signals. Preserve each product independently; FIRMS points are not crater-temperature rasters."
+    ]
+  ],
+  "automation_status": {
+    "registry": "implemented_in_this_change",
+    "validation": "implemented_in_this_change",
+    "scheduled_provider_health": "not_implemented",
+    "cross_sensor_raster_ingestion": "not_implemented",
+    "automatic_fusion": "not_implemented",
+    "note": "This registry defines scientifically compatible source roles and validation gates. It does not claim that every listed backup has already been downloaded, processed, or fused."
+  }
+}
