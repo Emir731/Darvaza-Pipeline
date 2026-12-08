@@ -25,8 +25,8 @@ def validate(path: Path) -> dict:
     ids = [m.get("id") for m in modules]
     if len(ids) != len(set(ids)) or set(ids) != EXPECTED:
         raise ValueError("registry must contain exactly the 12 unique Darvaza geography modules")
-    seen_sources = set()
     for module in modules:
+        seen_sources = set()
         if not module.get("measurement_group") or not module.get("primary") or not isinstance(module.get("backups"), list) or not module["backups"]:
             raise ValueError(f"{module.get('id')} needs a measurement_group, primary, and at least one backup")
         records = [module["primary"], *module["backups"]]
