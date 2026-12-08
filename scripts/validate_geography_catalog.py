@@ -122,9 +122,11 @@ def validate(path: Path) -> dict:
                 raise ValueError(f"{item.get('id')} dataset URL must use HTTPS")
     elevation = next(item for item in modules if item.get("id") == "elevation-3d")
     elevation_note = elevation.get("display_note", "")
-    for phrase in ("1,296 elevation points", "36 × 36 grid", "24–37 km apart", "not a 90 m-resolution surface"):
+    for phrase in ("240 × 180", "roughly 5 km spacing", "not a 30 m display", "vertical display scale is 8×"):
         if phrase not in elevation_note:
-            raise ValueError(f"elevation-3d display_note must include current mesh provenance: {phrase}")
+            raise ValueError(f"elevation-3d display_note must include current Copernicus mesh provenance: {phrase}")
+    if "36 × 36" in elevation_note or "1,296 elevation points" in elevation_note:
+        raise ValueError("elevation-3d display_note contains stale coarse-grid metadata")
     if "100-point" in elevation_note or "100 coordinate points" in elevation_note:
         raise ValueError("elevation-3d display_note contains stale 100-point sampling metadata")
 
@@ -135,7 +137,7 @@ def validate(path: Path) -> dict:
     if "World_Hillshade/MapServer" not in hillshade.get("url", ""):
         raise ValueError("topography dataset URL must identify the live Esri World Hillshade service")
     topography_note = topography.get("display_note", "")
-    for phrase in ("not a numeric DEM", "Copernicus DEM GLO-30 raster processing is not integrated", "coarse sampled slope summary is not a 90 m slope map"):
+    for phrase in ("not a numeric DEM", "Copernicus DEM raster processing is not part of this hillshade layer", "not a 30 m slope map"):
         if phrase not in topography_note:
             raise ValueError(f"topography display_note must distinguish live hillshade from DEM/slope products: {phrase}")
 
@@ -151,7 +153,7 @@ def validate(path: Path) -> dict:
 
     climate = next(item for item in modules if item.get("id") == "climate")
     climate_note = climate.get("display_note", "")
-    for phrase in ("five cities", "Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat", "1991–2020 reference climatology", "not official station normals", "at least 20 qualifying years", "complete daily precipitation totals"):
+    for phrase in ("five cities", "Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat", "1991–2020 reference climatology", "not official station normals", "at least 20 qualifying years", "complete daily records"):
         if phrase not in climate_note:
             raise ValueError(f"climate display_note must document five-city coverage: {phrase}")
     return data
