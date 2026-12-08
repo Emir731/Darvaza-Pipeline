@@ -176,7 +176,7 @@ class GeographyCatalogTests(unittest.TestCase):
         elevation = next(item for item in data["modules"] if item["id"] == "elevation-3d")
         elevation["display_note"] = "Interactive 100-point preview using a 90 m DEM."
         with tempfile.TemporaryDirectory() as folder:
-            with self.assertRaisesRegex(ValueError, "current mesh provenance"):
+            with self.assertRaisesRegex(ValueError, "current Copernicus mesh provenance"):
                 validate(self.write_catalog(data, folder))
 
     def test_topography_rejects_an_unconnected_copernicus_dem_as_the_live_layer(self):
