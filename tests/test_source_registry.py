@@ -52,7 +52,7 @@ class SourceRegistryTests(unittest.TestCase):
     def test_rejects_missing_backup(self):
         data = fixture()
         data["modules"][0]["backups"] = []
-        with self.assertRaisesRegex(ValueError, "at least one backup"):
+        with self.assertRaisesRegex(ValueError, "has no compatible backup"):
             self.run_validate(data)
 
 if __name__ == "__main__":
