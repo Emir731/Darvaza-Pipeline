@@ -88,6 +88,12 @@ jobs:
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-adm0.geojson?download=true" -o central-data/geography/assets/turkmenistan-adm0.geojson
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-waterways.geojson?download=true" -o central-data/geography/assets/turkmenistan-waterways.geojson
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/modis-vegetation-samples.json?download=true" -o central-data/geography/assets/modis-vegetation-samples.json
+      - name: Check registered source provider endpoints
+        continue-on-error: true
+        run: |
+          python scripts/check_source_providers.py \
+            --registry central-data/geography/source-registry.json \
+            --output central-data/geography/source-provider-health.json || echo "Some source URLs are degraded or restricted; the health report is retained and published."
       - name: Build national waterways extract
         if: steps.refresh.outputs.waterways == 'true'
         run: python scripts/build_national_waterways.py --output central-data/geography/assets
