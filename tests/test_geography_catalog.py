@@ -15,7 +15,7 @@ def sample_catalog():
                 "name": module_id,
                 "summary": "Test module summary",
                 "display_note": (
-                    "240 × 180 country-clipped mesh with roughly 5 km spacing; not a 30 m display; vertical display scale is 8×"
+                    "480 × 360 country-clipped mesh with roughly 2.5 km spacing; not a 30 m display; vertical display scale is 8×"
                     if module_id == "elevation-3d" else
                     "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat; 1991–2020 reference climatology; not official station normals; at least 20 qualifying years; complete daily records"
                     if module_id == "climate" else
