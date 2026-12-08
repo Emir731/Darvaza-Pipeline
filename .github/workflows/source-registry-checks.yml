@@ -1,0 +1,35 @@
+name: Multi-source resilience registry checks
+
+on:
+  push:
+    branches: ['feature/**']
+    paths:
+      - "geography/source-registry.json"
+      - "scripts/validate_source_registry.py"
+      - "tests/test_source_registry.py"
+      - ".github/workflows/source-registry-checks.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "geography/source-registry.json"
+      - "scripts/validate_source_registry.py"
+      - "tests/test_source_registry.py"
+      - ".github/workflows/source-registry-checks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate 12-module multi-source registry
+        run: python scripts/validate_source_registry.py geography/source-registry.json
+      - name: Run registry unit tests
+        run: python -m unittest tests.test_source_registry -v
