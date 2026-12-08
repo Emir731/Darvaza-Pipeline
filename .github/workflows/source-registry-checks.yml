@@ -32,4 +32,4 @@ jobs:
       - name: Validate 12-module multi-source registry
         run: python scripts/validate_source_registry.py geography/source-registry.json
       - name: Run registry unit tests
-        run: python -m unittest tests.test_source_registry -v
+        run: python -m unittest discover -s tests -p 'test_source_registry.py' -v
