@@ -102,6 +102,10 @@ def validate(path: Path) -> dict:
             actual_backups = [source.get("id") for source in strategy.get("backups", [])]
             if actual_backups != expected_backups:
                 raise ValueError(f"{item['id']} backup sources do not match the source registry")
+            expected_context = [source.get("id") for source in source_record.get("context_sources", [])]
+            actual_context = [source.get("id") for source in strategy.get("context_sources", [])]
+            if actual_context != expected_context:
+                raise ValueError(f"{item['id']} context-only sources do not match the source registry")
             if strategy.get("automatic_substitution") is not False:
                 raise ValueError(f"{item['id']} must prohibit automatic source substitution")
     strategy_policy = data.get("source_strategy_policy")
