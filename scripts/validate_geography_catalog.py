@@ -90,6 +90,33 @@ def validate(path: Path) -> dict:
         if set(registry_by_id) != EXPECTED_IDS or len(registry_modules) != len(EXPECTED_IDS):
             raise ValueError("source registry must contain exactly the 12 public geography modules")
         for item in modules:
+            strategy = item.get("source_strategy")
+            source_record = registry_by_id.get(item["id"])
+            if not isinstance(strategy, dict) or not source_record:
+                raise ValueError(f"{item['id']} is missing its source strategy")
+            if strategy.get("measurement_group") != source_record.get("measurement_group"):
+                raise ValueError(f"{item['id']} measurement group does not match the source registry")
+            if strategy.get("primary", {}).get("id") != source_record.get("primary", {}).get("id"):
+                raise ValueError(f"{item['id']} primary source does not match the source registry")
+            expected_backups = [source.get("id") for source in source_record.get("backups", [])]
+            actual_backups = [source.get("id") for source in strategy.get("backups", [])]
+            if actual_backups != expected_backups:
+                raise ValueError(f"{item['id']} backup sources do not match the source registry")
+            if strategy.get("automatic_substitution") is not False:
+                raise ValueError(f"{item['id']} must prohibit automatic source substitution")
+    strategy_policy = data.get("source_strategy_policy")
+    if strategy_policy is not None:
+        registry_path = path.parent / "source-registry.json"
+        if not registry_path.is_file():
+            raise ValueError("catalogue declares source_strategy_policy but geography/source-registry.json is missing")
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        if registry.get("schema_version") != "1.0.0":
+            raise ValueError("source registry schema_version must be 1.0.0")
+        registry_modules = registry.get("modules", [])
+        registry_by_id = {item.get("id"): item for item in registry_modules}
+        if set(registry_by_id) != EXPECTED_IDS or len(registry_modules) != len(EXPECTED_IDS):
+            raise ValueError("source registry must contain exactly the 12 public geography modules")
+        for item in modules:
             source_strategy = item.get("source_strategy")
             source_record = registry_by_id.get(item["id"])
             if not isinstance(source_strategy, dict) or not source_record:
