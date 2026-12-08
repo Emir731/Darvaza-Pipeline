@@ -180,7 +180,7 @@ def validate(path: Path) -> dict:
                 raise ValueError(f"{item.get('id')} dataset URL must use HTTPS")
     elevation = next(item for item in modules if item.get("id") == "elevation-3d")
     elevation_note = elevation.get("display_note", "")
-    for phrase in ("240 × 180", "roughly 5 km spacing", "not a 30 m display", "vertical display scale is 8×"):
+    for phrase in ("480 × 360", "roughly 2.5 km spacing", "not a 30 m display", "vertical display scale is 8×"):
         if phrase not in elevation_note:
             raise ValueError(f"elevation-3d display_note must include current Copernicus mesh provenance: {phrase}")
     if "36 × 36" in elevation_note or "1,296 elevation points" in elevation_note:
