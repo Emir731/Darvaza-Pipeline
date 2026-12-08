@@ -631,9 +631,9 @@
   "automation_status": {
     "registry": "implemented_in_this_change",
     "validation": "implemented_in_this_change",
-    "scheduled_provider_health": "not_implemented",
+    "scheduled_provider_health": "implemented_weekly_and_manual",
     "cross_sensor_raster_ingestion": "not_implemented",
     "automatic_fusion": "not_implemented",
-    "note": "This registry defines scientifically compatible source roles and validation gates. It does not claim that every listed backup has already been downloaded, processed, or fused."
+    "note": "Registry, consistency validation, and weekly/manual URL reachability monitoring are implemented. The health report checks metadata/service URL reachability only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed."
   }
 }
