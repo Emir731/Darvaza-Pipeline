@@ -124,7 +124,7 @@ def validate(path: Path) -> dict:
     elevation_note = elevation.get("display_note", "")
     for phrase in ("240 × 180", "roughly 5 km spacing", "not a 30 m display", "vertical display scale is 8×"):
         if phrase not in elevation_note:
-            raise ValueError(f"elevation-3d display_note must include current Copernicus mesh provenance: {phrase}")
+            raise ValueError(f"elevation-3d display_note must include current mesh provenance from Copernicus: {phrase}")
     if "36 × 36" in elevation_note or "1,296 elevation points" in elevation_note:
         raise ValueError("elevation-3d display_note contains stale coarse-grid metadata")
     if "100-point" in elevation_note or "100 coordinate points" in elevation_note:
