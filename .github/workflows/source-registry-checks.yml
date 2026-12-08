@@ -2,7 +2,7 @@ name: Multi-source resilience registry checks
 
 on:
   push:
-    branches: ['feature/**']
+    branches: [main, 'feature/**']
     paths:
       - "geography/source-registry.json"
       - "scripts/validate_source_registry.py"
