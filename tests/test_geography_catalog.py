@@ -21,7 +21,7 @@ def sample_catalog():
                     if module_id == "climate" else
                     "MODLAND QA-good (00); VI usefulness 0–1; five fixed city-centred 4 km × 4 km windows"
                     if module_id == "desertification" else
-                    "Esri World Hillshade is not a numeric DEM; Copernicus DEM GLO-30 raster processing is not integrated; coarse sampled slope summary is not a 90 m slope map"
+                    "Esri World Hillshade is not a numeric DEM; Copernicus DEM raster processing is not part of this hillshade layer; it is not a 30 m display or a 30 m slope map."
                     if module_id == "topography" else "Test method note"
                 ),
                 "status": "planned",
