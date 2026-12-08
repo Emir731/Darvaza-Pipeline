@@ -634,6 +634,7 @@
     "scheduled_provider_health": "implemented_weekly_and_manual",
     "cross_sensor_raster_ingestion": "not_implemented",
     "automatic_fusion": "not_implemented",
-    "note": "Registry, consistency validation, and weekly/manual URL reachability monitoring are implemented. The health report checks metadata/service URL reachability only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed."
+    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed.",
+    "provider_health_report": "geography/source-provider-health.json"
   }
 }
