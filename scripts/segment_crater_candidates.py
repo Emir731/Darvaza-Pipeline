@@ -230,6 +230,8 @@ def process(item):
       "candidates":candidates}
 
 def main():
+    # Create the report directory even when no scenes are found or every scene is rejected.
+    OUT.mkdir(parents=True, exist_ok=True)
     end=datetime.now(timezone.utc); start=end-timedelta(days=DAYS_BACK)
     catalog=Client.open(CATALOG,modifier=planetary_computer.sign_inplace)
     search=catalog.search(collections=["sentinel-2-l2a"],bbox=BBOX,datetime=f"{start.date()}/{end.date()}",
