@@ -19,8 +19,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: turkmenistan-geography-catalogue
-  cancel-in-progress: true
+  # Serialize geography and satellite publishers because both update the same dataset.
+  group: darvaza-hf-dataset-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -64,6 +65,12 @@ jobs:
         run: |
           mkdir -p central-data/geography/assets
           base="https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/assets"
+          # The GitHub checkout contains a lightweight site snapshot. Restore the
+          # full canonical manifest before publishing geography-only changes.
+          curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors \
+            "https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/manifest.json?download=true" \
+            -o central-data/manifest.json
+          python scripts/validate_manifest.py central-data/manifest.json
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-adm0.geojson?download=true" -o central-data/geography/assets/turkmenistan-adm0.geojson
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-waterways.geojson?download=true" -o central-data/geography/assets/turkmenistan-waterways.geojson
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/modis-vegetation-samples.json?download=true" -o central-data/geography/assets/modis-vegetation-samples.json
