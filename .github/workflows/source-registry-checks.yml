@@ -6,6 +6,8 @@ on:
     paths:
       - "geography/source-registry.json"
       - "scripts/validate_source_registry.py"
+      - "scripts/validate_geography_catalog.py"
+      - "geography/catalog.json"
       - "tests/test_source_registry.py"
       - ".github/workflows/source-registry-checks.yml"
   pull_request:
