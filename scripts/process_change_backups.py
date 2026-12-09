@@ -21,7 +21,7 @@ def item_date(item):
  raw=item.properties.get("datetime") or item.properties.get("start_datetime")
  if raw:
   return datetime.fromisoformat(raw.replace("Z","+00:00"))
- m=re.search(r"\\.A(\\d{4})(\\d{3})\\.",item.id)
+ m=re.search(r"\.A(\d{4})(\d{3})\.",item.id)
  if m: return datetime.strptime(m.group(1)+m.group(2),"%Y%j").replace(tzinfo=timezone.utc)
  raise ValueError(f"Cannot determine MODIS composite date: {item.id}")
 def clip(asset,geom):
@@ -46,7 +46,8 @@ def main():
   iid=it.id; platform=str(it.properties.get("platform","")).lower()
   kind="aqua" if iid.startswith("MYD13Q1") or platform=="aqua" else "terra" if iid.startswith("MOD13Q1") or platform=="terra" else ""
   if not kind or not {"250m_16_days_NDVI","250m_16_days_pixel_reliability"}.issubset(it.assets): continue
-  key=(kind,iid.replace("MYD13Q1","").replace("MOD13Q1",""))
+  tile_match=re.search(r"\.A\d{7}\.(h\d{2}v\d{2})\.",iid)
+  key=(kind,tile_match.group(1)) if tile_match else (kind,iid)
   if key in seen: continue
   seen.add(key); selected.append((it,kind))
   if sum(k=="terra" for _,k in selected)>=16 and sum(k=="aqua" for _,k in selected)>=16: break
@@ -59,21 +60,28 @@ def main():
    mask=np.ma.getmaskarray(ndvi)|np.ma.getmaskarray(qa)
    good=(q==0)&(~mask)&(raw>-2000)&(raw<=10000)
    values=np.full(raw.shape,np.nan,dtype=np.float32); values[good]=raw[good]*0.0001
-   if good.mean()<0.03: raise ValueError(f"Only {good.mean():.1%} reliable pixels")
+   country_pixels=int((~mask).sum())
+   reliable_fraction=float(good.sum()/country_pixels) if country_pixels else 0.0
+   if reliable_fraction<0.03: raise ValueError(f"Only {reliable_fraction:.1%} reliable pixels inside country geometry")
    stem=item.id.replace("/","_"); out=OUT/f"{kind}/{stem}_ndvi.tif"
    write_cog(values,transform,crs,out,{"source":"MODIS/061","platform":kind,"product":"16_day_NDVI","units":"unitless","scale":"DN*0.0001","qa":"pixel_reliability == 0 (good data)","scene_id":item.id,"composite_date":item_date(item).date().isoformat()})
-   row={"scene_id":item.id,"platform":kind,"date":item.datetime.date().isoformat(),"collection":"modis-13Q1-061","native_resolution_m":250,"output":str(out.relative_to(OUT)),"valid_pixels":int(good.sum()),"valid_fraction":round(float(good.mean()),4),"median_ndvi":round(float(np.nanmedian(values)),4),"crs":crs.to_string()}
-   results.append(row); arrays[(kind,item.id.replace("MYD13Q1","").replace("MOD13Q1",""))]=(values,transform,crs,row)
+   row={"scene_id":item.id,"platform":kind,"date":item_date(item).date().isoformat(),"collection":"modis-13Q1-061","native_resolution_m":250,"output":str(out.relative_to(OUT)),"valid_pixels":int(good.sum()),"valid_fraction":round(reliable_fraction,4),"median_ndvi":round(float(np.nanmedian(values)),4),"crs":crs.to_string()}
+   results.append(row); tile_match=re.search(r"\.A\d{7}\.(h\d{2}v\d{2})\.",item.id)
+   tile_key=tile_match.group(1) if tile_match else item.id
+   arrays.setdefault(kind,[]).append((tile_key,item_date(item),values,transform,crs,row))
   except Exception as e: print(f"SKIP {item.id}: {type(e).__name__}: {e}")
- pairs=[]; terra={k:v for (p,k),v in arrays.items() if p=="terra"}; aqua={k:v for (p,k),v in arrays.items() if p=="aqua"}
- for key,t in terra.items():
-  if key not in aqua: continue
-  a,at,ac,ar=t; b,bt,bc,br=aqua[key]; aligned=np.full(a.shape,np.nan,dtype=np.float32)
-  reproject(b,aligned,src_transform=bt,src_crs=bc,dst_transform=at,dst_crs=ac,src_nodata=np.nan,dst_nodata=np.nan,resampling=Resampling.bilinear)
-  ok=np.isfinite(a)&np.isfinite(aligned)
+ pairs=[]
+ terra=arrays.get("terra",[]); aqua=arrays.get("aqua",[])
+ for tile_key,td,ta,ttrans,tcrs,tr in terra:
+  candidates=[x for x in aqua if x[0]==tile_key and abs((x[1]-td).days)<=16]
+  if not candidates: continue
+  _,ad,ab,atrans,acrs,ar=min(candidates,key=lambda x:abs((x[1]-td).days))
+  aligned=np.full(ta.shape,np.nan,dtype=np.float32)
+  reproject(ab,aligned,src_transform=atrans,src_crs=acrs,dst_transform=ttrans,dst_crs=tcrs,src_nodata=np.nan,dst_nodata=np.nan,resampling=Resampling.bilinear)
+  ok=np.isfinite(ta)&np.isfinite(aligned)
   if ok.sum()<100: continue
-  delta=aligned[ok]-a[ok]
-  pairs.append({"tile_key":key,"terra_date":ar["date"],"aqua_date":br["date"],"overlap_pixels":int(ok.sum()),"aqua_minus_terra_bias":round(float(delta.mean()),5),"mae":round(float(np.abs(delta).mean()),5),"rmse":round(float(np.sqrt(np.mean(delta**2))),5),"median_abs_difference":round(float(np.median(np.abs(delta))),5)})
+  delta=aligned[ok]-ta[ok]
+  pairs.append({"tile_key":tile_key,"terra_date":tr["date"],"aqua_date":ar["date"],"date_difference_days":abs((ad-td).days),"overlap_pixels":int(ok.sum()),"aqua_minus_terra_bias":round(float(delta.mean()),5),"mae":round(float(np.abs(delta).mean()),5),"rmse":round(float(np.sqrt(np.mean(delta**2))),5),"median_abs_difference":round(float(np.median(np.abs(delta))),5)})
  report={"schema_version":"1.0.0","module_id":"change-detection","generated_at":now.isoformat(),"status":"processed_and_compared_review_pending" if results else "no_valid_products",
   "primary":"MODIS Terra MOD13Q1 16-day NDVI (250 m)","backup":"MODIS Aqua MYD13Q1 16-day NDVI (250 m), same product family",
   "processed_composites":len(results),"platform_counts":{"terra":sum(x["platform"]=="terra" for x in results),"aqua":sum(x["platform"]=="aqua" for x in results)},
