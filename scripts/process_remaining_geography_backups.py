@@ -280,7 +280,7 @@ def jrc_monthly_reference(aoi,transform,width,height,inside,out_dir,year=2024,mo
     ref=np.full((height,width),np.nan,dtype=np.float32); used=[]
     for lon,lat in tiles:
         lonlabel=f"{lon}E" if lon>=0 else f"{abs(lon)}W"
-        latlabel=f"{lat+10}N" if lat>=0 else f"{abs(lat)}S"
+        latlabel=f"{lat}N" if lat>=0 else f"{abs(lat)}S"
         # tile naming is NW corner, so lat is the southern edge here
         tile=f"{lonlabel}_{latlabel}"
         url=f"https://data.source.coop/epoch/jrc-global-surface-water-monthly/v1_5/{year}/{year}_{month:02d}/monthlyhistory_{tile}_v1_5_{year}_{month:02d}.tif"
