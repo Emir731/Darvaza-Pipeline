@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: darvaza-hf-dataset-publish
+  group: darvaza-module-backups-hf-publish
   cancel-in-progress: false
 
 jobs:
@@ -96,14 +96,26 @@ jobs:
           import os
           from huggingface_hub import HfApi
           api = HfApi(token=os.environ["HF_TOKEN"])
-          api.upload_folder(
-              folder_path="build/module-backups",
-              path_in_repo="geography/backups",
-              repo_id="drake31/darvaza-watch-data",
-              repo_type="dataset",
-              commit_message="data: publish climate temperature change and Darvaza backup products",
-              allow_patterns=["*.tif", "*.json", "*.png"],
-          )
+          import time
+          last_error = None
+          for attempt in range(1, 4):
+              try:
+                  api.upload_folder(
+                      folder_path="build/module-backups",
+                      path_in_repo="geography/backups",
+                      repo_id="drake31/darvaza-watch-data",
+                      repo_type="dataset",
+                      commit_message="data: publish climate temperature change and Darvaza backup products",
+                      allow_patterns=["*.tif", "*.json", "*.png"],
+                  )
+                  print("Published all module backup products.")
+                  break
+              except Exception as exc:
+                  last_error = exc
+                  if attempt == 3:
+                      raise
+                  print(f"HF publication attempt {attempt} failed: {exc}; retrying.")
+                  time.sleep(8 * attempt)
           PY
       - name: Record published QA summary
         run: |
