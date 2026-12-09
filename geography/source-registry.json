@@ -331,7 +331,7 @@
         "id": "COPERNICUS_DEM_GLO30",
         "name": "Copernicus DEM GLO-30 public COG",
         "provider": "ESA Copernicus / AWS Open Data",
-        "resolution": "30 m source raster; current 480 × 360 national mesh ~2.5 km",
+        "resolution": "30 m source raster; national overview mesh 720 × 540 (~1.65 km)",
         "url": "https://copernicus-dem-30m.s3.amazonaws.com/readme.html",
         "role": "primary",
         "measurement_group": "elevation-model",
@@ -348,7 +348,16 @@
           "role": "backup",
           "measurement_group": "elevation-model",
           "automatic_substitution": false,
-          "integration_status": "candidate_not_yet_ingested_as_module_product"
+          "integration_status": "downloaded_processed_full_national_coverage_2026-12-09",
+          "processing": {
+            "workflow_run": 48338840084,
+            "report_path": "geography/backups/elevation-3d/report.json",
+            "raster_path": "geography/backups/elevation-3d/nasadem.tif",
+            "coverage_fraction": 1,
+            "processed_items": 76,
+            "comparison": "computed_on_common_720x540_grid; vertical datum and DSM/DTM semantics still require review",
+            "publication": "Hugging Face upload_folder step completed successfully in workflow; public listing not independently inspected"
+          }
         },
         {
           "id": "ALOS_AW3D30",
@@ -359,7 +368,16 @@
           "role": "backup",
           "measurement_group": "elevation-model",
           "automatic_substitution": false,
-          "integration_status": "candidate_not_yet_ingested_as_module_product"
+          "integration_status": "downloaded_processed_full_national_coverage_2026-12-09",
+          "processing": {
+            "workflow_run": 48338840084,
+            "report_path": "geography/backups/elevation-3d/report.json",
+            "raster_path": "geography/backups/elevation-3d/alos-dem.tif",
+            "coverage_fraction": 1,
+            "processed_items": 76,
+            "comparison": "computed_on_common_720x540_grid; vertical datum and DSM/DTM semantics still require review",
+            "publication": "Hugging Face upload_folder step completed successfully in workflow; public listing not independently inspected"
+          }
         },
         {
           "id": "FABDEM",
@@ -632,9 +650,9 @@
     "registry": "implemented_in_this_change",
     "validation": "implemented_in_this_change",
     "scheduled_provider_health": "implemented_weekly_and_manual",
-    "cross_sensor_raster_ingestion": "not_implemented",
+    "cross_sensor_raster_ingestion": "partially_implemented_elevation_3d_only",
     "automatic_fusion": "not_implemented",
-    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed.",
+    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed. A real download/process/compare/publish workflow now exists for the elevation-3d module: Copernicus DEM primary plus NASADEM and ALOS World 3D backups, each covering the full national grid in the 2026-12-09 run. This does not complete the other 11 modules; vertical datum and DSM/DTM semantics still require review, and no automatic fusion is enabled.",
     "provider_health_report": "geography/source-provider-health.json"
   }
 }
