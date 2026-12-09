@@ -268,10 +268,25 @@ def process_landcover(boundary):
         outputs.append({"role":role,"collection":collection,"status":"downloaded_processed","item_count":len(used),"item_ids":used[:100],"source_crs":sorted(set(str(x) for x in crs_seen)),"valid_pixels":int(valid.sum()),"coverage_fraction":round(float(valid.sum()/inside.sum()),4),"class_pixel_counts":hist,"cog":out_file.name})
     comparison={"status":"not_comparable","reason":"One or both categorical sources were unavailable"}
     if "primary" in arrays and "backup" in arrays:
-        # Compare native legend code maps only as a confusion table; do not pretend class codes match.
-        # Store raw legend codes and provide class-area distributions separately.
         p=arrays["primary"]; b=arrays["backup"]; ok=inside&np.isfinite(p)&np.isfinite(b)
-        comparison={"status":"raw_code_confusion_not_semantically_interpreted","overlap_pixels":int(ok.sum()),"warning":"ESA WorldCover and IO LULC use different class legends; equal numeric codes do not imply equal classes. A documented crosswalk is required before agreement scoring."}
+        # Explicit broad crosswalk. These groups are approximate and intentionally
+        # avoid claiming detailed class equivalence between the two classifiers.
+        wc_map={10:2,20:2,95:2,30:3,100:3,40:4,50:5,60:6,70:7,80:1,90:8}
+        io_map={1:1,2:2,11:3,5:4,7:5,8:6,9:7,4:8}
+        pc=np.full(p.shape,-1,dtype=np.int16); bc=np.full(b.shape,-1,dtype=np.int16)
+        for src,dst in wc_map.items(): pc[p==src]=dst
+        for src,dst in io_map.items(): bc[b==src]=dst
+        ok &= (pc>0)&(bc>0)
+        labels={1:"water",2:"woody_cover",3:"herbaceous_cover",4:"cropland",5:"built_up",6:"bare_or_sparse",7:"snow_ice",8:"wetland"}
+        confusion={}
+        for a in sorted(labels):
+            confusion[labels[a]]={}
+            for z in sorted(labels):
+                confusion[labels[a]][labels[z]]=int(((pc==a)&(bc==z)&ok).sum())
+        pshare={labels[k]:round(100*float(((pc==k)&ok).sum())/max(1,int(ok.sum())),2) for k in labels}
+        bshare={labels[k]:round(100*float(((bc==k)&ok).sum())/max(1,int(ok.sum())),2) for k in labels}
+        agree=int(((pc==bc)&ok).sum())
+        comparison={"status":"compared_after_documented_broad_class_crosswalk","overlap_pixels":int(ok.sum()),"broad_class_agreement_pct":round(100*agree/max(1,int(ok.sum())),2),"worldcover_area_share_pct":pshare,"io_lulc_area_share_pct":bshare,"confusion_counts":confusion,"crosswalk":labels,"warning":"Broad classes combine unlike native legend categories (e.g. shrub/tree and grass/rangeland); this is a screening comparison, not a formal accuracy assessment."}
     report={"schema_version":"1.0.0","module_id":"land-cover","generated_at":NOW.isoformat(),"sources":outputs,"comparison":comparison,"limitations":["Products use different classification legends and may have different training data and temporal compositing.","No pixel accuracy claim is made from numeric class-code equality.","The 720×540 national grid is a summary grid and not native 10 m output."]}
     (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
     if not any(x.get("role")=="backup" and x.get("status")=="downloaded_processed" and x.get("coverage_fraction",0)>=0.8 for x in outputs):
@@ -327,7 +342,7 @@ def process_water_aoi(module_id,aoi,catalog):
     s1items=stac_items(catalog,"sentinel-1-rtc",aoi,start,end,limit=100)
     results=[]
     if s2items:
-        item=s2items[0]; si=planetary_computer.sign(item)
+        item=min(s2items,key=lambda x:abs((x.datetime.date()-datetime(2024,12,15,tzinfo=timezone.utc).date()).days) if x.datetime else 9999); si=planetary_computer.sign(item)
         green,_,_=raster_to_grid(find_asset(si,["B03"]),transform,width,height)
         nir,_,_=raster_to_grid(find_asset(si,["B08"]),transform,width,height)
         scl,_,_=raster_to_grid(find_asset(si,["SCL"]),transform,width,height,Resampling.nearest)
@@ -341,7 +356,7 @@ def process_water_aoi(module_id,aoi,catalog):
         results.append({"source_id":"SENTINEL2_L2A","status":"processed","item_id":item.id,"date":item.datetime.isoformat() if item.datetime else None,"valid_fraction":round(float(valid.sum()/inside.sum()),4),"water_comparison":metrics,"cog":name})
     else: results.append({"source_id":"SENTINEL2_L2A","status":"no_scene_in_comparison_window"})
     if s1items:
-        item=s1items[0]; si=planetary_computer.sign(item)
+        item=min(s1items,key=lambda x:abs((x.datetime.date()-datetime(2024,12,15,tzinfo=timezone.utc).date()).days) if x.datetime else 9999); si=planetary_computer.sign(item)
         vv,_,_=raster_to_grid(find_asset(si,["vv","VV"]),transform,width,height)
         valid=inside&np.isfinite(vv)&(vv>0)
         db=np.full((height,width),np.nan,dtype=np.float32); db[valid]=10*np.log10(vv[valid])
