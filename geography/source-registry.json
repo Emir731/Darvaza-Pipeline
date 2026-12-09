@@ -468,17 +468,6 @@
       },
       "backups": [
         {
-          "id": "ERA5_LAND",
-          "name": "ERA5-Land precipitation",
-          "provider": "ECMWF / Copernicus C3S",
-          "resolution": "~9 km reanalysis",
-          "url": "https://open-meteo.com/en/docs/historical-weather-api",
-          "role": "backup",
-          "measurement_group": "gridded-precipitation-estimate",
-          "automatic_substitution": false,
-          "integration_status": "pipeline_implemented_pending_first_success"
-        },
-        {
           "id": "CHIRPS",
           "name": "CHIRPS precipitation",
           "provider": "Climate Hazards Center",
@@ -490,20 +479,43 @@
           "integration_status": "candidate_not_yet_ingested_as_module_product"
         },
         {
+          "id": "ECMWF_IFS",
+          "name": "ECMWF IFS historical daily precipitation",
+          "provider": "ECMWF via Open-Meteo Historical Weather API",
+          "resolution": "~9 km, daily accumulated precipitation",
+          "url": "https://open-meteo.com/en/docs/historical-weather-api",
+          "role": "backup",
+          "measurement_group": "gridded-precipitation-estimate",
+          "automatic_substitution": false,
+          "integration_status": "pipeline_implemented_pending_first_success"
+        }
+      ],
+      "quality_gate": "ECMWF IFS daily precipitation sums are compared with ERA5 daily precipitation at five city sample points; ERA5-Land daily mean 2 m temperature is separately compared with ERA5 temperature. GPM precipitation-rate raster (mm/h) is not compared directly with monthly city totals.",
+      "scientific_limitations": "Five-city point series are not a national gridded backup or station observations. ECMWF IFS, ERA5 and ERA5-Land are related model/reanalysis products at different resolutions. GPM mm/h and accumulated mm are different temporal quantities.",
+      "context_sources": [
+        {
           "id": "ERA5",
           "name": "ERA5 precipitation",
           "provider": "ECMWF / Copernicus C3S",
           "resolution": "~25 km reanalysis",
           "url": "https://open-meteo.com/en/docs/historical-weather-api",
-          "role": "backup",
-          "measurement_group": "gridded-precipitation-estimate",
+          "role": "context_only",
+          "measurement_group": "daily-precipitation-reference",
           "automatic_substitution": false,
           "integration_status": "comparison_reference_configured_pending_first_success"
+        },
+        {
+          "id": "ERA5_LAND",
+          "name": "ERA5-Land daily 2 m temperature",
+          "provider": "ECMWF / Copernicus C3S",
+          "resolution": "~9 km reanalysis",
+          "url": "https://open-meteo.com/en/docs/historical-weather-api",
+          "role": "context_only",
+          "measurement_group": "daily-air-temperature-estimate",
+          "automatic_substitution": false,
+          "integration_status": "temperature_comparison_reference_configured_pending_first_success"
         }
       ],
-      "quality_gate": "Open-Meteo ERA5-Land daily precipitation and mean 2 m temperature are processed for the five city-series locations and compared month-by-month with ERA5 at the same coordinates. The national GPM map is a precipitation-rate layer (mm/h) and is not directly compared with monthly city totals.",
-      "scientific_limitations": "Five-city point series are not a national gridded backup or station observations. ERA5 and ERA5-Land are related ECMWF reanalyses at different native grid resolutions. GPM mm/h and accumulated mm are different temporal quantities.",
-      "context_sources": [],
       "backup_policy": "Independent cross-check only; never silently substitute."
     },
     {
