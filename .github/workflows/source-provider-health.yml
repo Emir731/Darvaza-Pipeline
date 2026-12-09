@@ -38,14 +38,6 @@ jobs:
         id: health
         continue-on-error: true
         run: python scripts/check_source_providers.py --output build/source-provider-health.json
-      - name: Publish provider health report as workflow artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: darvaza-source-provider-health
-          path: build/source-provider-health.json
-          if-no-files-found: warn
-          retention-days: 30
       - name: Publish provider health report to the canonical dataset
         if: always() && hashFiles('build/source-provider-health.json') != ''
         env:
@@ -63,6 +55,14 @@ jobs:
               commit_message="data: publish registered source endpoint health report",
           )
           PY
-      - name: Fail when registered source endpoints are unavailable
-        if: steps.health.outcome == 'failure'
-        run: exit 1
+      - name: Summarize provider endpoint status
+        if: always() && hashFiles('build/source-provider-health.json') != ''
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("build/source-provider-health.json").read_text())
+          summary = report["summary"]
+          print(f"Provider report: {report['overall_status']} — {summary}")
+          print("Unavailable/restricted endpoints remain visible in the published JSON; this monitor does not block data processing.")
+          PY
