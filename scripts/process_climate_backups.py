@@ -33,7 +33,7 @@ def fetch_daily(lat,lon,model):
   p=[float(precip[i]) for i in idx if precip[i] is not None]
   t=[float(temp[i]) for i in idx if temp[i] is not None]
   expected=len(idx)
-  if len(p)<expected-1 or len(t)<expected-1: raise RuntimeError(f"{model} monthly completeness below 95% for month {month}")
+  if len(p)<expected-1 or len(t)<expected-1: raise RuntimeError(f"{model} monthly completeness below 95% for month {month}: precipitation={len(p)}/{expected}, temperature={len(t)}/{expected}")
   monthly[month]={"precipitation_sum_mm":round(float(sum(p)),2),
                   "temperature_mean_c":round(float(np.mean(t)),2),
                   "precipitation_valid_days":len(p),"temperature_valid_days":len(t),"calendar_days":expected}
