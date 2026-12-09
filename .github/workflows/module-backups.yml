@@ -1,0 +1,109 @@
+name: Process and publish climate temperature change and Darvaza backups
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 5 * *"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/process_climate_backups.py"
+      - "scripts/process_temperature_backups.py"
+      - "scripts/process_change_backups.py"
+      - "scripts/process_sentinel2_aoi.py"
+      - "scripts/validate_module_backups.py"
+      - ".github/workflows/module-backups.yml"
+      - "requirements.txt"
+      - "geography/source-registry.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darvaza-hf-dataset-publish
+  cancel-in-progress: false
+
+jobs:
+  process-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Check out pipeline
+        uses: actions/checkout@v4
+      - name: Check out national boundary
+        uses: actions/checkout@v4
+        with:
+          repository: Emir731/Darvaza-Data
+          ref: main
+          path: data-source
+          persist-credentials: false
+          sparse-checkout: |
+            geography/assets/turkmenistan-adm0.geojson
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install processing dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Process TerraClimate precipitation and compare ERA5 city-month totals
+        env:
+          DATA_REPO: data-source
+          CLIMATE_OUTPUT: build/module-backups/climate
+        run: python scripts/process_climate_backups.py
+      - name: Process MODIS Terra/Aqua daily LST backups
+        env:
+          DATA_REPO: data-source
+          DAYS_BACK: "120"
+          TEMPERATURE_OUTPUT: build/module-backups/temperature
+        run: python scripts/process_temperature_backups.py
+      - name: Process MODIS Terra/Aqua 16-day NDVI backups
+        env:
+          DATA_REPO: data-source
+          DAYS_BACK: "180"
+          CHANGE_OUTPUT: build/module-backups/change-detection
+        run: python scripts/process_change_backups.py
+      - name: Process Sentinel-2 L2A crater-area optical backup
+        env:
+          DAYS_BACK: "730"
+          MAX_SCENES: "20"
+          S2_OUTPUT: build/module-backups/darvaza/sentinel2
+        run: python scripts/process_sentinel2_aoi.py
+      - name: Process Landsat optical and thermal primary scenes
+        env:
+          DAYS_BACK: "730"
+          MAX_SCENES: "40"
+          CLOUD_MAX: "40"
+          PROCESSING_OUTPUT: build/module-backups/darvaza/landsat
+        run: python scripts/process_landsat.py
+      - name: Process Sentinel-1 RTC SAR backup scenes
+        env:
+          DAYS_BACK: "730"
+          MAX_SCENES: "40"
+          RTC_OUTPUT: build/module-backups/darvaza/sentinel1
+        run: python scripts/process_sentinel1_rtc.py
+      - name: Validate every output COG and module-level QA report
+        run: python scripts/validate_module_backups.py
+      - name: Publish all four module backup streams to canonical Hugging Face dataset
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          api.upload_folder(
+              folder_path="build/module-backups",
+              path_in_repo="geography/backups",
+              repo_id="drake31/darvaza-watch-data",
+              repo_type="dataset",
+              commit_message="data: publish climate temperature change and Darvaza backup products",
+              allow_patterns=["*.tif", "*.json", "*.png"],
+          )
+          PY
+      - name: Record published QA summary
+        run: |
+          echo "## Four-module backup QA publication" >> "$GITHUB_STEP_SUMMARY"
+          cat build/module-backups/module-backup-qa.json >> "$GITHUB_STEP_SUMMARY"
