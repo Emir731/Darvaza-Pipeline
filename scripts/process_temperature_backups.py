@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Process MODIS Terra/Aqua daily LST backups with QC and same-day tile comparisons."""
 from __future__ import annotations
-import json, os
+import json, os, re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import numpy as np
@@ -61,7 +61,7 @@ def main():
   if len(selected)>=160: break
  results=[]; arrays={}
  for item,kind in selected:
-  if sum(x["platform"]==kind for x in results)>=12: continue
+  if sum(x["platform"]==kind for x in results)>=60: continue
   try:
    signed=planetary_computer.sign(item)
    lst,transform,crs=clip(signed.assets["LST_Day_1km"],mapping(geom))
@@ -78,20 +78,23 @@ def main():
    out=OUT/f"{kind}/{stem}_lst_day_c.tif"
    write_cog(celsius,transform,crs,out,{"source":"MODIS/061","platform":kind,"product":"daily_daytime_land_surface_temperature","units":"degree_Celsius","scale":"DN*0.02 K - 273.15","qa":"QC_Day mandatory QA bits 0-1 == 00","scene_id":item.id,"acquired":date})
    row={"scene_id":item.id,"platform":kind,"date":date,"collection":"modis-11A1-061","native_resolution_m":1000,"output":str(out.relative_to(OUT)),"stats":stats(celsius,country_pixels),"qa_good_fraction_country":round(clear_fraction,4),"crs":crs.to_string()}
-   results.append(row); arrays[(kind,item.id.replace("MYD11A1","").replace("MOD11A1",""))]=(celsius,transform,crs,row)
+   results.append(row)
+   tile_match=re.search(r"\.A\d{7}\.(h\d{2}v\d{2})\.",item.id)
+   tile_key=tile_match.group(1) if tile_match else item.id
+   arrays.setdefault(kind,[]).append((tile_key,item_date(item),celsius,transform,crs,row))
   except Exception as e: print(f"SKIP {item.id}: {type(e).__name__}: {e}")
  pairs=[]
- terra={k:v for (p,k),v in arrays.items() if p=="terra"}
- aqua={k:v for (p,k),v in arrays.items() if p=="aqua"}
- for key,t in terra.items():
-  if key not in aqua: continue
-  a,at,ac,ar=t; b,bt,bc,br=aqua[key]
+ terra=arrays.get("terra",[]); aqua=arrays.get("aqua",[])
+ for tile_key,td,a,at,ac,ar in terra:
+  candidates=[x for x in aqua if x[0]==tile_key and abs((x[1]-td).days)<=3]
+  if not candidates: continue
+  _,ad,b,bt,bc,br=min(candidates,key=lambda x:abs((x[1]-td).days))
   aligned=np.full(a.shape,np.nan,dtype=np.float32)
   reproject(b,aligned,src_transform=bt,src_crs=bc,dst_transform=at,dst_crs=ac,src_nodata=np.nan,dst_nodata=np.nan,resampling=Resampling.bilinear)
   ok=np.isfinite(a)&np.isfinite(aligned)
   if ok.sum()<100: continue
   delta=aligned[ok]-a[ok]
-  pairs.append({"tile_key":key,"date_terra":ar["date"],"date_aqua":br["date"],"overlap_pixels":int(ok.sum()),"aqua_minus_terra_bias_c":round(float(delta.mean()),3),"mae_c":round(float(np.abs(delta).mean()),3),"rmse_c":round(float(np.sqrt(np.mean(delta**2))),3),"comparison":"same MODIS LST variable; different platform overpass/time; not accuracy truth"})
+  pairs.append({"tile_key":tile_key,"date_terra":ar["date"],"date_aqua":br["date"],"date_difference_days":abs((ad-td).days),"overlap_pixels":int(ok.sum()),"aqua_minus_terra_bias_c":round(float(delta.mean()),3),"mae_c":round(float(np.abs(delta).mean()),3),"rmse_c":round(float(np.sqrt(np.mean(delta**2))),3),"comparison":"same MODIS LST variable, same tile, acquisition dates within 3 days; not accuracy truth"})
  report={"schema_version":"1.0.0","module_id":"temperature","generated_at":now.isoformat(),"status":"processed_and_compared_review_pending" if results else "no_valid_products",
   "primary":"MODIS Terra daily daytime LST (~1 km)","backup":"MODIS Aqua daily daytime LST (~1 km), same MODIS/061 product family",
   "processed_scene_count":len(results),"platform_counts":{"terra":sum(x["platform"]=="terra" for x in results),"aqua":sum(x["platform"]=="aqua" for x in results)},
