@@ -385,31 +385,44 @@ def process_water_and_caspian(boundary):
 
 def process_geology(boundary):
     out=OUT/"geology"; out.mkdir(parents=True,exist_ok=True)
-    # Independent regional field-mapped database; coverage is checked before claiming a backup.
-    gpkg=download("https://zenodo.org/records/10659677/files/TienShanActiveFaultDatabase130224.gpkg?download=1",out/"comet-tien-shan-active-faults.gpkg",100000)
-    comet=gpd.read_file(gpkg)
-    if comet.crs is None: raise RuntimeError("COMET active fault dataset has no CRS")
-    comet=comet.to_crs("EPSG:4326")
-    comet=comet[comet.geometry.notna()&~comet.geometry.is_empty]
-    clipped=gpd.clip(comet,gpd.GeoDataFrame(geometry=[boundary],crs="EPSG:4326"))
-    if len(clipped): save_vector(clipped,out/"comet-active-faults-turkmenistan.geojson")
-    # The primary GEM global active-faults repository is also fetched to preserve source provenance.
+    # World Bank's Central Asia fault selection is derived from AFEAD and explicitly
+    # covers Turkmenistan; it is compared with the GEM global fault compilation.
+    afe_url="https://datacatalogfiles.worldbank.org/ddh-published/0064168/2/DR0090885/AFEAD_CA_OQ_Format_%5BTYPE%5D.zip"
+    afe_zip=download(afe_url,out/"afead-central-asia-openquake.zip",100000)
+    afe_dir=extract_zip(afe_zip,out/"afead-source")
+    afe_files=list(Path(afe_dir).rglob("*.geojson"))+list(Path(afe_dir).rglob("*.json"))+list(Path(afe_dir).rglob("*.shp"))+list(Path(afe_dir).rglob("*.gpkg"))
+    afe_rows=[]
+    for path in afe_files:
+        try:
+            g=clipped_gdf(path,boundary)
+            if len(g): afe_rows.append(g)
+        except Exception as exc:
+            print(f"AFEAD VECTOR SKIP {path.name}: {type(exc).__name__}: {str(exc)[:160]}")
+    afe=gpd.GeoDataFrame(pd_concat(afe_rows),crs="EPSG:4326") if afe_rows else gpd.GeoDataFrame(geometry=[],crs="EPSG:4326")
+    if len(afe): save_vector(afe,out/"afead-active-faults-turkmenistan.geojson")
+    # GEM is the current primary source; download its current repository snapshot.
     gem_zip=download("https://github.com/GEMScienceTools/gem-global-active-faults/archive/refs/heads/master.zip",out/"gem-global-active-faults-master.zip",100000)
     gem_dir=extract_zip(gem_zip,out/"gem-source")
-    shp=list(Path(gem_dir).rglob("*.shp"))
+    gem_files=list(Path(gem_dir).rglob("*.geojson"))+list(Path(gem_dir).rglob("*.json"))+list(Path(gem_dir).rglob("*.shp"))+list(Path(gem_dir).rglob("*.gpkg"))
     gem_rows=[]
-    for path in shp:
+    for path in gem_files:
         try:
             g=clipped_gdf(path,boundary)
             if len(g): gem_rows.append(g)
-        except Exception: continue
+        except Exception as exc:
+            print(f"GEM VECTOR SKIP {path.name}: {type(exc).__name__}: {str(exc)[:160]}")
     gem=gpd.GeoDataFrame(pd_concat(gem_rows),crs="EPSG:4326") if gem_rows else gpd.GeoDataFrame(geometry=[],crs="EPSG:4326")
     if len(gem): save_vector(gem,out/"gem-active-faults-turkmenistan.geojson")
-    comparison=vector_overlap_metrics(gem,clipped,1000) if len(gem) and len(clipped) else {"status":"no_comparable_coverage","primary_features":len(gem),"backup_features":len(clipped),"reason":"The independent COMET Tien Shan inventory does not provide intersecting Turkmenistan traces, or the GEM primary extract has no local features."}
-    report={"schema_version":"1.0.0","module_id":"geology","generated_at":NOW.isoformat(),"primary":{"id":"GEM_ACTIVE_FAULTS","provider":"Global Earthquake Model","source_archive":"GEMScienceTools/gem-global-active-faults master"},"independent_candidate":{"id":"COMET_TIEN_SHAN_ACTIVE_FAULTS","provider":"COMET / Zenodo","record":"10659677","features_intersecting_turkmenistan":len(clipped)},"primary_features_intersecting_turkmenistan":len(gem),"comparison":comparison,"status":"independent_backup_processed" if len(clipped)>0 and len(gem)>0 else "no_comparable_backup_coverage","limitations":["COMET Tien Shan database is a regional active-fault compilation and may not cover Turkmenistan.","A zero-feature result is not evidence that no faults exist; it is only absence in this dataset.","Different mapping scales and fault inclusion criteria prevent treating line-count or length differences as accuracy scores."]}
+    comparison=vector_overlap_metrics(gem,afe,1000) if len(gem) and len(afe) else {"status":"no_comparable_coverage","primary_features":len(gem),"backup_features":len(afe)}
+    report={"schema_version":"1.0.0","module_id":"geology","generated_at":NOW.isoformat(),
+      "primary":{"id":"GEM_ACTIVE_FAULTS","provider":"Global Earthquake Model","source_archive":"GEMScienceTools/gem-global-active-faults master"},
+      "backup":{"id":"AFEAD_CENTRAL_ASIA","provider":"AFEAD / World Bank SFRARR","source_url":afe_url,"geographic_coverage":"Kazakhstan, Kyrgyzstan, Tajikistan, Turkmenistan, Uzbekistan plus 300 km buffer"},
+      "primary_features_intersecting_turkmenistan":len(gem),"backup_features_intersecting_turkmenistan":len(afe),
+      "comparison":comparison,"status":"independent_backup_processed" if len(afe)>0 else "no_comparable_backup_coverage",
+      "limitations":["AFEAD is a separate regional compilation but shares some underlying published fault sources with GEM; overlap is not fully independent ground truth.","The World Bank OpenQuake export is a selected subset of AFEAD and is not the full Eurasian database.","Different fault segmentation, mapping scales, confidence classes and inclusion criteria prevent interpreting line-length differences as accuracy scores.","Absence of a mapped trace does not establish absence of an active fault."]}
     (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
-    if not len(clipped): print("GEOLOGY: COMET source has no intersecting features; module remains without an independent local backup.")
-    else: print("GEOLOGY",json.dumps({"primary":len(gem),"backup":len(clipped),"comparison":comparison}))
+    if not len(afe): raise RuntimeError("AFEAD Central Asia export contains no active-fault features intersecting Turkmenistan")
+    print("GEOLOGY",json.dumps({"primary":len(gem),"backup":len(afe),"comparison":comparison}))
     return report
 
 def pd_concat(rows):
