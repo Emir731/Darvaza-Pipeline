@@ -55,7 +55,7 @@ def main():
   platform=str(it.properties.get("platform","")).lower()
   kind="aqua" if iid.startswith("MYD11A1") or platform=="aqua" else "terra" if iid.startswith("MOD11A1") or platform=="terra" else ""
   if not kind or not {"LST_Day_1km","QC_Day"}.issubset(it.assets): continue
-  key=(kind,item_date(it).strftime("%Y-%m"),iid.split(".")[-2])
+  key=(kind,item_date(it).strftime("%Y-%m"),iid.split(".")[2])
   if key in seen: continue
   seen.add(key); selected.append((it,kind))
   if len(selected)>=160: break
