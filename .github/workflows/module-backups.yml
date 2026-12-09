@@ -16,6 +16,7 @@ on:
       - "scripts/process_elevation_backups.py"
       - ".github/workflows/module-backups.yml"
       - "requirements.txt"
+      - "tests/test_remaining_geography_backups.py"
       - "geography/source-registry.json"
 
 permissions:
