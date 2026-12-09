@@ -39,12 +39,14 @@ def main():
 
     temp = load(ROOT / "temperature/report.json")
     assert temp["status"] == "processed_and_compared_review_pending" and temp["processed_scene_count"] > 0
+    assert len(temp["same_tile_temporal_comparisons"]) > 0
     assert temp["platform_counts"]["terra"] > 0 and temp["platform_counts"]["aqua"] > 0
     for x in temp["results"]:
         cog(ROOT / "temperature" / x["output"])
 
     change = load(ROOT / "change-detection/report.json")
     assert change["status"] == "processed_and_compared_review_pending" and change["processed_composites"] > 0
+    assert len(change["same_tile_comparisons"]) > 0
     assert change["platform_counts"]["terra"] > 0 and change["platform_counts"]["aqua"] > 0
     for x in change["results"]:
         cog(ROOT / "change-detection" / x["output"])
