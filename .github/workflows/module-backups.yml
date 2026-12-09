@@ -50,7 +50,7 @@ jobs:
         run: python -m py_compile scripts/process_climate_backups.py scripts/process_temperature_backups.py scripts/process_change_backups.py scripts/process_sentinel2_aoi.py scripts/validate_module_backups.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Process TerraClimate precipitation and compare ERA5 city-month totals
+      - name: Process ECMWF IFS precipitation and ERA5-Land temperature cross-checks
         env:
           DATA_REPO: data-source
           CLIMATE_OUTPUT: build/module-backups/climate
