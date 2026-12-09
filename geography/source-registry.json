@@ -356,7 +356,8 @@
             "coverage_fraction": 1,
             "processed_items": 76,
             "comparison": "computed_on_common_720x540_grid; vertical datum and DSM/DTM semantics still require review",
-            "publication": "Hugging Face upload_folder step completed successfully in workflow; public listing not independently inspected"
+            "publication": "Verified on the public Hugging Face dataset: GeoTIFF and report.json are present under geography/backups/elevation-3d.",
+            "scientific_validation": "pending_vertical_datum_and_surface_semantics_review"
           }
         },
         {
@@ -376,7 +377,8 @@
             "coverage_fraction": 1,
             "processed_items": 76,
             "comparison": "computed_on_common_720x540_grid; vertical datum and DSM/DTM semantics still require review",
-            "publication": "Hugging Face upload_folder step completed successfully in workflow; public listing not independently inspected"
+            "publication": "Verified on the public Hugging Face dataset: GeoTIFF and report.json are present under geography/backups/elevation-3d.",
+            "scientific_validation": "pending_vertical_datum_and_surface_semantics_review"
           }
         },
         {
@@ -652,7 +654,7 @@
     "scheduled_provider_health": "implemented_weekly_and_manual",
     "cross_sensor_raster_ingestion": "partially_implemented_elevation_3d_only",
     "automatic_fusion": "not_implemented",
-    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed. A real download/process/compare/publish workflow now exists for the elevation-3d module: Copernicus DEM primary plus NASADEM and ALOS World 3D backups, each covering the full national grid in the 2026-12-09 run. This does not complete the other 11 modules; vertical datum and DSM/DTM semantics still require review, and no automatic fusion is enabled.",
+    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed. A real download/process/compare/publish workflow now exists for the elevation-3d module: Copernicus DEM primary plus NASADEM and ALOS World 3D backups, each covering the full national grid in the 2026-12-09 run. This does not complete the other 11 modules; vertical datum and DSM/DTM semantics still require review, and no automatic fusion is enabled. Public Hugging Face dataset listing independently confirms the three DEM GeoTIFFs and report.json under geography/backups/elevation-3d.",
     "provider_health_report": "geography/source-provider-health.json"
   }
 }
