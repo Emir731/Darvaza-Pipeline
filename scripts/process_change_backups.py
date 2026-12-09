@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Process MODIS Terra/Aqua NDVI composites and retain same-tile differences."""
 from __future__ import annotations
-import json, os
+import json, os, re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import numpy as np, planetary_computer, rasterio
@@ -15,6 +15,15 @@ from shapely.ops import unary_union
 BOUNDARY=Path(os.getenv("DATA_REPO","data-source"))/"geography/assets/turkmenistan-adm0.geojson"
 OUT=Path(os.getenv("CHANGE_OUTPUT","build/module-backups/change-detection"))
 CATALOG="https://planetarycomputer.microsoft.com/api/stac/v1"
+def item_date(item):
+ d=item.datetime
+ if d is not None: return d
+ raw=item.properties.get("datetime") or item.properties.get("start_datetime")
+ if raw:
+  return datetime.fromisoformat(raw.replace("Z","+00:00"))
+ m=re.search(r"\\.A(\\d{4})(\\d{3})\\.",item.id)
+ if m: return datetime.strptime(m.group(1)+m.group(2),"%Y%j").replace(tzinfo=timezone.utc)
+ raise ValueError(f"Cannot determine MODIS composite date: {item.id}")
 def clip(asset,geom):
  with rasterio.open(asset.href) as src:
   g=transform_geom("EPSG:4326",src.crs,geom); a,t=mask(src,[g],crop=True,filled=False); return a[0],t,src.crs
@@ -31,7 +40,7 @@ def main():
  now=datetime.now(timezone.utc); start=now-timedelta(days=int(os.getenv("DAYS_BACK","120")))
  cat=Client.open(CATALOG,modifier=planetary_computer.sign_inplace)
  search=cat.search(collections=["modis-13Q1-061"],intersects=mapping(geom),datetime=f"{start.date()}/{now.date()}",limit=600)
- items=list(search.items()); items.sort(key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
+ items=list(search.items()); items.sort(key=item_date,reverse=True)
  selected=[]; seen=set()
  for it in items:
   iid=it.id; platform=str(it.properties.get("platform","")).lower()
@@ -52,7 +61,7 @@ def main():
    values=np.full(raw.shape,np.nan,dtype=np.float32); values[good]=raw[good]*0.0001
    if good.mean()<0.03: raise ValueError(f"Only {good.mean():.1%} reliable pixels")
    stem=item.id.replace("/","_"); out=OUT/f"{kind}/{stem}_ndvi.tif"
-   write_cog(values,transform,crs,out,{"source":"MODIS/061","platform":kind,"product":"16_day_NDVI","units":"unitless","scale":"DN*0.0001","qa":"pixel_reliability == 0 (good data)","scene_id":item.id,"composite_date":item.datetime.date().isoformat()})
+   write_cog(values,transform,crs,out,{"source":"MODIS/061","platform":kind,"product":"16_day_NDVI","units":"unitless","scale":"DN*0.0001","qa":"pixel_reliability == 0 (good data)","scene_id":item.id,"composite_date":item_date(item).date().isoformat()})
    row={"scene_id":item.id,"platform":kind,"date":item.datetime.date().isoformat(),"collection":"modis-13Q1-061","native_resolution_m":250,"output":str(out.relative_to(OUT)),"valid_pixels":int(good.sum()),"valid_fraction":round(float(good.mean()),4),"median_ndvi":round(float(np.nanmedian(values)),4),"crs":crs.to_string()}
    results.append(row); arrays[(kind,item.id.replace("MYD13Q1","").replace("MOD13Q1",""))]=(values,transform,crs,row)
   except Exception as e: print(f"SKIP {item.id}: {type(e).__name__}: {e}")
