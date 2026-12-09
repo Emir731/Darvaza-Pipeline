@@ -1,68 +1,77 @@
 #!/usr/bin/env python3
-"""Build a national monthly precipitation backup from TerraClimate and compare city samples with ERA5."""
+"""Build a five-city climate backup: ERA5-Land daily series cross-checked against ERA5."""
 from __future__ import annotations
-import json, os
+import json
 from datetime import datetime, timezone
 from pathlib import Path
-import numpy as np, requests, rasterio, xarray as xr
-from rasterio.transform import from_origin
-from rasterio.features import geometry_mask
-from rasterio.shutil import copy as rio_copy
-from shapely.geometry import shape, mapping
-from shapely.ops import unary_union
+import numpy as np
+import requests
 
-BOUNDARY=Path(os.getenv("DATA_REPO","data-source"))/"geography/assets/turkmenistan-adm0.geojson"
-OUT=Path(os.getenv("CLIMATE_OUTPUT","build/module-backups/climate"))
+OUT=Path("build/module-backups/climate")
 YEAR=2021
-ZARR="https://cpdataeuwest.blob.core.windows.net/cpdata/terraclimate.zarr"
-CITIES={"Ashgabat":(37.9601,58.3261),"Turkmenbashi":(40.0222,52.9552),"Dashoguz":(41.8363,59.9666),"Mary":(37.5938,61.8303),"Turkmenabat":(39.0733,63.5786)}
-def write_cog(a,transform,path,tags):
- a=np.asarray(a,dtype=np.float32); valid=np.isfinite(a); path.parent.mkdir(parents=True,exist_ok=True); tmp=path.with_name(path.stem+"_raw.tif")
- profile={"driver":"GTiff","height":a.shape[0],"width":a.shape[1],"count":1,"dtype":"float32","crs":"EPSG:4326","transform":transform,"nodata":-9999.,"compress":"deflate","tiled":True}
- try:
-  with rasterio.open(tmp,"w",**profile) as d: d.write(np.where(valid,a,-9999.),1); d.update_tags(**tags)
-  rio_copy(tmp,path,driver="COG",compress="DEFLATE",blocksize=256,overview_resampling="AVERAGE")
- finally: tmp.unlink(missing_ok=True)
- with rasterio.open(path) as d:
-  assert d.tags(ns="IMAGE_STRUCTURE").get("LAYOUT")=="COG" and d.crs
- return {"path":path.name,"valid_pixels":int(valid.sum()),"width":a.shape[1],"height":a.shape[0]}
-def era5_months(lat,lon):
- r=requests.get("https://archive-api.open-meteo.com/v1/archive",params={"latitude":lat,"longitude":lon,"start_date":f"{YEAR}-01-01","end_date":f"{YEAR}-12-31","daily":"precipitation_sum","timezone":"UTC","models":"era5"},timeout=90)
- r.raise_for_status(); d=r.json()["daily"]; out={m:0. for m in range(1,13)}; counts={m:0 for m in range(1,13)}
- for day,val in zip(d["time"],d["precipitation_sum"]):
-  if val is not None: m=int(day[5:7]); out[m]+=float(val); counts[m]+=1
- if any(n<25 for n in counts.values()): raise RuntimeError(f"ERA5 daily completeness failure: {counts}")
- return out,counts
+CITIES={
+ "Ashgabat":(37.9601,58.3261),
+ "Turkmenbashi":(40.0222,52.9552),
+ "Dashoguz":(41.8363,59.9666),
+ "Mary":(37.5938,61.8303),
+ "Turkmenabat":(39.0733,63.5786),
+}
+def fetch_daily(lat,lon,model):
+ params={"latitude":lat,"longitude":lon,"start_date":f"{YEAR}-01-01","end_date":f"{YEAR}-12-31",
+         "daily":"precipitation_sum,temperature_2m_mean","timezone":"UTC","models":model}
+ response=requests.get("https://archive-api.open-meteo.com/v1/archive",params=params,timeout=90)
+ response.raise_for_status()
+ daily=response.json().get("daily") or {}
+ dates=daily.get("time") or []
+ precip=daily.get("precipitation_sum") or []
+ temp=daily.get("temperature_2m_mean") or []
+ if len(dates)!=365 or len(precip)!=365 or len(temp)!=365:
+  raise RuntimeError(f"{model} daily series incomplete: dates={len(dates)} precip={len(precip)} temp={len(temp)}")
+ monthly={}
+ for month in range(1,13):
+  idx=[i for i,d in enumerate(dates) if int(d[5:7])==month]
+  p=[float(precip[i]) for i in idx if precip[i] is not None]
+  t=[float(temp[i]) for i in idx if temp[i] is not None]
+  expected=len(idx)
+  if len(p)<expected-1 or len(t)<expected-1: raise RuntimeError(f"{model} monthly completeness below 95% for month {month}")
+  monthly[month]={"precipitation_sum_mm":round(float(sum(p)),2),
+                  "temperature_mean_c":round(float(np.mean(t)),2),
+                  "precipitation_valid_days":len(p),"temperature_valid_days":len(t),"calendar_days":expected}
+ return {"model":model,"native_resolution":"ERA5 ~0.25 degree" if model=="era5" else "ERA5-Land ~0.1 degree",
+         "daily_record_count":len(dates),"daily":{"time":dates,"precipitation_sum_mm":precip,"temperature_mean_c":temp},
+         "monthly":monthly}
 def main():
- p=json.loads(BOUNDARY.read_text()); geom=unary_union([shape(f["geometry"]) for f in (p.get("features") or [p]) if f.get("geometry")]); w,s,e,n=geom.bounds
- ds=xr.open_zarr(ZARR,consolidated=True,chunks=None)
- try:
-  sub=ds["ppt"].sel(time=slice(f"{YEAR}-01-01",f"{YEAR}-12-01"),lon=slice(w,e),lat=slice(s,n))
-  if sub.sizes.get("time")!=12: raise RuntimeError("TerraClimate must provide all 12 months for 2021")
-  lons=np.asarray(sub.lon); lats=np.asarray(sub.lat); dx=float(np.median(np.diff(lons))); dy=float(np.median(np.diff(lats)))
-  transform=from_origin(float(lons[0]-dx/2),float(lats[-1]+dy/2),dx,dy)
-  inside=geometry_mask([mapping(geom)],out_shape=(len(lats),len(lons)),transform=transform,invert=True)
-  months={}; products=[]
-  for i in range(12):
-   date=np.datetime_as_string(sub.time.values[i],unit="D"); a=np.flipud(np.asarray(sub.isel(time=i).values,dtype=np.float32)); a[~inside]=np.nan
-   if np.isfinite(a).sum()<100: raise RuntimeError(f"National coverage too low: {date}")
-   months[int(date[5:7])]=a
-   products.append(write_cog(a,transform,OUT/f"terraclimate-ppt-{date[:7]}.tif",{"source":"TerraClimate","variable":"ppt","units":"mm/month","month":date,"native_resolution":"~4 km","status":"monthly_climate_estimate"}))
-  city_reports={}; pair_count=0
-  for name,(lat,lon) in CITIES.items():
-   era,counts=era5_months(lat,lon); iy=int(np.argmin(np.abs(lats-lat))); ix=int(np.argmin(np.abs(lons-lon))); vals=[]; row=len(lats)-1-iy
-   for m in range(1,13):
-    tc=float(months[m][row,ix]); ev=float(era[m])
-    if not np.isfinite(tc): raise RuntimeError(f"TerraClimate sample masked at {name}/{m}")
-    vals.append({"month":m,"terraclimate_mm":round(tc,2),"era5_mm":round(ev,2),"difference_mm":round(tc-ev,2),"era5_valid_days":counts[m]}); pair_count+=1
-   dif=np.array([v["difference_mm"] for v in vals])
-   city_reports[name]={"sample_coordinates":{"latitude":lat,"longitude":lon},"terraclimate_cell_center":{"latitude":round(float(lats[iy]),5),"longitude":round(float(lons[ix]),5)},"sampling":"nearest cell; no interpolation","monthly":vals,"bias_mm":round(float(dif.mean()),2),"mae_mm":round(float(np.abs(dif).mean()),2),"rmse_mm":round(float(np.sqrt(np.mean(dif**2))),2)}
-  report={"schema_version":"1.0.0","module_id":"climate","generated_at":datetime.now(timezone.utc).isoformat(),"status":"processed_and_compared_review_pending","year":YEAR,
-   "primary_map_layer":{"id":"GPM_IMERG","quantity":"precipitation rate","units":"mm/h","comparison":"not directly comparable with mm/month without time integration"},
-   "backup_products":[{"id":"TERRACLIMATE_PPT","quantity":"monthly precipitation accumulation","units":"mm/month","native_resolution":"~4 km","archive_end":"2021-12","processed_months":12,"products":products}],
-   "comparison":{"reference":"Open-Meteo ERA5 daily precipitation_sum aggregated by calendar month","paired_city_months":pair_count,"cities":city_reports,"interpretation":"Two independent gridded/reanalysis estimates; differences retained, not averaged."},
-   "limitations":["TerraClimate public archive currently ends in 2021; latest complete archive year used.","Five city samples are not a national validation grid.","GPM mm/h rate layer is not compared directly with monthly totals.","Neither product is an official rain-gauge observation."]}
-  OUT.mkdir(parents=True,exist_ok=True); (OUT/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
-  print(f"CLIMATE PASS: 12 monthly COGs; {pair_count} ERA5/TerraClimate city-month comparisons")
- finally: ds.close()
+ results={}; comparisons=[]; total_pairs=0
+ for name,(lat,lon) in CITIES.items():
+  era5=fetch_daily(lat,lon,"era5"); land=fetch_daily(lat,lon,"era5_land")
+  monthly=[]
+  for month in range(1,13):
+   a=era5["monthly"][month]; b=land["monthly"][month]
+   row={"month":month,"era5_precipitation_mm":a["precipitation_sum_mm"],
+        "era5_land_precipitation_mm":b["precipitation_sum_mm"],
+        "precipitation_difference_land_minus_era5_mm":round(b["precipitation_sum_mm"]-a["precipitation_sum_mm"],2),
+        "era5_temperature_mean_c":a["temperature_mean_c"],
+        "era5_land_temperature_mean_c":b["temperature_mean_c"],
+        "temperature_difference_land_minus_era5_c":round(b["temperature_mean_c"]-a["temperature_mean_c"],2)}
+   monthly.append(row); comparisons.append(row); total_pairs+=1
+  results[name]={"coordinates":{"latitude":lat,"longitude":lon},"reference_series":era5,"backup_series":land,"monthly_comparison":monthly}
+ difp=np.array([x["precipitation_difference_land_minus_era5_mm"] for x in comparisons])
+ dift=np.array([x["temperature_difference_land_minus_era5_c"] for x in comparisons])
+ report={"schema_version":"1.0.0","module_id":"climate","generated_at":datetime.now(timezone.utc).isoformat(),
+  "status":"processed_and_compared_review_pending","year":YEAR,
+  "primary_map_layer":{"id":"GPM_IMERG","quantity":"precipitation rate","units":"mm/h",
+   "comparison":"not directly compared with monthly city totals; temporal integration and grid alignment would be required"},
+  "city_climate_series":{"reference":"Open-Meteo ERA5 reanalysis","backup":"Open-Meteo ERA5-Land reanalysis",
+   "cities":results,"paired_city_months":total_pairs,
+   "comparison_summary":{"precipitation_bias_land_minus_era5_mm":round(float(difp.mean()),2),
+    "precipitation_mae_mm":round(float(np.abs(difp).mean()),2),
+    "temperature_bias_land_minus_era5_c":round(float(dift.mean()),2),
+    "temperature_mae_c":round(float(np.abs(dift).mean()),2)}},
+  "limitations":["This is a five-city point-series backup, not a national gridded raster product.",
+   "ERA5 and ERA5-Land are related ECMWF reanalysis products at different native grid resolutions, not independent station observations.",
+   "GPM precipitation rate (mm/h) is not directly comparable with daily/monthly accumulated precipitation (mm).",
+   "The 2021 comparison is a reproducible historical cross-check, not an official 1991-2020 climate normal."]}
+ OUT.mkdir(parents=True,exist_ok=True)
+ (OUT/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
+ print(f"CLIMATE PASS: 5 city series × 2 reanalyses; {total_pairs} matched monthly comparisons")
 if __name__=="__main__": main()
