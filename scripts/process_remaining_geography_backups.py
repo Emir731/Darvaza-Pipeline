@@ -344,24 +344,43 @@ def process_water_aoi(module_id,aoi,catalog):
     write_cog(jrc_water,transform,out/"jrc-monthly-water-2024-12.tif",{"source":"JRC Global Surface Water Monthly History v1.5","period":"2024-12","class_0":"no_observation","class_1":"not_water","class_2":"water","measurement":"monthly_surface_water_classification"})
     # Pick a recent scene around the same reference month. Keep the source sensor products separate.
     start="2024-11-01"; end="2025-02-01"
-    s2items=stac_items(catalog,"sentinel-2-l2a",aoi,start,end,limit=100,query={"eo:cloud_cover":{"lt":70}})
+    s2items=stac_items(catalog,"sentinel-2-l2a",aoi,start,end,limit=500,query={"eo:cloud_cover":{"lt":70}})
     s1items=stac_items(catalog,"sentinel-1-rtc",aoi,start,end,limit=100)
     results=[]
-    if s2items:
-        item=min(s2items,key=lambda x:abs((x.datetime.date()-datetime(2024,12,15,tzinfo=timezone.utc).date()).days) if x.datetime else 9999); si=planetary_computer.sign(item)
-        green_asset=find_asset(si,["B03"]); nir_asset=find_asset(si,["B08"])
-        green,_,_=raster_to_grid(green_asset,transform,width,height,apply_scale=True)
-        nir,_,_=raster_to_grid(nir_asset,transform,width,height,apply_scale=True)
-        scl,_,_=raster_to_grid(find_asset(si,["SCL"]),transform,width,height,Resampling.nearest)
-        denom=green+nir
-        valid=inside&np.isfinite(green)&np.isfinite(nir)&np.isfinite(scl)&np.isin(scl,[4,5,6])&(np.abs(denom)>1e-6)
-        ndwi=np.full((height,width),np.nan,dtype=np.float32); ndwi[valid]=(green[valid]-nir[valid])/denom[valid]
-        water=valid&(ndwi>0.0)
-        candidate=np.where(valid,water.astype(np.float32),np.nan)
-        metrics=comparison_metrics(jrc_water,candidate)
-        name="sentinel2-ndwi.tif"; write_cog(ndwi,transform,out/name,{"source":"Sentinel-2 L2A","item_id":item.id,"acquired":item.datetime.isoformat() if item.datetime else "undated","index":"NDWI=(B03-B08)/(B03+B08)","classification_threshold":"NDWI > 0; exploratory","scl_classes":"4,5,6; cloud/shadow/snow excluded"})
-        results.append({"source_id":"SENTINEL2_L2A","status":"processed","item_id":item.id,"date":item.datetime.isoformat() if item.datetime else None,"valid_fraction":round(float(valid.sum()/inside.sum()),4),"water_comparison":metrics,"cog":name})
-    else: results.append({"source_id":"SENTINEL2_L2A","status":"no_scene_in_comparison_window"})
+    s2_candidates=[x for x in s2items if x.datetime and abs((x.datetime.date()-datetime(2024,12,15,tzinfo=timezone.utc).date()).days)<=16]
+    if s2_candidates:
+        s2_candidates.sort(key=lambda x:abs((x.datetime.date()-datetime(2024,12,15,tzinfo=timezone.utc).date()).days))
+        ndwi_mosaic=np.full((height,width),np.nan,dtype=np.float32)
+        scene_rows=[]; failures=[]
+        for item in s2_candidates[:120]:
+            try:
+                si=planetary_computer.sign(item)
+                green_asset=find_asset(si,["B03"]); nir_asset=find_asset(si,["B08"])
+                green,_,_=raster_to_grid(green_asset,transform,width,height,apply_scale=True)
+                nir,_,_=raster_to_grid(nir_asset,transform,width,height,apply_scale=True)
+                scl,_,_=raster_to_grid(find_asset(si,["SCL"]),transform,width,height,Resampling.nearest)
+                denom=green+nir
+                valid=inside&np.isfinite(green)&np.isfinite(nir)&np.isfinite(scl)&np.isin(scl,[4,5,6])&(np.abs(denom)>1e-6)
+                ndwi=np.full((height,width),np.nan,dtype=np.float32)
+                ndwi[valid]=(green[valid]-nir[valid])/denom[valid]
+                fill=valid&~np.isfinite(ndwi_mosaic)
+                ndwi_mosaic[fill]=ndwi[fill]
+                scene_rows.append({"item_id":item.id,"date":item.datetime.isoformat(),"valid_pixels":int(valid.sum()),"mosaic_pixels_added":int(fill.sum()),"cloud_cover_pct":item.properties.get("eo:cloud_cover")})
+            except Exception as exc:
+                failures.append({"item_id":item.id,"error":f"{type(exc).__name__}: {str(exc)[:180]}"})
+        valid=inside&np.isfinite(ndwi_mosaic)
+        if int(valid.sum())<100:
+            results.append({"source_id":"SENTINEL2_L2A","status":"insufficient_mosaic_coverage","scene_count":len(scene_rows),"valid_pixels":int(valid.sum()),"failures":failures[:30]})
+        else:
+            candidate=np.where(valid,(ndwi_mosaic>0.0).astype(np.float32),np.nan)
+            metrics=comparison_metrics(jrc_water,candidate)
+            name="sentinel2-ndwi.tif"
+            dates=[x["date"] for x in scene_rows]
+            write_cog(ndwi_mosaic,transform,out/name,{"source":"Sentinel-2 L2A","source_scene_count":len(scene_rows),"source_scene_ids":";".join(x["item_id"] for x in scene_rows[:40]),"acquisition_dates":";".join(dates[:80]),"index":"NDWI=(B03-B08)/(B03+B08)","classification_threshold":"NDWI > 0; exploratory","scl_classes":"4,5,6; cloud/shadow/snow excluded","mosaic_policy":"nearest-to-2024-12-15 scenes within 16 days; first valid pixel wins"})
+            results.append({"source_id":"SENTINEL2_L2A","status":"processed","scene_count":len(scene_rows),"scene_ids":[x["item_id"] for x in scene_rows],"acquisition_dates":dates,"valid_fraction":round(float(valid.sum()/inside.sum()),4),"valid_pixels":int(valid.sum()),"water_comparison":metrics,"failures":failures[:30],"cog":name})
+    else:
+        results.append({"source_id":"SENTINEL2_L2A","status":"no_scene_in_comparison_window"})
+
     if s1items:
         item=min(s1items,key=lambda x:abs((x.datetime.date()-datetime(2024,12,15,tzinfo=timezone.utc).date()).days) if x.datetime else 9999); si=planetary_computer.sign(item)
         vv,_,_=raster_to_grid(find_asset(si,["vv","VV"]),transform,width,height)
