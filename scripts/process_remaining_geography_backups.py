@@ -208,10 +208,14 @@ def find_asset(item,keys):
         if key in item.assets: return item.assets[key]
     raise RuntimeError(f"{item.id}: none of assets {keys} available; found {list(item.assets)}")
 
-def raster_to_grid(asset,transform,width,height,crs="EPSG:4326",resampling=Resampling.bilinear):
+def raster_to_grid(asset,transform,width,height,crs="EPSG:4326",resampling=Resampling.bilinear,apply_scale=False):
     with rasterio.open(asset.href) as src:
         dest=np.full((height,width),np.nan,dtype=np.float32)
         reproject(source=rasterio.band(src,1),destination=dest,src_transform=src.transform,src_crs=src.crs,src_nodata=src.nodata,dst_transform=transform,dst_crs=crs,dst_nodata=np.nan,resampling=resampling)
+        if apply_scale:
+            bands=asset.extra_fields.get("raster:bands") or [{}]
+            scale=float(bands[0].get("scale",1.0)); offset=float(bands[0].get("offset",0.0))
+            dest=dest*scale+offset
         return dest,src.nodata,src.crs.to_string() if src.crs else None
 
 def write_cog(array,transform,path,tags,crs="EPSG:4326"):
@@ -286,7 +290,7 @@ def process_landcover(boundary):
         pshare={labels[k]:round(100*float(((pc==k)&ok).sum())/max(1,int(ok.sum())),2) for k in labels}
         bshare={labels[k]:round(100*float(((bc==k)&ok).sum())/max(1,int(ok.sum())),2) for k in labels}
         agree=int(((pc==bc)&ok).sum())
-        comparison={"status":"compared_after_documented_broad_class_crosswalk","overlap_pixels":int(ok.sum()),"broad_class_agreement_pct":round(100*agree/max(1,int(ok.sum())),2),"worldcover_area_share_pct":pshare,"io_lulc_area_share_pct":bshare,"confusion_counts":confusion,"crosswalk":labels,"warning":"Broad classes combine unlike native legend categories (e.g. shrub/tree and grass/rangeland); this is a screening comparison, not a formal accuracy assessment."}
+        comparison={"status":"compared_after_documented_broad_class_crosswalk","overlap_pixels":int(ok.sum()),"broad_class_agreement_pct":round(100*agree/max(1,int(ok.sum())),2),"worldcover_grid_share_pct":pshare,"io_lulc_grid_share_pct":bshare,"confusion_counts":confusion,"crosswalk":labels,"warning":"Broad classes combine unlike native legend categories (e.g. shrub/tree and grass/rangeland); this is a screening comparison, not a formal accuracy assessment."}
     report={"schema_version":"1.0.0","module_id":"land-cover","generated_at":NOW.isoformat(),"sources":outputs,"comparison":comparison,"limitations":["Products use different classification legends and may have different training data and temporal compositing.","No pixel accuracy claim is made from numeric class-code equality.","The 720×540 national grid is a summary grid and not native 10 m output."]}
     (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
     if not any(x.get("role")=="backup" and x.get("status")=="downloaded_processed" and x.get("coverage_fraction",0)>=0.8 for x in outputs):
@@ -343,8 +347,9 @@ def process_water_aoi(module_id,aoi,catalog):
     results=[]
     if s2items:
         item=min(s2items,key=lambda x:abs((x.datetime.date()-datetime(2024,12,15,tzinfo=timezone.utc).date()).days) if x.datetime else 9999); si=planetary_computer.sign(item)
-        green,_,_=raster_to_grid(find_asset(si,["B03"]),transform,width,height)
-        nir,_,_=raster_to_grid(find_asset(si,["B08"]),transform,width,height)
+        green_asset=find_asset(si,["B03"]); nir_asset=find_asset(si,["B08"])
+        green,_,_=raster_to_grid(green_asset,transform,width,height,apply_scale=True)
+        nir,_,_=raster_to_grid(nir_asset,transform,width,height,apply_scale=True)
         scl,_,_=raster_to_grid(find_asset(si,["SCL"]),transform,width,height,Resampling.nearest)
         denom=green+nir
         valid=inside&np.isfinite(green)&np.isfinite(nir)&np.isfinite(scl)&np.isin(scl,[4,5,6])&(np.abs(denom)>1e-6)
@@ -364,11 +369,11 @@ def process_water_aoi(module_id,aoi,catalog):
         ref_water=jrc_valid&(jrc==2)&valid; ref_dry=jrc_valid&(jrc==1)&valid
         stats={"jrc_water_pixels":int(ref_water.sum()),"jrc_dry_pixels":int(ref_dry.sum()),"median_vv_db_on_jrc_water":round(float(np.median(db[ref_water])),3) if ref_water.any() else None,"median_vv_db_on_jrc_dry":round(float(np.median(db[ref_dry])),3) if ref_dry.any() else None}
         name="sentinel1-vv-db.tif"; write_cog(db,transform,out/name,{"source":"Sentinel-1 RTC","item_id":item.id,"acquired":item.datetime.isoformat() if item.datetime else "undated","measurement":"VV backscatter dB","interpretation":"raw SAR backscatter; not itself a water classification"})
-        results.append({"source_id":"SENTINEL1_RTC","status":"processed","item_id":item.id,"date":item.datetime.isoformat() if item.datetime else None,"valid_fraction":round(float(valid.sum()/inside.sum()),4),"backscatter_comparison":stats,"cog":name})
+        results.append({"source_id":"SENTINEL1_RTC","status":"processed_context_only","item_id":item.id,"date":item.datetime.isoformat() if item.datetime else None,"valid_fraction":round(float(valid.sum()/inside.sum()),4),"backscatter_comparison":stats,"cog":name})
     else: results.append({"source_id":"SENTINEL1_RTC","status":"no_scene_in_comparison_window"})
     report={"schema_version":"1.0.0","module_id":module_id,"generated_at":NOW.isoformat(),"aoi_bounds":[west,south,east,north],"primary":{"id":"JRC_GSW_MONTHLY_V1_5","period":"2024-12","tiles":jrc_tiles,"valid_pixels":int(jrc_valid.sum()),"water_pixels":int(((jrc==2)&jrc_valid).sum())},"backups":results,"comparison_policy":"Sentinel-2 NDWI water threshold is exploratory and compared with same-period JRC monthly classification. Sentinel-1 VV is reported as backscatter distributions, not silently thresholded into water. No source is averaged or substituted.","limitations":["JRC Monthly History v1.5 2022-2024 is a Landsat-derived monthly classification, not a permanent-water or groundwater product.","Sentinel-2 NDWI is sensitive to turbidity, salt flats, wet soil, shadows, and mixed shoreline pixels.","Sentinel-1 VV distributions depend on incidence angle, wind, surface roughness, and acquisition geometry.","A single month/acquisition is a snapshot and does not establish long-term water trends."]}
     (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
-    if not any(x.get("status")=="processed" for x in results): raise RuntimeError(f"{module_id}: no Sentinel backup passed processing")
+    if not any(x.get("source_id")=="SENTINEL2_L2A" and x.get("status")=="processed" for x in results): raise RuntimeError(f"{module_id}: no compatible Sentinel-2 water-classification backup passed processing")
     return report
 
 def process_water_and_caspian(boundary):
