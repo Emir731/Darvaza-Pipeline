@@ -95,10 +95,10 @@ def main():
   if ok.sum()<100: continue
   delta=aligned[ok]-a[ok]
   pairs.append({"tile_key":tile_key,"date_terra":ar["date"],"date_aqua":br["date"],"date_difference_days":abs((ad-td).days),"overlap_pixels":int(ok.sum()),"aqua_minus_terra_bias_c":round(float(delta.mean()),3),"mae_c":round(float(np.abs(delta).mean()),3),"rmse_c":round(float(np.sqrt(np.mean(delta**2))),3),"comparison":"same MODIS LST variable, same tile, acquisition dates within 3 days; not accuracy truth"})
- report={"schema_version":"1.0.0","module_id":"temperature","generated_at":now.isoformat(),"status":"processed_and_compared_review_pending" if results else "no_valid_products",
+ report={"schema_version":"1.0.0","module_id":"temperature","generated_at":now.isoformat(),"status":"processed_and_compared_review_pending" if results and pairs else "processed_without_platform_comparison_review_pending" if results else "no_valid_products",
   "primary":"MODIS Terra daily daytime LST (~1 km)","backup":"MODIS Aqua daily daytime LST (~1 km), same MODIS/061 product family",
   "processed_scene_count":len(results),"platform_counts":{"terra":sum(x["platform"]=="terra" for x in results),"aqua":sum(x["platform"]=="aqua" for x in results)},
-  "results":results,"same_day_tile_comparisons":pairs,
+  "results":results,"same_tile_temporal_comparisons":pairs,
   "qa_policy":"QC_Day mandatory QA bits 0-1 must equal 00; fill/masked values excluded; clear-sky LST only.",
   "limitations":["Terra/Aqua overpass times differ; same-day values are not simultaneous.","Land-surface temperature is not air temperature or Darvaza flame/core temperature.","Coverage is the union of intersecting MODIS tiles and is reported per tile; no unsupported national completeness claim.","Comparison differences are retained; no averaging or automatic substitution."]}
  OUT.mkdir(parents=True,exist_ok=True); (OUT/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
