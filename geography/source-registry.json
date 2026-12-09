@@ -498,11 +498,22 @@
           "role": "backup",
           "measurement_group": "gridded-precipitation-estimate",
           "automatic_substitution": false,
-          "integration_status": "candidate_not_yet_ingested_as_module_product"
+          "integration_status": "city_point_comparison_reference_via_Open-Meteo_archive_API"
+        },
+        {
+          "id": "TERRACLIMATE_PPT",
+          "name": "TerraClimate monthly precipitation",
+          "provider": "Climatology Lab / Microsoft Planetary Computer",
+          "resolution": "~4 km (1/24 degree), monthly accumulation",
+          "url": "https://planetarycomputer.microsoft.com/dataset/terraclimate",
+          "role": "backup",
+          "measurement_group": "gridded-precipitation-estimate",
+          "automatic_substitution": false,
+          "integration_status": "pipeline_implemented_pending_first_success"
         }
       ],
-      "quality_gate": "Compare monthly totals and account for different retrieval/reanalysis error structures. The existing five-city climate series remains ERA5-Land, distinct from the GPM map layer.",
-      "scientific_limitations": "Compare monthly totals and account for different retrieval/reanalysis error structures. The existing five-city climate series remains ERA5-Land, distinct from the GPM map layer.",
+      "quality_gate": "TerraClimate monthly ppt (mm/month) is compared with ERA5 daily precipitation aggregated to monthly totals at five city sample points. The GPM map is a precipitation-rate layer (mm/h) and is not directly compared with monthly totals without temporal integration.",
+      "scientific_limitations": "TerraClimate archive currently ends in 2021; five city samples are not national validation. GPM mm/h and monthly mm totals are different temporal quantities. Retain all source differences; no averaging or automatic substitution.",
       "context_sources": [],
       "backup_policy": "Independent cross-check only; never silently substitute."
     },
@@ -542,10 +553,21 @@
           "measurement_group": "vegetation-change-signal",
           "automatic_substitution": false,
           "integration_status": "candidate_not_yet_ingested_as_module_product"
+        },
+        {
+          "id": "MODIS_AQUA_NDVI",
+          "name": "NASA MODIS Aqua 16-day NDVI (MYD13Q1)",
+          "provider": "NASA LP DAAC / Microsoft Planetary Computer",
+          "resolution": "250 m, 16-day composite",
+          "url": "https://lpdaac.usgs.gov/products/mod13q1v061/",
+          "role": "backup",
+          "measurement_group": "vegetation-change-signal",
+          "automatic_substitution": false,
+          "integration_status": "pipeline_implemented_pending_first_success"
         }
       ],
-      "quality_gate": "Only compare co-registered, season-matched vegetation-index observations with sensor-specific QA; differences are screening signals, not proof of physical land change.",
-      "scientific_limitations": "Only compare co-registered, season-matched vegetation-index observations with sensor-specific QA; differences are screening signals, not proof of physical land change.",
+      "quality_gate": "MODIS Terra MOD13Q1 and Aqua MYD13Q1 are processed separately; only pixel_reliability == 0 is accepted. Same-tile comparisons retain composite dates and overlap masks. High-resolution Landsat/Sentinel-2 remains a separate evidence stream.",
+      "scientific_limitations": "NDVI differences are vegetation-index screening signals, not proof of desertification or land change. Terra/Aqua compositing windows and overpass times differ; no automatic averaging or categorical change claim.",
       "context_sources": [],
       "backup_policy": "Independent cross-check only; never silently substitute."
     },
@@ -585,10 +607,21 @@
           "measurement_group": "land-surface-temperature",
           "automatic_substitution": false,
           "integration_status": "candidate_not_yet_ingested_as_module_product"
+        },
+        {
+          "id": "MODIS_AQUA_LST",
+          "name": "NASA MODIS Aqua daily daytime land-surface temperature (MYD11A1)",
+          "provider": "NASA LP DAAC / Microsoft Planetary Computer",
+          "resolution": "~1 km daily",
+          "url": "https://lpdaac.usgs.gov/products/mod11a1v061/",
+          "role": "backup",
+          "measurement_group": "land-surface-temperature",
+          "automatic_substitution": false,
+          "integration_status": "pipeline_implemented_pending_first_success"
         }
       ],
-      "quality_gate": "Compare clear-sky overpass-time and emissivity conditions. Land-surface temperature is not air temperature or crater flame temperature.",
-      "scientific_limitations": "Compare clear-sky overpass-time and emissivity conditions. Land-surface temperature is not air temperature or crater flame temperature.",
+      "quality_gate": "Terra MOD11A1 and Aqua MYD11A1 are separately processed with QC_Day mandatory QA bits 0-1 == 00. Compare only same-day intersecting tiles; different overpass times remain a known source of disagreement.",
+      "scientific_limitations": "Land-surface temperature is not air temperature or crater flame/core temperature. Terra/Aqua overpasses are not simultaneous; per-tile coverage and QA are reported separately.",
       "context_sources": [],
       "backup_policy": "Independent cross-check only; never silently substitute."
     },
@@ -630,8 +663,8 @@
           "integration_status": "candidate_not_yet_ingested_as_module_product"
         }
       ],
-      "quality_gate": "Optical reflectance, SAR backscatter, thermal products and active-fire detections are separate signals. They must remain separate evidence streams; FIRMS points are not crater-temperature rasters.",
-      "scientific_limitations": "Optical reflectance, SAR backscatter, thermal products and active-fire detections are separate signals. They must remain separate evidence streams; FIRMS points are not crater-temperature rasters.",
+      "quality_gate": "Keep Landsat optical/thermal, Sentinel-2 optical NDVI and Sentinel-1 RTC backscatter as separate evidence streams. Apply sensor-specific cloud/QA masks and publish per-scene COGs plus reports; never infer crater temperature from optical/SAR signals.",
+      "scientific_limitations": "Sentinel-1 RTC backscatter is not temperature; Sentinel-2 NDVI is not fire intensity; Landsat ST is land-surface temperature and not flame/core temperature. Segmentation remains exploratory until independently validated.",
       "context_sources": [
         {
           "id": "VIIRS_FIRMS",
@@ -652,9 +685,9 @@
     "registry": "implemented_in_this_change",
     "validation": "implemented_in_this_change",
     "scheduled_provider_health": "implemented_weekly_and_manual",
-    "cross_sensor_raster_ingestion": "partially_implemented_elevation_3d_only",
+    "cross_sensor_raster_ingestion": "multi_module_processors_implemented_pending_live_run_validation",
     "automatic_fusion": "not_implemented",
-    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed. A real download/process/compare/publish workflow now exists for the elevation-3d module: Copernicus DEM primary plus NASADEM and ALOS World 3D backups, each covering the full national grid in the 2026-12-09 run. This does not complete the other 11 modules; vertical datum and DSM/DTM semantics still require review, and no automatic fusion is enabled. Public Hugging Face dataset listing independently confirms the three DEM GeoTIFFs and report.json under geography/backups/elevation-3d.",
+    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed. A real download/process/compare/publish workflow now exists for the elevation-3d module: Copernicus DEM primary plus NASADEM and ALOS World 3D backups, each covering the full national grid in the 2026-12-09 run. This does not complete the other 11 modules; vertical datum and DSM/DTM semantics still require review, and no automatic fusion is enabled. Public Hugging Face dataset listing independently confirms the three DEM GeoTIFFs and report.json under geography/backups/elevation-3d. Dedicated climate (TerraClimate/ERA5 city-month), temperature (MODIS Terra/Aqua daily LST), change-detection (MODIS Terra/Aqua 16-day NDVI), and Darvaza (Landsat, Sentinel-1 RTC, Sentinel-2 L2A) backup processors and a scheduled publisher are being added; statuses remain pending until first successful data publication.",
     "provider_health_report": "geography/source-provider-health.json"
   }
 }
