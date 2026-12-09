@@ -12,3 +12,4 @@ huggingface_hub>=0.24,<2
 xarray>=2024.3,<2027
 zarr>=2.18,<3
 fsspec>=2024.3
+aiohttp>=3.9,<4
