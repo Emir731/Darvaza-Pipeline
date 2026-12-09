@@ -302,7 +302,9 @@ def jrc_monthly_reference(aoi,transform,width,height,inside,out_dir,year=2024,mo
     # MonthlyHistory values: 0=no observation, 1=not water, 2=water.
     west,south,east,north=aoi.bounds
     lons=[int(np.floor(west/10)*10),int(np.floor((east-1e-9)/10)*10)]
-    lats=[int(np.floor(north/10)*10),int(np.floor((south+1e-9)/10)*10)]
+    # JRC tile latitude labels are the north edge; 0N covers 0N to 10S.
+    # A 35N-42N AOI therefore needs 40N and 50N tiles.
+    lats=[int(np.ceil((north-1e-9)/10)*10),int(np.ceil((south-1e-9)/10)*10)]
     tiles=sorted({(lon,lat) for lon in lons for lat in lats})
     ref=np.full((height,width),np.nan,dtype=np.float32); used=[]
     for lon,lat in tiles:
