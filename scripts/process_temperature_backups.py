@@ -70,8 +70,10 @@ def main():
    raw=np.asarray(lst.data,dtype=np.float32); q=np.asarray(qc.data,dtype=np.uint8)
    masks=np.ma.getmaskarray(lst)|np.ma.getmaskarray(q)
    good=((q & 3)==0)&(~masks)&(raw>0)&(raw<65535)
+   country_pixels=int((~np.ma.getmaskarray(lst)).sum())
+   clear_fraction=float(good.sum()/max(1,country_pixels))
    celsius=np.full(raw.shape,np.nan,dtype=np.float32); celsius[good]=raw[good]*0.02-273.15
-   if good.mean()<0.05: raise ValueError(f"Only {good.mean():.1%} valid clear-sky coverage")
+   if clear_fraction<0.05: raise ValueError(f"Only {clear_fraction:.1%} valid clear-sky coverage over country pixels")
    date=item_date(item).date().isoformat(); stem=item.id.replace("/","_")
    out=OUT/f"{kind}/{stem}_lst_day_c.tif"
    write_cog(celsius,transform,crs,out,{"source":"MODIS/061","platform":kind,"product":"daily_daytime_land_surface_temperature","units":"degree_Celsius","scale":"DN*0.02 K - 273.15","qa":"QC_Day mandatory QA bits 0-1 == 00","scene_id":item.id,"acquired":date})
