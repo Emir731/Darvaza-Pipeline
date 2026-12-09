@@ -100,6 +100,14 @@ def download_and_grid(collection_id, boundary, grid, out_path):
                     resampling=Resampling.bilinear,
                     num_threads=2,
                 )
+                raster_metadata = {
+                    "raster_crs": src.crs.to_string() if src.crs else None,
+                    "raster_nodata": src.nodata,
+                    "raster_dtype": src.dtypes[0] if src.dtypes else None,
+                    "raster_units": src.units[0] if src.units else None,
+                    "raster_band_tags": src.tags(1),
+                    "raster_dataset_tags": src.tags(),
+                }
             valid = np.isfinite(tile) & inside & ~np.isfinite(destination)
             destination[valid] = tile[valid]
             used.append({
@@ -111,12 +119,7 @@ def download_and_grid(collection_id, boundary, grid, out_path):
                 "item_projection_epsg": item.properties.get("proj:epsg"),
                 "item_projection_shape": item.properties.get("proj:shape"),
                 "item_projection_transform": item.properties.get("proj:transform"),
-                "raster_crs": src.crs.to_string() if src.crs else None,
-                "raster_nodata": src.nodata,
-                "raster_dtype": src.dtypes[0] if src.dtypes else None,
-                "raster_units": src.units[0] if src.units else None,
-                "raster_band_tags": src.tags(1),
-                "raster_dataset_tags": src.tags(),
+                **raster_metadata,
             })
         except Exception as exc:
             errors.append({"item_id": item.id, "error": f"{type(exc).__name__}: {exc}"})
