@@ -107,19 +107,40 @@ def process_rivers(boundary):
     hydro_zip = download("https://data.hydrosheds.org/file/HydroRIVERS/HydroRIVERS_v10_eu_shp.zip",out/"hydrorivers-europe-middle-east.zip",1000000)
     hydro_dir = extract_zip(hydro_zip,out/"hydrorivers-source")
     hydro_path = find_shp(hydro_dir,["HydroRIVERS_v10_eu.shp","HydroRIVERS_v10_eu_lev05.shp"])
-    osm_zip = download("https://download.geofabrik.de/asia/turkmenistan-latest-free.shp.zip",out/"osm-turkmenistan-shapefiles.zip",100000)
-    osm_dir = extract_zip(osm_zip,out/"osm-source")
-    osm_path = find_shp(osm_dir,["gis_osm_waterways_free_1.shp"])
+    west,south,east,north=boundary.bounds
+    query=f'[out:json][timeout:180];way["waterway"~"^(river|canal|stream|drain|ditch)$"]({south},{west},{north},{east});out geom;'
+    payload=None; errors=[]
+    for endpoint in ["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"]:
+        try:
+            response=SESSION.post(endpoint,data={"data":query},timeout=(30,240))
+            response.raise_for_status()
+            payload=response.json()
+            if payload.get("remark"): raise RuntimeError(payload["remark"])
+            if not isinstance(payload.get("elements"),list): raise RuntimeError("Overpass response has no elements array")
+            (out/"osm-overpass-response.json").write_text(json.dumps(payload,ensure_ascii=False),encoding="utf-8")
+            break
+        except Exception as exc:
+            errors.append(f"{endpoint}: {type(exc).__name__}: {str(exc)[:180]}")
+    if payload is None: raise RuntimeError("All OSM Overpass endpoints failed: "+" | ".join(errors))
+    osm_rows=[]; osm_geoms=[]
+    from shapely.geometry import LineString
+    for element in payload["elements"]:
+        points=element.get("geometry") or []
+        if element.get("type")!="way" or len(points)<2: continue
+        coords=[(p["lon"],p["lat"]) for p in points if "lon" in p and "lat" in p]
+        if len(coords)<2: continue
+        osm_rows.append({"osm_way_id":element.get("id"),"waterway":(element.get("tags") or {}).get("waterway"),"name":(element.get("tags") or {}).get("name"),"tags":json.dumps(element.get("tags") or {},ensure_ascii=False)})
+        osm_geoms.append(LineString(coords))
+    if not osm_geoms: raise RuntimeError("OSM Overpass returned no waterway line geometries")
+    osm_raw=gpd.GeoDataFrame(osm_rows,geometry=osm_geoms,crs="EPSG:4326")
     hydro = clipped_gdf(hydro_path,boundary)
-    osm = clipped_gdf(osm_path,boundary)
-    if "fclass" in osm.columns:
-        osm = osm[osm.fclass.astype(str).str.lower().isin(["river","canal","stream","drain","ditch"])]
+    osm = gpd.clip(osm_raw,gpd.GeoDataFrame(geometry=[boundary],crs="EPSG:4326"))
     save_vector(hydro,out/"hydrorivers-clipped.geojson")
     save_vector(osm,out/"osm-waterways-clipped.geojson")
     metrics = vector_overlap_metrics(osm,hydro,500)
     report = {
         "schema_version":"1.0.0","module_id":"rivers","generated_at":NOW.isoformat(),
-        "primary":{"id":"OSM_WATERWAYS","provider":"OpenStreetMap","extract":"Geofabrik Turkmenistan latest shapefile extract"},
+        "primary":{"id":"OSM_WATERWAYS","provider":"OpenStreetMap","extract":"OpenStreetMap Overpass API; waterway ways clipped to the official national boundary"},
         "backup":{"id":"HYDRORIVERS","provider":"HydroSHEDS","version":"1.0","download":"Europe and Middle East regional shapefile"},
         "primary_features":len(osm),"backup_features":len(hydro),
         "primary_total_length_km":round(length_km(osm),3),
