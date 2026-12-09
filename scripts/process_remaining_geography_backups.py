@@ -244,20 +244,28 @@ def process_landcover(boundary):
         items=stac_items(catalog,collection,boundary,start,end,limit=200)
         if not items:
             outputs.append({"role":role,"collection":collection,"status":"no_stac_items"}); continue
-        # Use the newest item per source collection; report actual item date and ID.
-        item=items[0]
-        asset=find_asset(item,asset_keys)
-        arr,_,source_crs=raster_to_grid(asset,transform,width,height,resampling=Resampling.nearest)
+        # Mosaic every intersecting source tile on one target grid; one item is not national coverage.
+        arr=np.full((height,width),np.nan,dtype=np.float32)
+        used=[]; crs_seen=[]
+        for item in items:
+            try:
+                asset=find_asset(item,asset_keys)
+                tile,_,source_crs=raster_to_grid(asset,transform,width,height,resampling=Resampling.nearest)
+                fill=inside&np.isfinite(tile)&(tile>0)&~np.isfinite(arr)
+                arr[fill]=tile[fill]
+                crs_seen.append(source_crs)
+                used.append(item.id)
+            except Exception as exc:
+                print(f"LANDCOVER TILE SKIP {item.id}: {type(exc).__name__}: {str(exc)[:160]}")
         valid=inside&np.isfinite(arr)&(arr>0)
-        arr[~valid]=np.nan
         if int(valid.sum())<1000:
-            outputs.append({"role":role,"collection":collection,"status":"insufficient_valid_pixels","valid_pixels":int(valid.sum())}); continue
+            outputs.append({"role":role,"collection":collection,"status":"insufficient_valid_pixels","valid_pixels":int(valid.sum()),"items_seen":len(items)}); continue
         out_file=out/f"{role}-{collection}-2021.tif"
-        write_cog(arr,transform,out_file,{"source_collection":collection,"source_item":item.id,"acquired":item.datetime.isoformat() if item.datetime else "undated","native_product":"categorical_land_cover","source_crs":source_crs,"resampling":"nearest"})
+        write_cog(arr,transform,out_file,{"source_collection":collection,"source_items":";".join(used[:50]),"source_item_count":len(used),"native_product":"categorical_land_cover","source_crs":";".join(sorted(set(str(x) for x in crs_seen))),"resampling":"nearest"})
         values,counts=np.unique(arr[valid].astype(np.int32),return_counts=True)
         hist={str(int(v)):int(n) for v,n in zip(values,counts)}
         arrays[role]=arr
-        outputs.append({"role":role,"collection":collection,"status":"downloaded_processed","item_id":item.id,"date":item.datetime.isoformat() if item.datetime else None,"source_crs":source_crs,"valid_pixels":int(valid.sum()),"coverage_fraction":round(float(valid.sum()/inside.sum()),4),"class_pixel_counts":hist,"cog":out_file.name})
+        outputs.append({"role":role,"collection":collection,"status":"downloaded_processed","item_count":len(used),"item_ids":used[:100],"source_crs":sorted(set(str(x) for x in crs_seen)),"valid_pixels":int(valid.sum()),"coverage_fraction":round(float(valid.sum()/inside.sum()),4),"class_pixel_counts":hist,"cog":out_file.name})
     comparison={"status":"not_comparable","reason":"One or both categorical sources were unavailable"}
     if "primary" in arrays and "backup" in arrays:
         # Compare native legend code maps only as a confusion table; do not pretend class codes match.
