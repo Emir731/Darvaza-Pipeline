@@ -47,7 +47,8 @@ def main():
   kind="aqua" if iid.startswith("MYD13Q1") or platform=="aqua" else "terra" if iid.startswith("MOD13Q1") or platform=="terra" else ""
   if not kind or not {"250m_16_days_NDVI","250m_16_days_pixel_reliability"}.issubset(it.assets): continue
   tile_match=re.search(r"\.A\d{7}\.(h\d{2}v\d{2})\.",iid)
-  key=(kind,tile_match.group(1)) if tile_match else (kind,iid)
+  tile_key=tile_match.group(1) if tile_match else iid
+  key=(kind,item_date(it).strftime("%Y-%m"),tile_key)
   if key in seen: continue
   seen.add(key); selected.append((it,kind))
   if sum(k=="terra" for _,k in selected)>=16 and sum(k=="aqua" for _,k in selected)>=16: break
@@ -82,7 +83,7 @@ def main():
   if ok.sum()<100: continue
   delta=aligned[ok]-ta[ok]
   pairs.append({"tile_key":tile_key,"terra_date":tr["date"],"aqua_date":ar["date"],"date_difference_days":abs((ad-td).days),"overlap_pixels":int(ok.sum()),"aqua_minus_terra_bias":round(float(delta.mean()),5),"mae":round(float(np.abs(delta).mean()),5),"rmse":round(float(np.sqrt(np.mean(delta**2))),5),"median_abs_difference":round(float(np.median(np.abs(delta))),5)})
- report={"schema_version":"1.0.0","module_id":"change-detection","generated_at":now.isoformat(),"status":"processed_and_compared_review_pending" if results else "no_valid_products",
+ report={"schema_version":"1.0.0","module_id":"change-detection","generated_at":now.isoformat(),"status":"processed_and_compared_review_pending" if results and pairs else "processed_without_platform_comparison_review_pending" if results else "no_valid_products",
   "primary":"MODIS Terra MOD13Q1 16-day NDVI (250 m)","backup":"MODIS Aqua MYD13Q1 16-day NDVI (250 m), same product family",
   "processed_composites":len(results),"platform_counts":{"terra":sum(x["platform"]=="terra" for x in results),"aqua":sum(x["platform"]=="aqua" for x in results)},
   "results":results,"same_tile_comparisons":pairs,
