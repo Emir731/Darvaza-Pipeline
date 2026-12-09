@@ -94,7 +94,7 @@ jobs:
       - name: Process MODIS Terra/Aqua 16-day NDVI backups
         env:
           DATA_REPO: data-source
-          DAYS_BACK: "180"
+          DAYS_BACK: "730"
           CHANGE_OUTPUT: build/module-backups/change-detection
         run: python scripts/process_change_backups.py
       - name: Process Sentinel-2 L2A crater-area optical backup
