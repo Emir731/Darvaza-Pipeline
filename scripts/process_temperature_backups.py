@@ -29,15 +29,25 @@ def clip(asset,geom):
   g=transform_geom("EPSG:4326",src.crs,geom)
   a,t=mask(src,[g],crop=True,filled=False)
   return a[0],t,src.crs
-def stats(a):
+def stats(a, country_pixels):
  v=np.asarray(a)[np.isfinite(a)]
- return {"valid_pixels":int(v.size),"valid_fraction":round(float(v.size/a.size),4),"min_c":round(float(v.min()),2),"median_c":round(float(np.median(v)),2),"mean_c":round(float(v.mean()),2),"max_c":round(float(v.max()),2)}
+ return {"valid_pixels":int(v.size),"valid_fraction_of_country_pixels":round(float(v.size/max(1,country_pixels)),4),"min_c":round(float(v.min()),2),"median_c":round(float(np.median(v)),2),"mean_c":round(float(v.mean()),2),"max_c":round(float(v.max()),2)}
+def item_date(item):
+ d=item.datetime
+ if d is not None: return d
+ raw=item.properties.get("datetime") or item.properties.get("start_datetime")
+ if raw:
+  return datetime.fromisoformat(raw.replace("Z","+00:00"))
+ import re
+ m=re.search(r"\\.A(\\d{4})(\\d{3})\\.",item.id)
+ if m: return datetime.strptime(m.group(1)+m.group(2),"%Y%j").replace(tzinfo=timezone.utc)
+ return datetime.min.replace(tzinfo=timezone.utc)
 def main():
  payload=json.loads(BOUNDARY.read_text()); geom=unary_union([shape(f["geometry"]) for f in (payload.get("features") or [payload]) if f.get("geometry")])
  now=datetime.now(timezone.utc); start=now-timedelta(days=int(os.getenv("DAYS_BACK","45")))
  cat=Client.open(CATALOG,modifier=planetary_computer.sign_inplace)
  search=cat.search(collections=["modis-11A1-061"],intersects=mapping(geom),datetime=f"{start.date()}/{now.date()}",limit=500)
- items=list(search.items()); items.sort(key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
+ items=list(search.items()); items.sort(key=item_date,reverse=True)
  # Keep distinct Terra and Aqua tiles; the source archive supplies the same LST/QC product family.
  selected=[]; seen=set()
  for it in items:
@@ -45,12 +55,13 @@ def main():
   platform=str(it.properties.get("platform","")).lower()
   kind="aqua" if iid.startswith("MYD11A1") or platform=="aqua" else "terra" if iid.startswith("MOD11A1") or platform=="terra" else ""
   if not kind or not {"LST_Day_1km","QC_Day"}.issubset(it.assets): continue
-  key=(kind,iid.replace("MYD11A1","").replace("MOD11A1",""))
+  key=(kind,item_date(it).strftime("%Y-%m"),iid.split(".")[-2])
   if key in seen: continue
   seen.add(key); selected.append((it,kind))
-  if sum(k=="terra" for _,k in selected)>=12 and sum(k=="aqua" for _,k in selected)>=12: break
+  if len(selected)>=160: break
  results=[]; arrays={}
  for item,kind in selected:
+  if sum(x["platform"]==kind for x in results)>=12: continue
   try:
    signed=planetary_computer.sign(item)
    lst,transform,crs=clip(signed.assets["LST_Day_1km"],mapping(geom))
@@ -61,10 +72,10 @@ def main():
    good=((q & 3)==0)&(~masks)&(raw>0)&(raw<65535)
    celsius=np.full(raw.shape,np.nan,dtype=np.float32); celsius[good]=raw[good]*0.02-273.15
    if good.mean()<0.05: raise ValueError(f"Only {good.mean():.1%} valid clear-sky coverage")
-   date=item.datetime.date().isoformat(); stem=item.id.replace("/","_")
+   date=item_date(item).date().isoformat(); stem=item.id.replace("/","_")
    out=OUT/f"{kind}/{stem}_lst_day_c.tif"
    write_cog(celsius,transform,crs,out,{"source":"MODIS/061","platform":kind,"product":"daily_daytime_land_surface_temperature","units":"degree_Celsius","scale":"DN*0.02 K - 273.15","qa":"QC_Day mandatory QA bits 0-1 == 00","scene_id":item.id,"acquired":date})
-   row={"scene_id":item.id,"platform":kind,"date":date,"collection":"modis-11A1-061","native_resolution_m":1000,"output":str(out.relative_to(OUT)),"stats":stats(celsius),"qa_good_fraction":round(float(good.mean()),4),"crs":crs.to_string()}
+   row={"scene_id":item.id,"platform":kind,"date":date,"collection":"modis-11A1-061","native_resolution_m":1000,"output":str(out.relative_to(OUT)),"stats":stats(celsius,country_pixels),"qa_good_fraction_country":round(clear_fraction,4),"crs":crs.to_string()}
    results.append(row); arrays[(kind,item.id.replace("MYD11A1","").replace("MOD11A1",""))]=(celsius,transform,crs,row)
   except Exception as e: print(f"SKIP {item.id}: {type(e).__name__}: {e}")
  pairs=[]
