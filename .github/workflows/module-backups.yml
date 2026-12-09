@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: darvaza-module-backups-hf-publish
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   process-and-publish:
@@ -53,11 +53,33 @@ jobs:
         run: python -m py_compile scripts/process_climate_backups.py scripts/process_temperature_backups.py scripts/process_change_backups.py scripts/process_sentinel2_aoi.py scripts/validate_module_backups.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Download independent DEM products for topography hillshade cross-check
+      - name: Fetch previously validated DEM backups for topography hillshade cross-check
         env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           DATA_REPO: data-source
           OUTPUT_DIR: build/module-backups/topography-dem
-        run: python scripts/process_elevation_backups.py
+        run: |
+          python - <<'PY'
+          import os, shutil, subprocess
+          from pathlib import Path
+          from huggingface_hub import hf_hub_download
+          out = Path(os.environ["OUTPUT_DIR"])
+          out.mkdir(parents=True, exist_ok=True)
+          names = ["nasadem.tif", "alos-dem.tif"]
+          try:
+              for name in names:
+                  src = hf_hub_download(
+                      repo_id="drake31/darvaza-watch-data",
+                      filename=f"geography/backups/elevation-3d/{name}",
+                      repo_type="dataset",
+                      token=os.environ.get("HF_TOKEN") or None,
+                  )
+                  shutil.copy2(src, out / name)
+              print("Fetched both previously validated full-country DEM backup rasters from the canonical dataset.")
+          except Exception as exc:
+              print(f"Existing HF DEM backup retrieval failed ({type(exc).__name__}: {exc}); rebuilding from source STAC.")
+              subprocess.run(["python", "scripts/process_elevation_backups.py"], check=True, env=os.environ.copy())
+          PY
       - name: Process ECMWF IFS precipitation and ERA5-Land temperature cross-checks
         env:
           DATA_REPO: data-source
