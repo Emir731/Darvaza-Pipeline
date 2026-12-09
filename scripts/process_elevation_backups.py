@@ -207,10 +207,31 @@ def main():
             if primary is not None and source_id in arrays
             else {"status": "not_comparable", "reason": "primary or backup raster unavailable"}
         )
+    # Download/coverage success is not scientific validation. The current
+    # comparison is diagnostic until vertical datums and DSM/DTM semantics
+    # are harmonized and independently reviewed.
+    eligible = [
+        x for x in report["backups"]
+        if x.get("status") == "downloaded_and_processed"
+        and x.get("quality_checks", {}).get("country_coverage_at_least_90pct")
+        and x.get("quality_checks", {}).get("at_least_10000_valid_pixels")
+    ]
     report["overall_status"] = (
-        "validated_backups_available" if any(x.get("status") == "downloaded_and_processed" for x in report["backups"])
+        "processed_backups_available_review_pending" if eligible
         else "no_backup_passed_download_and_coverage_gate"
     )
+    report["scientific_validation"] = {
+        "status": "pending_vertical_datum_and_surface_semantics_review",
+        "comparison_metrics_are_final_accuracy_claims": False,
+        "automatic_substitution": False,
+        "automatic_fusion": False,
+        "required_before_accuracy_ranking": [
+            "Confirm item-level vertical reference for every source",
+            "Transform all sources to one documented vertical datum",
+            "Resolve DSM versus DTM surface-definition differences",
+            "Review residuals on common valid pixels against independent checkpoints",
+        ],
+    }
     output.mkdir(parents=True, exist_ok=True)
     (output / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
     print(json.dumps({k: v for k, v in report.items() if k != "backups"}, ensure_ascii=False))
