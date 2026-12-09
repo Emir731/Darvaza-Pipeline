@@ -12,6 +12,8 @@ on:
       - "scripts/process_change_backups.py"
       - "scripts/process_sentinel2_aoi.py"
       - "scripts/validate_module_backups.py"
+      - "scripts/process_remaining_geography_backups.py"
+      - "scripts/process_elevation_backups.py"
       - ".github/workflows/module-backups.yml"
       - "requirements.txt"
       - "geography/source-registry.json"
@@ -50,6 +52,11 @@ jobs:
         run: python -m py_compile scripts/process_climate_backups.py scripts/process_temperature_backups.py scripts/process_change_backups.py scripts/process_sentinel2_aoi.py scripts/validate_module_backups.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+      - name: Download independent DEM products for topography hillshade cross-check
+        env:
+          DATA_REPO: data-source
+          OUTPUT_DIR: build/module-backups/topography-dem
+        run: python scripts/process_elevation_backups.py
       - name: Process ECMWF IFS precipitation and ERA5-Land temperature cross-checks
         env:
           DATA_REPO: data-source
@@ -86,6 +93,11 @@ jobs:
           MAX_SCENES: "40"
           RTC_OUTPUT: build/module-backups/darvaza/sentinel1
         run: python scripts/process_sentinel1_rtc.py
+      - name: Process topography rivers land-cover geology water and Caspian coast backups
+        env:
+          DATA_REPO: data-source
+          REMAINING_OUTPUT: build/module-backups
+        run: python scripts/process_remaining_geography_backups.py
       - name: Validate every output COG and module-level QA report
         run: python scripts/validate_module_backups.py
       - name: Publish all four module backup streams to canonical Hugging Face dataset
@@ -106,7 +118,7 @@ jobs:
                       repo_id="drake31/darvaza-watch-data",
                       repo_type="dataset",
                       commit_message="data: publish climate temperature change and Darvaza backup products",
-                      allow_patterns=["*.tif", "*.json", "*.png"],
+                      allow_patterns=["*.tif", "*.json", "*.png", "*.geojson"],
                   )
                   print("Published all module backup products.")
                   break
