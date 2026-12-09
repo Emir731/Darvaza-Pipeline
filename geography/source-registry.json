@@ -218,7 +218,7 @@
           "name": "GRACE / GRACE-FO mascon",
           "provider": "NASA JPL",
           "resolution": "Coarse monthly total-water-storage anomaly",
-          "url": "https://grace.jpl.nasa.gov/data/get-data/",
+          "url": "https://grace.jpl.nasa.gov/",
           "role": "context_only",
           "measurement_group": "surface-water-occurrence",
           "automatic_substitution": false,
@@ -229,7 +229,7 @@
           "name": "WHYMAP groundwater resources",
           "provider": "BGR / UNESCO",
           "resolution": "Regional groundwater-resource mapping",
-          "url": "https://services.bgr.de/wms/grundwasser/whymap_rgwb/",
+          "url": "https://services.bgr.de/wms/grundwasser/whymap_rgwb/?REQUEST=GetCapabilities&SERVICE=WMS&VERSION=1.3.0",
           "role": "context_only",
           "measurement_group": "surface-water-occurrence",
           "automatic_substitution": false,
@@ -301,14 +301,14 @@
       "context_sources": [
         {
           "id": "ONEGEOLOGY",
-          "name": "OneGeology / national geological map services",
+          "name": "OneGeology portal status and metadata catalogue",
           "provider": "OneGeology and national geological agencies",
           "resolution": "Scale varies by source map",
-          "url": "https://www.onegeology.org/",
+          "url": "https://onegeology.org/use/portal-update.html",
           "role": "context_only",
           "measurement_group": "active-fault-reference",
           "automatic_substitution": false,
-          "integration_status": "context_only_not_a_backup"
+          "integration_status": "context_only_portal_currently_unavailable"
         },
         {
           "id": "MACROSTRAT",
@@ -557,7 +557,7 @@
         "name": "NASA MODIS Terra daily daytime land-surface temperature",
         "provider": "NASA",
         "resolution": "~1 km",
-        "url": "https://modis.gsfc.nasa.gov/data/dataprod/mod11.php",
+        "url": "https://lpdaac.usgs.gov/products/mod11a1v061/",
         "role": "primary",
         "measurement_group": "land-surface-temperature",
         "automatic_substitution": false,
