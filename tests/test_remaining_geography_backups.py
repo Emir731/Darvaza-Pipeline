@@ -28,13 +28,16 @@ class RemainingGeographyBackupTests(unittest.TestCase):
         self.assertGreater(result["primary_length_within_backup_buffer_pct"], 90)
 
     def test_water_classification_metrics(self):
-        reference = np.array([[1, 1, 0, 0], [1, 0, 1, 0]], dtype=float)
-        candidate = np.array([[1, 0, 0, 0], [1, 1, 1, 0]], dtype=float)
+        reference = np.zeros((10, 10), dtype=float)
+        candidate = np.zeros((10, 10), dtype=float)
+        reference.flat[:40] = 1
+        candidate.flat[:35] = 1
+        candidate.flat[40] = 1
         result = comparison_metrics(reference, candidate)
         self.assertEqual(result["status"], "compared_not_ground_truth")
-        self.assertEqual(result["overlap_pixels"], 8)
-        self.assertEqual(result["true_positive"], 3)
-        self.assertEqual(result["false_negative"], 1)
+        self.assertEqual(result["overlap_pixels"], 100)
+        self.assertEqual(result["true_positive"], 35)
+        self.assertEqual(result["false_negative"], 5)
 
 if __name__ == "__main__":
     unittest.main()
