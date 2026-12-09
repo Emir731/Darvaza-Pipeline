@@ -58,7 +58,7 @@ jobs:
       - name: Process MODIS Terra/Aqua daily LST backups
         env:
           DATA_REPO: data-source
-          DAYS_BACK: "120"
+          DAYS_BACK: "730"
           TEMPERATURE_OUTPUT: build/module-backups/temperature
         run: python scripts/process_temperature_backups.py
       - name: Process MODIS Terra/Aqua 16-day NDVI backups
