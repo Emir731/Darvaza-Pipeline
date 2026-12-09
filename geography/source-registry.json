@@ -476,7 +476,7 @@
           "role": "backup",
           "measurement_group": "gridded-precipitation-estimate",
           "automatic_substitution": false,
-          "integration_status": "candidate_not_yet_ingested_as_module_product"
+          "integration_status": "processed_five_city_daily_series_2021_pending_full_publication"
         },
         {
           "id": "CHIRPS",
@@ -498,22 +498,11 @@
           "role": "backup",
           "measurement_group": "gridded-precipitation-estimate",
           "automatic_substitution": false,
-          "integration_status": "city_point_comparison_reference_via_Open-Meteo_archive_API"
-        },
-        {
-          "id": "TERRACLIMATE_PPT",
-          "name": "TerraClimate monthly precipitation",
-          "provider": "Climatology Lab / Microsoft Planetary Computer",
-          "resolution": "~4 km (1/24 degree), monthly accumulation",
-          "url": "https://planetarycomputer.microsoft.com/dataset/terraclimate",
-          "role": "backup",
-          "measurement_group": "gridded-precipitation-estimate",
-          "automatic_substitution": false,
-          "integration_status": "pipeline_implemented_pending_first_success"
+          "integration_status": "processed_five_city_comparison_reference_2021"
         }
       ],
-      "quality_gate": "TerraClimate monthly ppt (mm/month) is compared with ERA5 daily precipitation aggregated to monthly totals at five city sample points. The GPM map is a precipitation-rate layer (mm/h) and is not directly compared with monthly totals without temporal integration.",
-      "scientific_limitations": "TerraClimate archive currently ends in 2021; five city samples are not national validation. GPM mm/h and monthly mm totals are different temporal quantities. Retain all source differences; no averaging or automatic substitution.",
+      "quality_gate": "Open-Meteo ERA5-Land daily precipitation and mean 2 m temperature are processed for the five city-series locations and compared month-by-month with ERA5 at the same coordinates. The national GPM map is a precipitation-rate layer (mm/h) and is not directly compared with monthly city totals.",
+      "scientific_limitations": "Five-city point series are not a national gridded backup or station observations. ERA5 and ERA5-Land are related ECMWF reanalyses at different native grid resolutions. GPM mm/h and accumulated mm are different temporal quantities.",
       "context_sources": [],
       "backup_policy": "Independent cross-check only; never silently substitute."
     },
@@ -687,7 +676,7 @@
     "scheduled_provider_health": "implemented_weekly_and_manual",
     "cross_sensor_raster_ingestion": "multi_module_processors_implemented_pending_live_run_validation",
     "automatic_fusion": "not_implemented",
-    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed. A real download/process/compare/publish workflow now exists for the elevation-3d module: Copernicus DEM primary plus NASADEM and ALOS World 3D backups, each covering the full national grid in the 2026-12-09 run. This does not complete the other 11 modules; vertical datum and DSM/DTM semantics still require review, and no automatic fusion is enabled. Public Hugging Face dataset listing independently confirms the three DEM GeoTIFFs and report.json under geography/backups/elevation-3d. Dedicated climate (TerraClimate/ERA5 city-month), temperature (MODIS Terra/Aqua daily LST), change-detection (MODIS Terra/Aqua 16-day NDVI), and Darvaza (Landsat, Sentinel-1 RTC, Sentinel-2 L2A) backup processors and a scheduled publisher are being added; statuses remain pending until first successful data publication.",
+    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed. A real download/process/compare/publish workflow now exists for the elevation-3d module: Copernicus DEM primary plus NASADEM and ALOS World 3D backups, each covering the full national grid in the 2026-12-09 run. This does not complete the other 11 modules; vertical datum and DSM/DTM semantics still require review, and no automatic fusion is enabled. Public Hugging Face dataset listing independently confirms the three DEM GeoTIFFs and report.json under geography/backups/elevation-3d. Dedicated climate (TerraClimate/ERA5 city-month), temperature (MODIS Terra/Aqua daily LST), change-detection (MODIS Terra/Aqua 16-day NDVI), and Darvaza (Landsat, Sentinel-1 RTC, Sentinel-2 L2A) backup processors and a scheduled publisher are being added; statuses remain pending until first successful data publication. Climate backup implementation now uses accessible Open-Meteo ERA5-Land daily city series compared with ERA5; the previously proposed TerraClimate Zarr route was removed after its storage endpoint denied public access.",
     "provider_health_report": "geography/source-provider-health.json"
   }
 }
