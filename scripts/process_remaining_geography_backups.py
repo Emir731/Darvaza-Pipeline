@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Independent, provenance-preserving backups for the remaining national geography modules.
+
+Each source is retained separately. Cross-source comparisons are reported only
+where the physical measurement and observation window are compatible.
+"""
+from __future__ import annotations
+import json, os, re, shutil, tempfile, zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+import requests
+import numpy as np
+import geopandas as gpd
+import rasterio
+from rasterio.features import geometry_mask
+from rasterio.transform import from_origin
+from rasterio.warp import reproject, Resampling
+from rasterio.shutil import copy as rio_copy
+from shapely.geometry import shape, mapping, box
+from shapely.ops import unary_union
+import planetary_computer
+from pystac_client import Client
+
+ROOT = Path(os.getenv("DATA_REPO", "data-source"))
+OUT = Path(os.getenv("REMAINING_OUTPUT", "build/module-backups"))
+CATALOG_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"
+NOW = datetime.now(timezone.utc)
+SESSION = requests.Session()
+SESSION.headers.update({"User-Agent": "Darvaza-Watch-Research-Pipeline/1.0 (open data attribution)"})
+
+def load_boundary(path=None):
+    path = Path(path or ROOT / "geography/assets/turkmenistan-adm0.geojson")
+    if not path.exists():
+        path = ROOT / "geography/turkmenistan-boundary.geojson"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    feats = data.get("features") or ([data] if data.get("type") == "Feature" else [])
+    geoms = [shape(x["geometry"]) for x in feats if x.get("geometry")]
+    if not geoms:
+        raise RuntimeError("Turkmenistan boundary GeoJSON contains no polygon")
+    return unary_union(geoms)
+
+def download(url, path, min_bytes=1000):
+    path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and path.stat().st_size >= min_bytes:
+        return path
+    tmp = path.with_suffix(path.suffix + ".part")
+    with SESSION.get(url, stream=True, timeout=(30, 240)) as r:
+        r.raise_for_status()
+        with tmp.open("wb") as f:
+            for chunk in r.iter_content(1024 * 1024):
+                if chunk: f.write(chunk)
+    if tmp.stat().st_size < min_bytes:
+        raise RuntimeError(f"Download too small: {url}")
+    tmp.replace(path)
+    return path
+
+def extract_zip(path, target):
+    target = Path(target); target.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path) as z:
+        z.extractall(target)
+    return target
+
+def find_shp(folder, preferred):
+    files = list(Path(folder).rglob("*.shp"))
+    for name in preferred:
+        hit = next((p for p in files if p.name.lower() == name.lower()), None)
+        if hit: return hit
+    if len(files) == 1: return files[0]
+    raise RuntimeError(f"Cannot identify shapefile in {folder}: {[p.name for p in files[:20]]}")
+
+def clipped_gdf(path, boundary):
+    gdf = gpd.read_file(path)
+    if gdf.crs is None: raise RuntimeError(f"Vector source has no CRS: {path}")
+    gdf = gdf.to_crs("EPSG:4326")
+    gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
+    return gpd.clip(gdf, gpd.GeoDataFrame(geometry=[boundary], crs="EPSG:4326"))
+
+def save_vector(gdf, path):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    gdf.to_file(path, driver="GeoJSON")
+
+def length_km(gdf):
+    if gdf.empty: return 0.0
+    return float(gdf.to_crs("EPSG:6933").geometry.length.sum() / 1000.0)
+
+def vector_overlap_metrics(primary, backup, tolerance_m=500):
+    if primary.empty or backup.empty:
+        return {"status":"insufficient_features","primary_features":len(primary),"backup_features":len(backup)}
+    p = primary.to_crs("EPSG:6933").geometry
+    b = backup.to_crs("EPSG:6933").geometry
+    p_union = unary_union(list(p)); b_union = unary_union(list(b))
+    p_len = float(sum(g.length for g in p))
+    b_len = float(sum(g.length for g in b))
+    p_match = float(p_union.intersection(b_union.buffer(tolerance_m)).length)
+    b_match = float(b_union.intersection(p_union.buffer(tolerance_m)).length)
+    return {
+        "status":"compared_with_tolerance_not_ground_truth",
+        "tolerance_m":tolerance_m,
+        "primary_total_length_km":round(p_len/1000,3),
+        "backup_total_length_km":round(b_len/1000,3),
+        "primary_length_within_backup_buffer_pct":round(100*p_match/p_len,2) if p_len else None,
+        "backup_length_within_primary_buffer_pct":round(100*b_match/b_len,2) if b_len else None,
+    }
+
+def process_rivers(boundary):
+    out = OUT/"rivers"; out.mkdir(parents=True,exist_ok=True)
+    hydro_zip = download("https://data.hydrosheds.org/file/HydroRIVERS/HydroRIVERS_v10_eu_shp.zip",out/"hydrorivers-europe-middle-east.zip",1000000)
+    hydro_dir = extract_zip(hydro_zip,out/"hydrorivers-source")
+    hydro_path = find_shp(hydro_dir,["HydroRIVERS_v10_eu.shp","HydroRIVERS_v10_eu_lev05.shp"])
+    osm_zip = download("https://download.geofabrik.de/asia/turkmenistan-latest-free.shp.zip",out/"osm-turkmenistan-shapefiles.zip",100000)
+    osm_dir = extract_zip(osm_zip,out/"osm-source")
+    osm_path = find_shp(osm_dir,["gis_osm_waterways_free_1.shp"])
+    hydro = clipped_gdf(hydro_path,boundary)
+    osm = clipped_gdf(osm_path,boundary)
+    if "fclass" in osm.columns:
+        osm = osm[osm.fclass.astype(str).str.lower().isin(["river","canal","stream","drain","ditch"])]
+    save_vector(hydro,out/"hydrorivers-clipped.geojson")
+    save_vector(osm,out/"osm-waterways-clipped.geojson")
+    metrics = vector_overlap_metrics(osm,hydro,500)
+    report = {
+        "schema_version":"1.0.0","module_id":"rivers","generated_at":NOW.isoformat(),
+        "primary":{"id":"OSM_WATERWAYS","provider":"OpenStreetMap","extract":"Geofabrik Turkmenistan latest shapefile extract"},
+        "backup":{"id":"HYDRORIVERS","provider":"HydroSHEDS","version":"1.0","download":"Europe and Middle East regional shapefile"},
+        "primary_features":len(osm),"backup_features":len(hydro),
+        "primary_total_length_km":round(length_km(osm),3),
+        "backup_total_length_km":round(length_km(hydro),3),
+        "comparison":metrics,
+        "quality":{"both_sources_intersect_country":bool(len(osm)>0 and len(hydro)>0),"geometry_validity_primary_pct":round(100*float(osm.is_valid.mean()),2) if len(osm) else 0,"geometry_validity_backup_pct":round(100*float(hydro.is_valid.mean()),2) if len(hydro) else 0},
+        "limitations":["HydroRIVERS is a model-derived network with a documented minimum catchment/flow threshold; it omits smaller channels.","OSM is community-mapped and has different inclusion rules. Length and buffer overlap are structural cross-checks, not discharge validation.","Neither source measures current river flow or water volume."],
+        "outputs":["hydrorivers-clipped.geojson","osm-waterways-clipped.geojson"]
+    }
+    (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
+    if len(hydro)==0 or len(osm)==0: raise RuntimeError("River source returned no clipped features for one or both datasets")
+    print("RIVERS",json.dumps({"primary":len(osm),"backup":len(hydro),"comparison":metrics}))
+    return report
+
+def hillshade(z, dx_m, dy_m, azimuth=315.0, altitude=45.0):
+    z=np.asarray(z,dtype=np.float32)
+    gy,gx=np.gradient(z,dy_m,dx_m)
+    slope=np.arctan(np.hypot(gx,gy))
+    aspect=np.arctan2(-gx,gy)
+    az=np.deg2rad(360.0-azimuth); alt=np.deg2rad(altitude)
+    hs=np.sin(alt)*np.cos(slope)+np.cos(alt)*np.sin(slope)*np.cos(az-aspect)
+    return np.clip(hs,0,1).astype(np.float32)
+
+def process_topography(boundary):
+    out=OUT/"topography"; dem_dir=OUT/"topography-dem"
+    out.mkdir(parents=True,exist_ok=True)
+    west,south,east,north=boundary.bounds
+    width,height=720,540
+    transform=from_origin(west,north,(east-west)/width,(north-south)/height)
+    inside=geometry_mask([mapping(boundary)],out_shape=(height,width),transform=transform,invert=True)
+    esri_url="https://services.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/exportImage"
+    params={"bbox":f"{west},{south},{east},{north}","bboxSR":"4326","imageSR":"4326","size":f"{width},{height}","format":"tiff","f":"image"}
+    response=SESSION.get(esri_url,params=params,timeout=180); response.raise_for_status()
+    esri_path=out/"esri-world-hillshade-primary.tif"; esri_path.write_bytes(response.content)
+    with rasterio.open(esri_path) as ds:
+        esri=ds.read()
+        if ds.crs is None or ds.width<2: raise RuntimeError("Esri hillshade export is not a georeferenced raster")
+        if esri.shape[0]>=3: esri_gray=(0.2126*esri[0]+0.7152*esri[1]+0.0722*esri[2]).astype(np.float32)
+        else: esri_gray=esri[0].astype(np.float32)
+        esri_transform,esri_crs=ds.transform,ds.crs
+    # The elevation backup processor writes same-grid rasters into topography-dem.
+    rows=[]
+    for sid in ["nasadem","alos-dem"]:
+        dem_path=dem_dir/f"{sid}.tif"
+        if not dem_path.exists():
+            rows.append({"source_id":sid,"status":"missing_dem_output"}); continue
+        with rasterio.open(dem_path) as src:
+            dem=src.read(1).astype(np.float32)
+            valid=np.isfinite(dem)
+            if src.nodata is not None: valid &= dem!=src.nodata
+            if not valid.any(): rows.append({"source_id":sid,"status":"no_valid_elevation"}); continue
+            lat_mid=(north+south)/2
+            dx=max(1.0,111320*np.cos(np.deg2rad(lat_mid))*(east-west)/width)
+            dy=max(1.0,111320*(north-south)/height)
+            hs=hillshade(np.where(valid,dem,np.nanmedian(dem[valid])),dx,dy)
+            hs[~valid|~inside]=np.nan
+            raw=out/f"{sid}-derived-hillshade-raw.tif"
+            cog=out/f"{sid}-derived-hillshade.tif"
+            profile={"driver":"GTiff","height":height,"width":width,"count":1,"dtype":"float32","crs":"EPSG:4326","transform":transform,"nodata":-9999.0,"compress":"deflate","tiled":True}
+            with rasterio.open(raw,"w",**profile) as dst:
+                dst.write(np.where(np.isfinite(hs),hs,-9999).astype("float32"),1)
+                dst.update_tags(source_id=sid,derived_product="hillshade",azimuth="315",altitude="45",method="Horn-like finite-difference gradient")
+            rio_copy(raw,cog,driver="COG",compress="DEFLATE",blocksize=256); raw.unlink(missing_ok=True)
+            aligned=np.full((height,width),np.nan,dtype=np.float32)
+            reproject(esri_gray,aligned,src_transform=esri_transform,src_crs=esri_crs,dst_transform=transform,dst_crs="EPSG:4326",resampling=Resampling.bilinear)
+            ok=inside&np.isfinite(hs)&np.isfinite(aligned)
+            # Compare relative rendered intensity only; not elevation accuracy.
+            a=hs[ok]; b=aligned[ok]
+            corr=float(np.corrcoef(a,b)[0,1]) if len(a)>100 and np.std(a)>0 and np.std(b)>0 else None
+            rows.append({"source_id":sid,"status":"processed","valid_pixels":int(ok.sum()),"coverage_fraction":round(float(ok.sum()/inside.sum()),4),"hillshade_vs_esri_intensity_correlation":round(corr,4) if corr is not None else None,"cog":cog.name})
+    report={"schema_version":"1.0.0","module_id":"topography","generated_at":NOW.isoformat(),"primary":{"id":"ESRI_WORLD_HILLSHADE","provider":"Esri","method":"World Hillshade image-service export"},"backups":rows,"comparison_policy":"Derived hillshade renderings are compared with Esri image intensity only. This is not a DEM vertical-accuracy comparison.","limitations":["Hillshade is a visualization, not an elevation measurement.","Different illumination, resampling, mosaicking, and source DEM semantics affect intensity correlation.","The underlying DEM sources and their vertical-datum caveats remain in the separate elevation-3d report."]}
+    (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
+    if not any(x.get("status")=="processed" for x in rows): raise RuntimeError("No DEM-derived hillshade backup could be generated")
+    print("TOPOGRAPHY",json.dumps(rows))
+    return report
+
+def get_catalog():
+    return Client.open(CATALOG_URL,modifier=planetary_computer.sign_inplace)
+
+def stac_items(catalog,collection,aoi,start,end,limit=30,query=None):
+    search=catalog.search(collections=[collection],intersects=mapping(aoi),datetime=f"{start}/{end}",limit=limit,query=query)
+    return sorted(list(search.items()),key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
+
+def find_asset(item,keys):
+    for key in keys:
+        if key in item.assets: return item.assets[key]
+    raise RuntimeError(f"{item.id}: none of assets {keys} available; found {list(item.assets)}")
+
+def raster_to_grid(asset,transform,width,height,crs="EPSG:4326",resampling=Resampling.bilinear):
+    with rasterio.open(asset.href) as src:
+        dest=np.full((height,width),np.nan,dtype=np.float32)
+        reproject(source=rasterio.band(src,1),destination=dest,src_transform=src.transform,src_crs=src.crs,src_nodata=src.nodata,dst_transform=transform,dst_crs=crs,dst_nodata=np.nan,resampling=resampling)
+        return dest,src.nodata,src.crs.to_string() if src.crs else None
+
+def write_cog(array,transform,path,tags,crs="EPSG:4326"):
+    path=Path(path); path.parent.mkdir(parents=True,exist_ok=True)
+    a=np.asarray(array,dtype=np.float32); raw=path.with_name(path.stem+"_raw.tif")
+    profile={"driver":"GTiff","height":a.shape[0],"width":a.shape[1],"count":1,"dtype":"float32","crs":crs,"transform":transform,"nodata":-9999.0,"compress":"deflate","tiled":True}
+    try:
+        with rasterio.open(raw,"w",**profile) as dst:
+            dst.write(np.where(np.isfinite(a),a,-9999).astype("float32"),1); dst.update_tags(**{str(k):str(v) for k,v in tags.items()})
+        rio_copy(raw,path,driver="COG",compress="DEFLATE",blocksize=256,overview_resampling="NEAREST")
+    finally: raw.unlink(missing_ok=True)
+    with rasterio.open(path) as ds:
+        if ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT")!="COG": raise RuntimeError(f"Not a COG: {path}")
+    return path
+
+def process_landcover(boundary):
+    out=OUT/"land-cover"; out.mkdir(parents=True,exist_ok=True)
+    catalog=get_catalog()
+    # ESA WorldCover 2021 is the primary; IO LULC is an independent 2021 classification backup.
+    west,south,east,north=boundary.bounds; width,height=720,540
+    transform=from_origin(west,north,(east-west)/width,(north-south)/height)
+    inside=geometry_mask([mapping(boundary)],out_shape=(height,width),transform=transform,invert=True)
+    source_specs=[
+        ("primary","esa-worldcover",["map","data"],"2021-01-01/2022-12-31"),
+        ("backup","io-lulc-9-class",["data","map","classification"],"2021-01-01/2022-12-31"),
+    ]
+    outputs=[]; arrays={}
+    for role,collection,asset_keys,date_range in source_specs:
+        start,end=date_range.split("/")
+        items=stac_items(catalog,collection,boundary,start,end,limit=200)
+        if not items:
+            outputs.append({"role":role,"collection":collection,"status":"no_stac_items"}); continue
+        # Use the newest item per source collection; report actual item date and ID.
+        item=items[0]
+        asset=find_asset(item,asset_keys)
+        arr,_,source_crs=raster_to_grid(asset,transform,width,height,resampling=Resampling.nearest)
+        valid=inside&np.isfinite(arr)&(arr>0)
+        arr[~valid]=np.nan
+        if int(valid.sum())<1000:
+            outputs.append({"role":role,"collection":collection,"status":"insufficient_valid_pixels","valid_pixels":int(valid.sum())}); continue
+        out_file=out/f"{role}-{collection}-2021.tif"
+        write_cog(arr,transform,out_file,{"source_collection":collection,"source_item":item.id,"acquired":item.datetime.isoformat() if item.datetime else "undated","native_product":"categorical_land_cover","source_crs":source_crs,"resampling":"nearest"})
+        values,counts=np.unique(arr[valid].astype(np.int32),return_counts=True)
+        hist={str(int(v)):int(n) for v,n in zip(values,counts)}
+        arrays[role]=arr
+        outputs.append({"role":role,"collection":collection,"status":"downloaded_processed","item_id":item.id,"date":item.datetime.isoformat() if item.datetime else None,"source_crs":source_crs,"valid_pixels":int(valid.sum()),"coverage_fraction":round(float(valid.sum()/inside.sum()),4),"class_pixel_counts":hist,"cog":out_file.name})
+    comparison={"status":"not_comparable","reason":"One or both categorical sources were unavailable"}
+    if "primary" in arrays and "backup" in arrays:
+        # Compare native legend code maps only as a confusion table; do not pretend class codes match.
+        # Store raw legend codes and provide class-area distributions separately.
+        p=arrays["primary"]; b=arrays["backup"]; ok=inside&np.isfinite(p)&np.isfinite(b)
+        comparison={"status":"raw_code_confusion_not_semantically_interpreted","overlap_pixels":int(ok.sum()),"warning":"ESA WorldCover and IO LULC use different class legends; equal numeric codes do not imply equal classes. A documented crosswalk is required before agreement scoring."}
+    report={"schema_version":"1.0.0","module_id":"land-cover","generated_at":NOW.isoformat(),"sources":outputs,"comparison":comparison,"limitations":["Products use different classification legends and may have different training data and temporal compositing.","No pixel accuracy claim is made from numeric class-code equality.","The 720×540 national grid is a summary grid and not native 10 m output."]}
+    (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
+    if not any(x.get("role")=="backup" and x.get("status")=="downloaded_processed" and x.get("coverage_fraction",0)>=0.8 for x in outputs):
+        raise RuntimeError("No independent land-cover backup passed the 80% national coverage gate")
+    print("LAND COVER",json.dumps(outputs))
+    return report
+
+def jrc_monthly_reference(aoi,transform,width,height,inside,out_dir,year=2024,month=12):
+    # MonthlyHistory values: 0=no observation, 1=not water, 2=water.
+    west,south,east,north=aoi.bounds
+    lons=[int(np.floor(west/10)*10),int(np.floor((east-1e-9)/10)*10)]
+    lats=[int(np.floor(north/10)*10),int(np.floor((south+1e-9)/10)*10)]
+    tiles=sorted({(lon,lat) for lon in lons for lat in lats})
+    ref=np.full((height,width),np.nan,dtype=np.float32); used=[]
+    for lon,lat in tiles:
+        lonlabel=f"{lon}E" if lon>=0 else f"{abs(lon)}W"
+        latlabel=f"{lat+10}N" if lat>=0 else f"{abs(lat)}S"
+        # tile naming is NW corner, so lat is the southern edge here
+        tile=f"{lonlabel}_{latlabel}"
+        url=f"https://data.source.coop/epoch/jrc-global-surface-water-monthly/v1_5/{year}/{year}_{month:02d}/monthlyhistory_{tile}_v1_5_{year}_{month:02d}.tif"
+        try:
+            with rasterio.open(url) as src:
+                temp=np.full((height,width),np.nan,dtype=np.float32)
+                reproject(source=rasterio.band(src,1),destination=temp,src_transform=src.transform,src_crs=src.crs,src_nodata=0,dst_transform=transform,dst_crs="EPSG:4326",dst_nodata=np.nan,resampling=Resampling.nearest)
+                fill=inside&np.isfinite(temp)&~np.isfinite(ref)
+                ref[fill]=temp[fill]
+                used.append({"tile":tile,"url":url,"crs":src.crs.to_string() if src.crs else None,"source_resolution":list(src.res) if src.res else None})
+        except Exception as exc:
+            used.append({"tile":tile,"url":url,"error":f"{type(exc).__name__}: {str(exc)[:200]}"})
+    valid=inside&np.isin(ref,[1,2])
+    if int(valid.sum())<100: raise RuntimeError(f"JRC monthly reference has insufficient coverage: {int(valid.sum())} valid pixels")
+    return ref,valid,used
+
+def comparison_metrics(reference, candidate):
+    ok=np.isfinite(reference)&np.isfinite(candidate)
+    ref=reference[ok].astype(bool); pred=candidate[ok].astype(bool)
+    n=int(ok.sum())
+    if n<100: return {"status":"insufficient_overlap","overlap_pixels":n}
+    tp=int((ref&pred).sum()); tn=int((~ref&~pred).sum()); fp=int((~ref&pred).sum()); fn=int((ref&~pred).sum())
+    return {"status":"compared_not_ground_truth","overlap_pixels":n,"true_positive":tp,"true_negative":tn,"false_positive":fp,"false_negative":fn,"precision":round(tp/(tp+fp),4) if tp+fp else None,"recall":round(tp/(tp+fn),4) if tp+fn else None,"specificity":round(tn/(tn+fp),4) if tn+fp else None,"f1":round(2*tp/(2*tp+fp+fn),4) if 2*tp+fp+fn else None}
+
+def process_water_aoi(module_id,aoi,catalog):
+    out=OUT/module_id; out.mkdir(parents=True,exist_ok=True)
+    west,south,east,north=aoi.bounds; width,height=720,540
+    transform=from_origin(west,north,(east-west)/width,(north-south)/height)
+    inside=geometry_mask([mapping(aoi)],out_shape=(height,width),transform=transform,invert=True)
+    jrc,jrc_valid,jrc_tiles=jrc_monthly_reference(aoi,transform,width,height,inside,out)
+    jrc_water=np.where(jrc_valid,(jrc==2).astype(np.float32),np.nan)
+    write_cog(jrc_water,transform,out/"jrc-monthly-water-2024-12.tif",{"source":"JRC Global Surface Water Monthly History v1.5","period":"2024-12","class_0":"no_observation","class_1":"not_water","class_2":"water","measurement":"monthly_surface_water_classification"})
+    # Pick a recent scene around the same reference month. Keep the source sensor products separate.
+    start="2024-11-01"; end="2025-02-01"
+    s2items=stac_items(catalog,"sentinel-2-l2a",aoi,start,end,limit=100,query={"eo:cloud_cover":{"lt":70}})
+    s1items=stac_items(catalog,"sentinel-1-rtc",aoi,start,end,limit=100)
+    results=[]
+    if s2items:
+        item=s2items[0]; si=planetary_computer.sign(item)
+        green,_,_=raster_to_grid(find_asset(si,["B03"]),transform,width,height)
+        nir,_,_=raster_to_grid(find_asset(si,["B08"]),transform,width,height)
+        scl,_,_=raster_to_grid(find_asset(si,["SCL"]),transform,width,height,Resampling.nearest)
+        denom=green+nir
+        valid=inside&np.isfinite(green)&np.isfinite(nir)&np.isfinite(scl)&np.isin(scl,[4,5,6])&(np.abs(denom)>1e-6)
+        ndwi=np.full((height,width),np.nan,dtype=np.float32); ndwi[valid]=(green[valid]-nir[valid])/denom[valid]
+        water=valid&(ndwi>0.0)
+        candidate=np.where(valid,water.astype(np.float32),np.nan)
+        metrics=comparison_metrics(jrc_water,candidate)
+        name="sentinel2-ndwi.tif"; write_cog(ndwi,transform,out/name,{"source":"Sentinel-2 L2A","item_id":item.id,"acquired":item.datetime.isoformat() if item.datetime else "undated","index":"NDWI=(B03-B08)/(B03+B08)","classification_threshold":"NDWI > 0; exploratory","scl_classes":"4,5,6; cloud/shadow/snow excluded"})
+        results.append({"source_id":"SENTINEL2_L2A","status":"processed","item_id":item.id,"date":item.datetime.isoformat() if item.datetime else None,"valid_fraction":round(float(valid.sum()/inside.sum()),4),"water_comparison":metrics,"cog":name})
+    else: results.append({"source_id":"SENTINEL2_L2A","status":"no_scene_in_comparison_window"})
+    if s1items:
+        item=s1items[0]; si=planetary_computer.sign(item)
+        vv,_,_=raster_to_grid(find_asset(si,["vv","VV"]),transform,width,height)
+        valid=inside&np.isfinite(vv)&(vv>0)
+        db=np.full((height,width),np.nan,dtype=np.float32); db[valid]=10*np.log10(vv[valid])
+        # No fixed water threshold is imposed; compare distributions by JRC class.
+        ref_water=jrc_valid&(jrc==2)&valid; ref_dry=jrc_valid&(jrc==1)&valid
+        stats={"jrc_water_pixels":int(ref_water.sum()),"jrc_dry_pixels":int(ref_dry.sum()),"median_vv_db_on_jrc_water":round(float(np.median(db[ref_water])),3) if ref_water.any() else None,"median_vv_db_on_jrc_dry":round(float(np.median(db[ref_dry])),3) if ref_dry.any() else None}
+        name="sentinel1-vv-db.tif"; write_cog(db,transform,out/name,{"source":"Sentinel-1 RTC","item_id":item.id,"acquired":item.datetime.isoformat() if item.datetime else "undated","measurement":"VV backscatter dB","interpretation":"raw SAR backscatter; not itself a water classification"})
+        results.append({"source_id":"SENTINEL1_RTC","status":"processed","item_id":item.id,"date":item.datetime.isoformat() if item.datetime else None,"valid_fraction":round(float(valid.sum()/inside.sum()),4),"backscatter_comparison":stats,"cog":name})
+    else: results.append({"source_id":"SENTINEL1_RTC","status":"no_scene_in_comparison_window"})
+    report={"schema_version":"1.0.0","module_id":module_id,"generated_at":NOW.isoformat(),"aoi_bounds":[west,south,east,north],"primary":{"id":"JRC_GSW_MONTHLY_V1_5","period":"2024-12","tiles":jrc_tiles,"valid_pixels":int(jrc_valid.sum()),"water_pixels":int(((jrc==2)&jrc_valid).sum())},"backups":results,"comparison_policy":"Sentinel-2 NDWI water threshold is exploratory and compared with same-period JRC monthly classification. Sentinel-1 VV is reported as backscatter distributions, not silently thresholded into water. No source is averaged or substituted.","limitations":["JRC Monthly History v1.5 2022-2024 is a Landsat-derived monthly classification, not a permanent-water or groundwater product.","Sentinel-2 NDWI is sensitive to turbidity, salt flats, wet soil, shadows, and mixed shoreline pixels.","Sentinel-1 VV distributions depend on incidence angle, wind, surface roughness, and acquisition geometry.","A single month/acquisition is a snapshot and does not establish long-term water trends."]}
+    (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
+    if not any(x.get("status")=="processed" for x in results): raise RuntimeError(f"{module_id}: no Sentinel backup passed processing")
+    return report
+
+def process_water_and_caspian(boundary):
+    catalog=get_catalog()
+    water=process_water_aoi("water",boundary,catalog)
+    # Caspian-facing national coast envelope, clipped to the official national polygon.
+    coast_box=box(52.0,35.0,56.8,42.5)
+    coast=boundary.intersection(coast_box)
+    if coast.is_empty: raise RuntimeError("Caspian coast AOI does not intersect Turkmenistan boundary")
+    caspian=process_water_aoi("caspian-coast",coast,catalog)
+    print("WATER",json.dumps(water["backups"]))
+    print("CASPIAN",json.dumps(caspian["backups"]))
+    return water,caspian
+
+def process_geology(boundary):
+    out=OUT/"geology"; out.mkdir(parents=True,exist_ok=True)
+    # Independent regional field-mapped database; coverage is checked before claiming a backup.
+    gpkg=download("https://zenodo.org/records/10659677/files/TienShanActiveFaultDatabase130224.gpkg?download=1",out/"comet-tien-shan-active-faults.gpkg",100000)
+    comet=gpd.read_file(gpkg)
+    if comet.crs is None: raise RuntimeError("COMET active fault dataset has no CRS")
+    comet=comet.to_crs("EPSG:4326")
+    comet=comet[comet.geometry.notna()&~comet.geometry.is_empty]
+    clipped=gpd.clip(comet,gpd.GeoDataFrame(geometry=[boundary],crs="EPSG:4326"))
+    if len(clipped): save_vector(clipped,out/"comet-active-faults-turkmenistan.geojson")
+    # The primary GEM global active-faults repository is also fetched to preserve source provenance.
+    gem_zip=download("https://github.com/GEMScienceTools/gem-global-active-faults/archive/refs/heads/master.zip",out/"gem-global-active-faults-master.zip",100000)
+    gem_dir=extract_zip(gem_zip,out/"gem-source")
+    shp=list(Path(gem_dir).rglob("*.shp"))
+    gem_rows=[]
+    for path in shp:
+        try:
+            g=clipped_gdf(path,boundary)
+            if len(g): gem_rows.append(g)
+        except Exception: continue
+    gem=gpd.GeoDataFrame(pd_concat(gem_rows),crs="EPSG:4326") if gem_rows else gpd.GeoDataFrame(geometry=[],crs="EPSG:4326")
+    if len(gem): save_vector(gem,out/"gem-active-faults-turkmenistan.geojson")
+    comparison=vector_overlap_metrics(gem,clipped,1000) if len(gem) and len(clipped) else {"status":"no_comparable_coverage","primary_features":len(gem),"backup_features":len(clipped),"reason":"The independent COMET Tien Shan inventory does not provide intersecting Turkmenistan traces, or the GEM primary extract has no local features."}
+    report={"schema_version":"1.0.0","module_id":"geology","generated_at":NOW.isoformat(),"primary":{"id":"GEM_ACTIVE_FAULTS","provider":"Global Earthquake Model","source_archive":"GEMScienceTools/gem-global-active-faults master"},"independent_candidate":{"id":"COMET_TIEN_SHAN_ACTIVE_FAULTS","provider":"COMET / Zenodo","record":"10659677","features_intersecting_turkmenistan":len(clipped)},"primary_features_intersecting_turkmenistan":len(gem),"comparison":comparison,"status":"independent_backup_processed" if len(clipped)>0 and len(gem)>0 else "no_comparable_backup_coverage","limitations":["COMET Tien Shan database is a regional active-fault compilation and may not cover Turkmenistan.","A zero-feature result is not evidence that no faults exist; it is only absence in this dataset.","Different mapping scales and fault inclusion criteria prevent treating line-count or length differences as accuracy scores."]}
+    (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
+    if not len(clipped): print("GEOLOGY: COMET source has no intersecting features; module remains without an independent local backup.")
+    else: print("GEOLOGY",json.dumps({"primary":len(gem),"backup":len(clipped),"comparison":comparison}))
+    return report
+
+def pd_concat(rows):
+    import pandas as pd
+    return pd.concat(rows,ignore_index=True)
+
+def main():
+    boundary=load_boundary()
+    reports={}
+    reports["rivers"]=process_rivers(boundary)
+    reports["topography"]=process_topography(boundary)
+    reports["land-cover"]=process_landcover(boundary)
+    reports["geology"]=process_geology(boundary)
+    reports["water"],reports["caspian-coast"]=process_water_and_caspian(boundary)
+    summary={"schema_version":"1.0.0","generated_at":NOW.isoformat(),"modules":{k:v.get("status","processed_review_pending") for k,v in reports.items()},"no_silent_substitution":True,"reports":{k:f"{k}/report.json" for k in reports}}
+    (OUT/"remaining-modules-summary.json").write_text(json.dumps(summary,indent=2,ensure_ascii=False)+"\n")
+    print("REMAINING MODULE SUMMARY",json.dumps(summary,ensure_ascii=False))
+
+if __name__=="__main__":
+    main()
