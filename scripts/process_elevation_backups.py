@@ -25,6 +25,13 @@ from shapely.ops import unary_union
 CATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
 WIDTH, HEIGHT = 720, 540
 SOURCES = {
+    "cop-dem-glo-30": {
+        "collection": "cop-dem-glo-30",
+        "name": "Copernicus DEM GLO-30",
+        "asset_candidates": ["data", "elevation"],
+        "vertical_reference": "EGM2008 (verify product metadata per item)",
+        "surface_semantics": "Digital surface model; buildings and vegetation may affect elevations",
+    },
     "nasadem": {
         "collection": "nasadem",
         "name": "NASADEM",
@@ -160,7 +167,7 @@ def main():
         "primary": {
             "id": "COPERNICUS_DEM_GLO30",
             "name": "Copernicus DEM GLO-30",
-            "note": "Primary national overview mesh is produced separately; this run samples independent backups on the identical 720x540 grid.",
+            "note": "Primary Copernicus DEM is downloaded again from STAC and sampled on the identical grid as the independent backups.",
         },
         "grid": {"width": WIDTH, "height": HEIGHT, "crs": "EPSG:4326",
                  "bounds_wsen": list(grid[2]), "inside_pixels": int(grid[1].sum())},
@@ -168,7 +175,14 @@ def main():
         "backups": [],
     }
     arrays = {}
+    primary_result = download_and_grid("cop-dem-glo-30", boundary, grid, output / "cop-dem-glo-30-primary.tif")
+    primary_array = primary_result.pop("array", None)
+    if primary_array is not None:
+        arrays["cop-dem-glo-30"] = primary_array
+    report["primary"].update(primary_result)
     for source_id, spec in SOURCES.items():
+        if source_id == "cop-dem-glo-30":
+            continue
         result = download_and_grid(spec["collection"], boundary, grid, output / f"{source_id}.tif")
         arr = result.pop("array", None)
         if arr is not None:
@@ -184,18 +198,15 @@ def main():
             },
         })
         report["backups"].append(result)
-    # The primary cache is an explicitly supplied input, never silently inferred.
-    primary_path = os.environ.get("PRIMARY_DEM_PATH")
-    if primary_path and Path(primary_path).exists():
-        with rasterio.open(primary_path) as src:
-            primary = src.read(1).astype(np.float32)
-            if primary.shape != (HEIGHT, WIDTH):
-                raise ValueError(f"Primary DEM shape {primary.shape} does not match {(HEIGHT, WIDTH)}")
-        for row in report["backups"]:
-            source_id = row["source_id"]
-            row["comparison"] = compare(primary, arrays[source_id]) if source_id in arrays else {"status": "not_comparable"}
-    else:
-        report["primary"]["comparison_status"] = "primary_grid_not_supplied_to_this_job; backup rasters retained separately"
+    # Compare every backup with the independently downloaded primary on the same grid.
+    primary = arrays.get("cop-dem-glo-30")
+    for row in report["backups"]:
+        source_id = row["source_id"]
+        row["comparison"] = (
+            compare(primary, arrays[source_id])
+            if primary is not None and source_id in arrays
+            else {"status": "not_comparable", "reason": "primary or backup raster unavailable"}
+        )
     report["overall_status"] = (
         "validated_backups_available" if any(x.get("status") == "downloaded_and_processed" for x in report["backups"])
         else "no_backup_passed_download_and_coverage_gate"
