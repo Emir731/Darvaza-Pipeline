@@ -1,0 +1,70 @@
+name: Process and compare independent elevation backups
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 1 * *"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/process_elevation_backups.py"
+      - ".github/workflows/elevation-backups.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darvaza-hf-dataset-publish
+  cancel-in-progress: false
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out national geography boundary
+        uses: actions/checkout@v4
+        with:
+          repository: Emir731/Darvaza-Data
+          ref: main
+          path: data-source
+          sparse-checkout: |
+            geography/assets/turkmenistan-adm0.geojson
+            geography/turkmenistan-boundary.geojson
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install geospatial dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Download and process independent DEM products
+        env:
+          DATA_REPO: data-source
+          OUTPUT_DIR: build/multisource-backups/elevation-3d
+        run: python scripts/process_elevation_backups.py
+      - name: Upload processed rasters and QA report
+        uses: actions/upload-artifact@v4
+        with:
+          name: darvaza-elevation-independent-backups
+          path: build/multisource-backups/elevation-3d/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Publish immutable backup products to Hugging Face dataset
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          api.upload_folder(
+              folder_path="build/multisource-backups/elevation-3d",
+              path_in_repo="geography/backups/elevation-3d",
+              repo_id="drake31/darvaza-watch-data",
+              repo_type="dataset",
+              commit_message="data: publish independently processed elevation backup products",
+              allow_patterns=["*.tif", "report.json"],
+          )
+          PY
