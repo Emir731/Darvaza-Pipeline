@@ -44,13 +44,6 @@ jobs:
           DATA_REPO: data-source
           OUTPUT_DIR: build/multisource-backups/elevation-3d
         run: python scripts/process_elevation_backups.py
-      - name: Upload processed rasters and QA report
-        uses: actions/upload-artifact@v4
-        with:
-          name: darvaza-elevation-independent-backups
-          path: build/multisource-backups/elevation-3d/
-          if-no-files-found: error
-          retention-days: 90
       - name: Publish immutable backup products to Hugging Face dataset
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
