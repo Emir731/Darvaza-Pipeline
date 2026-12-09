@@ -19,7 +19,7 @@ def cog(path):
 def main():
  climate=load(ROOT/"climate/report.json")
  assert climate["status"]=="processed_and_compared_review_pending"
- assert climate["city_climate_series"]["paired_city_months"]==60
+ assert climate["city_climate_series"]["paired_city_months_per_variable"]==60
  assert len(climate["city_climate_series"]["cities"])==5
  for city in climate["city_climate_series"]["cities"].values():
   assert city["reference_era5"]["daily_record_count"]==365
