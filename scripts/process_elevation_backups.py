@@ -108,6 +108,15 @@ def download_and_grid(collection_id, boundary, grid, out_path):
                 "asset": key,
                 "asset_href": asset.href.split("?")[0],
                 "collection": collection_id,
+                "item_projection_epsg": item.properties.get("proj:epsg"),
+                "item_projection_shape": item.properties.get("proj:shape"),
+                "item_projection_transform": item.properties.get("proj:transform"),
+                "raster_crs": src.crs.to_string() if src.crs else None,
+                "raster_nodata": src.nodata,
+                "raster_dtype": src.dtypes[0] if src.dtypes else None,
+                "raster_units": src.units[0] if src.units else None,
+                "raster_band_tags": src.tags(1),
+                "raster_dataset_tags": src.tags(),
             })
         except Exception as exc:
             errors.append({"item_id": item.id, "error": f"{type(exc).__name__}: {exc}"})
@@ -151,6 +160,20 @@ def compare(primary, backup):
         "correlation": round(float(np.corrcoef(primary[overlap], backup[overlap])[0, 1]), 5)
             if np.std(primary[overlap]) > 0 and np.std(backup[overlap]) > 0 else None,
     }
+
+def determine_overall_status(backups):
+    """Report processing readiness without implying scientific validation."""
+    eligible = [
+        item for item in backups
+        if item.get("status") == "downloaded_and_processed"
+        and item.get("coverage_fraction", 0) >= 0.90
+        and item.get("valid_pixels", 0) >= 10000
+    ]
+    return (
+        "processed_backups_available_review_pending" if eligible
+        else "no_backup_passed_download_and_coverage_gate"
+    )
+
 
 def main():
     root = Path(os.environ.get("DATA_REPO", "data-source"))
@@ -207,19 +230,8 @@ def main():
             if primary is not None and source_id in arrays
             else {"status": "not_comparable", "reason": "primary or backup raster unavailable"}
         )
-    # Download/coverage success is not scientific validation. The current
-    # comparison is diagnostic until vertical datums and DSM/DTM semantics
-    # are harmonized and independently reviewed.
-    eligible = [
-        x for x in report["backups"]
-        if x.get("status") == "downloaded_and_processed"
-        and x.get("quality_checks", {}).get("country_coverage_at_least_90pct")
-        and x.get("quality_checks", {}).get("at_least_10000_valid_pixels")
-    ]
-    report["overall_status"] = (
-        "processed_backups_available_review_pending" if eligible
-        else "no_backup_passed_download_and_coverage_gate"
-    )
+    # Download/coverage success is not scientific validation.
+    report["overall_status"] = determine_overall_status(report["backups"])
     report["scientific_validation"] = {
         "status": "pending_vertical_datum_and_surface_semantics_review",
         "comparison_metrics_are_final_accuracy_claims": False,
