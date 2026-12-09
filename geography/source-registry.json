@@ -476,7 +476,7 @@
           "role": "backup",
           "measurement_group": "gridded-precipitation-estimate",
           "automatic_substitution": false,
-          "integration_status": "processed_five_city_daily_series_2021_pending_full_publication"
+          "integration_status": "pipeline_implemented_pending_first_success"
         },
         {
           "id": "CHIRPS",
@@ -498,7 +498,7 @@
           "role": "backup",
           "measurement_group": "gridded-precipitation-estimate",
           "automatic_substitution": false,
-          "integration_status": "processed_five_city_comparison_reference_2021"
+          "integration_status": "comparison_reference_configured_pending_first_success"
         }
       ],
       "quality_gate": "Open-Meteo ERA5-Land daily precipitation and mean 2 m temperature are processed for the five city-series locations and compared month-by-month with ERA5 at the same coordinates. The national GPM map is a precipitation-rate layer (mm/h) and is not directly compared with monthly city totals.",
