@@ -19,9 +19,12 @@ def cog(path):
 def main():
  climate=load(ROOT/"climate/report.json")
  assert climate["status"]=="processed_and_compared_review_pending"
- assert len(climate["backup_products"][0]["products"])==12
- assert climate["comparison"]["paired_city_months"]==60
- for x in climate["backup_products"][0]["products"]: cog(ROOT/"climate"/x["path"])
+ assert climate["city_climate_series"]["paired_city_months"]==60
+ assert len(climate["city_climate_series"]["cities"])==5
+ for city in climate["city_climate_series"]["cities"].values():
+  assert city["reference_series"]["daily_record_count"]==365
+  assert city["backup_series"]["daily_record_count"]==365
+  assert len(city["monthly_comparison"])==12
  temp=load(ROOT/"temperature/report.json")
  assert temp["status"]=="processed_and_compared_review_pending" and temp["processed_scene_count"]>0
  assert temp["platform_counts"]["terra"]>0 and temp["platform_counts"]["aqua"]>0
@@ -42,7 +45,7 @@ def main():
  summary={
   "schema_version":"1.0.0","status":"all_four_module_backup_streams_processed_and_qa_passed",
   "modules":{
-   "climate":{"status":climate["status"],"monthly_cogs":12,"era5_city_month_pairs":60,"report":"climate/report.json"},
+   "climate":{"status":climate["status"],"city_series":5,"era5_era5land_month_pairs":60,"report":"climate/report.json"},
    "temperature":{"status":temp["status"],"scenes":temp["processed_scene_count"],"terra_aqua_tile_pairs":len(temp["same_day_tile_comparisons"]),"report":"temperature/report.json"},
    "change-detection":{"status":change["status"],"composites":change["processed_composites"],"terra_aqua_tile_pairs":len(change["same_tile_comparisons"]),"report":"change-detection/report.json"},
    "darvaza":{"status":"processed_and_qa_passed","landsat_scenes":landsat["processed_count"],"sentinel1_rtc_scenes":s1["processed_count"],"sentinel2_scenes":s2["processed_count"],"report":"darvaza/report.json"}
