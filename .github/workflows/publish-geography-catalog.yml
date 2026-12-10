@@ -54,7 +54,10 @@ jobs:
         run: |
           waterways=false
           modis=false
-          if [[ "$GITHUB_EVENT_NAME" == "schedule" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" || "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            # A completed upstream module-backup run must refresh both derived
+            # geography assets; otherwise workflow_run publications silently
+            # restore stale copies and skip these build steps.
             waterways=true
             modis=true
           elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
