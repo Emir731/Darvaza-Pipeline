@@ -348,18 +348,29 @@ def jrc_monthly_reference(aoi,transform,width,height,inside,out_dir,year=2024,mo
         latlabel=f"{lat}N" if lat>=0 else f"{abs(lat)}S"
         # tile labels are the north-west corner; e.g. 40N spans 40N to 30N.
         tile=f"{lonlabel}_{latlabel}"
-        url=f"https://data.source.coop/epoch/jrc-global-surface-water-monthly/v1_5/{year}/{year}_{month:02d}/monthlyhistory_{tile}_v1_5_{year}_{month:02d}.tif"
-        try:
-            with rasterio.open(url) as src:
-                temp=np.full((height,width),np.nan,dtype=np.float32)
-                reproject(source=rasterio.band(src,1),destination=temp,src_transform=src.transform,src_crs=src.crs,src_nodata=0,dst_transform=transform,dst_crs="EPSG:4326",dst_nodata=np.nan,resampling=Resampling.nearest)
-                fill=inside&np.isfinite(temp)&~np.isfinite(ref)
-                ref[fill]=temp[fill]
-                used.append({"tile":tile,"url":url,"crs":src.crs.to_string() if src.crs else None,"source_resolution":list(src.res) if src.res else None})
-        except Exception as exc:
-            used.append({"tile":tile,"url":url,"error":f"{type(exc).__name__}: {str(exc)[:200]}"})
+        filename=f"monthlyhistory_{tile}_v1_5_{year}_{month:02d}.tif"
+        urls=[
+            f"https://data.source.coop/epoch/jrc-global-surface-water-monthly/v1_5/{year}/{year}_{month:02d}/{filename}",
+            f"https://s3.waw4-1.cloudferro.com/swift/v1/global-surface-water/download2024/monthlyhistory/VER1-5/{year}/{year}_{month:02d}/{filename}",
+        ]
+        tile_ok=False; tile_errors=[]
+        for url in urls:
+            try:
+                with rasterio.open(url) as src:
+                    temp=np.full((height,width),np.nan,dtype=np.float32)
+                    reproject(source=rasterio.band(src,1),destination=temp,src_transform=src.transform,src_crs=src.crs,src_nodata=0,dst_transform=transform,dst_crs="EPSG:4326",dst_nodata=np.nan,resampling=Resampling.nearest)
+                    fill=inside&np.isfinite(temp)&~np.isfinite(ref)
+                    ref[fill]=temp[fill]
+                    used.append({"tile":tile,"url":url,"crs":src.crs.to_string() if src.crs else None,"source_resolution":list(src.res) if src.res else None,"valid_pixels_added":int(fill.sum())})
+                    tile_ok=True
+                    break
+            except Exception as exc:
+                tile_errors.append(f"{url}: {type(exc).__name__}: {str(exc)[:180]}")
+        if not tile_ok:
+            used.append({"tile":tile,"errors":tile_errors})
     valid=inside&np.isin(ref,[1,2])
-    if int(valid.sum())<100: raise RuntimeError(f"JRC monthly reference has insufficient coverage: {int(valid.sum())} valid pixels")
+    if int(valid.sum())<100:
+        raise RuntimeError(f"JRC monthly reference has insufficient coverage: {int(valid.sum())} valid pixels; attempted tiles: {json.dumps(used,ensure_ascii=False)[:1800]}")
     return ref,valid,used
 
 def comparison_metrics(reference, candidate):
