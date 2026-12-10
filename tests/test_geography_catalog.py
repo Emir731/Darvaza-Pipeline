@@ -15,9 +15,9 @@ def sample_catalog():
                 "name": module_id,
                 "summary": "Test module summary",
                 "display_note": (
-                    "480 × 360 country-clipped mesh with roughly 2.5 km spacing; not a 30 m display; vertical display scale is 8×"
+                    "720 × 540 country-clipped Copernicus DEM mesh with roughly 1.65 km spacing; not a 30 m display; vertical display scale is 8×"
                     if module_id == "elevation-3d" else
-                    "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat; 1991–2020 reference climatology; not official station normals; at least 20 qualifying years; complete daily records"
+                    "five cities: Ashgabat, Turkmenbashi, Dashoguz, Mary and Turkmenabat; 1991–2020 reference climatology; not official station normals; at least 80% valid daily values; complete months; at least 330 valid temperature days; complete precipitation years"
                     if module_id == "climate" else
                     "MODLAND QA-good (00); VI usefulness 0–1; five fixed city-centred 4 km × 4 km windows"
                     if module_id == "desertification" else
