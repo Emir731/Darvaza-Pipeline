@@ -198,6 +198,8 @@ def main():
     (ROOT / "darvaza/report.json").write_text(json.dumps({"landsat": landsat, "sentinel1_rtc": s1, "sentinel2_l2a": s2}, indent=2, ensure_ascii=False) + "\n")
     (ROOT / "module-backup-qa.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps(summary, indent=2, ensure_ascii=False))
+    if unique_unresolved:
+        raise SystemExit("STRICT MODULE QA FAILED: one or more of the 12 geography modules lacks a verified comparable backup stream; see unresolved_modules above. No incomplete module set may be published as final.")
 
 if __name__ == "__main__":
     main()
