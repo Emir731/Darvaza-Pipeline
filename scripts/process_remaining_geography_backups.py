@@ -182,9 +182,7 @@ def process_topography(boundary):
     transform=from_origin(west,north,(east-west)/width,(north-south)/height)
     inside=geometry_mask([mapping(boundary)],out_shape=(height,width),transform=transform,invert=True)
 
-    # Esri World Hillshade is retained as a visual reference only. It is an
-    # 8-bit illumination rendering, not an elevation surface and cannot be
-    # compared numerically with DEM elevations or derived hillshade intensity.
+    # Esri is kept as a rendered visual reference, never treated as elevation.
     esri_url="https://services.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/export"
     params={"bbox":f"{west},{south},{east},{north}","bboxSR":"4326","imageSR":"4326","size":f"{width},{height}","format":"png32","f":"json","transparent":"false"}
     response=SESSION.get(esri_url,params=params,timeout=180); response.raise_for_status()
@@ -204,81 +202,97 @@ def process_topography(boundary):
     esri_aligned=np.full((height,width),np.nan,dtype=np.float32)
     reproject(esri_gray,esri_aligned,src_transform=esri_transform,src_crs="EPSG:4326",dst_transform=transform,dst_crs="EPSG:4326",resampling=Resampling.bilinear)
     esri_aligned[~inside]=np.nan
-    esri_raw=out/"esri-world-hillshade-primary-raw.tif"
     esri_cog=out/"esri-world-hillshade-context.tif"
-    vis_profile={"driver":"GTiff","height":height,"width":width,"count":1,"dtype":"float32","crs":"EPSG:4326","transform":transform,"nodata":-9999.0,"compress":"deflate","tiled":True}
-    with rasterio.open(esri_raw,"w",**vis_profile) as dst:
-        dst.write(np.where(np.isfinite(esri_aligned),esri_aligned,-9999).astype("float32"),1)
-        dst.update_tags(source="Esri World Hillshade MapServer",role="visual_context_only",not_elevation=True)
-    rio_copy(esri_raw,esri_cog,driver="COG",compress="DEFLATE",blocksize=256); esri_raw.unlink(missing_ok=True)
+    write_cog(esri_aligned,transform,esri_cog,{"source":"Esri World Hillshade MapServer","role":"visual_context_only","not_elevation":True})
 
-    rows=[]; dem_arrays={}
-    for sid in ["nasadem","alos-dem"]:
+    # Process the primary Copernicus DEM and both independent DEM backups on
+    # one national grid. Every source remains a separate raster.
+    source_specs=[
+        ("cop-dem-glo-30-primary","primary","Copernicus DEM GLO-30"),
+        ("nasadem","backup","NASADEM"),
+        ("alos-dem","backup","ALOS World 3D"),
+    ]
+    dem_arrays={}; rows=[]
+    dx=max(1.0,111320*np.cos(np.deg2rad((north+south)/2))*(east-west)/width)
+    dy=max(1.0,111320*(north-south)/height)
+    for sid,role,label in source_specs:
         dem_path=dem_dir/f"{sid}.tif"
         if not dem_path.exists():
-            rows.append({"source_id":sid,"status":"missing_dem_output"}); continue
-        with rasterio.open(dem_path) as src:
-            dem=src.read(1).astype(np.float32)
-            valid=np.isfinite(dem)
-            if src.nodata is not None: valid &= dem!=src.nodata
-            if dem.shape!=(height,width):
-                rows.append({"source_id":sid,"status":"grid_mismatch","shape":list(dem.shape),"expected_shape":[height,width]}); continue
-            valid &= inside
-            if not valid.any(): rows.append({"source_id":sid,"status":"no_valid_elevation"}); continue
+            rows.append({"source_id":sid,"role":role,"name":label,"status":"missing_dem_output"})
+            continue
+        try:
+            with rasterio.open(dem_path) as src:
+                if src.crs is None: raise RuntimeError(f"{sid} DEM has no CRS")
+                dem=np.full((height,width),np.nan,dtype=np.float32)
+                reproject(source=rasterio.band(src,1),destination=dem,
+                          src_transform=src.transform,src_crs=src.crs,src_nodata=src.nodata,
+                          dst_transform=transform,dst_crs="EPSG:4326",dst_nodata=np.nan,
+                          resampling=Resampling.bilinear,num_threads=2)
+                source_crs=src.crs.to_string()
+                source_nodata=src.nodata
+            valid=inside&np.isfinite(dem)
+            if int(valid.sum())<10000: raise RuntimeError(f"Only {int(valid.sum())} valid national-grid pixels")
             dem_clean=np.where(valid,dem,np.nan).astype(np.float32)
             dem_arrays[sid]=dem_clean
-            dem_raw=out/f"{sid}-elevation-raw.tif"
-            dem_cog=out/f"{sid}-elevation.tif"
-            with rasterio.open(dem_raw,"w",**vis_profile) as dst:
-                dst.write(np.where(valid,dem,-9999).astype("float32"),1)
-                dst.update_tags(source_id=sid,measurement="elevation",comparison_grid="national_720x540_EPSG4326")
-            rio_copy(dem_raw,dem_cog,driver="COG",compress="DEFLATE",blocksize=256); dem_raw.unlink(missing_ok=True)
-            hs=hillshade(np.where(valid,dem,float(np.nanmedian(dem[valid]))),
-                         max(1.0,111320*np.cos(np.deg2rad((north+south)/2))*(east-west)/width),
-                         max(1.0,111320*(north-south)/height))
-            hs[~valid]=np.nan
-            hs_raw=out/f"{sid}-derived-hillshade-raw.tif"
-            hs_cog=out/f"{sid}-derived-hillshade.tif"
-            with rasterio.open(hs_raw,"w",**vis_profile) as dst:
-                dst.write(np.where(np.isfinite(hs),hs,-9999).astype("float32"),1)
-                dst.update_tags(source_id=sid,derived_product="hillshade",azimuth="315",altitude="45")
-            rio_copy(hs_raw,hs_cog,driver="COG",compress="DEFLATE",blocksize=256); hs_raw.unlink(missing_ok=True)
-            rows.append({"source_id":sid,"status":"processed","valid_pixels":int(valid.sum()),
-                         "coverage_fraction":round(float(valid.sum()/inside.sum()),4),
-                         "elevation_cog":dem_cog.name,"hillshade_cog":hs_cog.name,
-                         "vertical_reference":"see source-specific elevation-3d report; not harmonized here"})
+            elevation_cog=out/f"{sid}-elevation.tif"
+            write_cog(dem_clean,transform,elevation_cog,{"source_id":sid,"measurement":"elevation","source_crs":source_crs,"source_nodata":source_nodata,"comparison_grid":"national_720x540_EPSG4326"})
+            filled=np.where(valid,dem,float(np.nanmedian(dem[valid])))
+            hs=hillshade(filled,dx,dy); hs[~valid]=np.nan
+            hillshade_cog=out/f"{sid}-derived-hillshade.tif"
+            write_cog(hs,transform,hillshade_cog,{"source_id":sid,"derived_product":"hillshade","azimuth":315,"altitude":45,"measurement":"derived_visualization"})
+            rows.append({"source_id":sid,"role":role,"name":label,"status":"processed",
+                         "valid_pixels":int(valid.sum()),"coverage_fraction":round(float(valid.sum()/inside.sum()),4),
+                         "elevation_cog":elevation_cog.name,"hillshade_cog":hillshade_cog.name,
+                         "source_crs":source_crs,"source_nodata":source_nodata})
+        except Exception as exc:
+            rows.append({"source_id":sid,"role":role,"name":label,"status":"processing_failed",
+                         "error":f"{type(exc).__name__}: {str(exc)[:400]}"})
 
-    comparison={"status":"not_comparable","reason":"Both independent DEM grids are required"}
-    if "nasadem" in dem_arrays and "alos-dem" in dem_arrays:
-        a=dem_arrays["nasadem"]; b=dem_arrays["alos-dem"]
-        ok=inside&np.isfinite(a)&np.isfinite(b); delta=b[ok].astype(np.float64)-a[ok].astype(np.float64)
-        if int(ok.sum())>=100:
-            difference=np.full((height,width),np.nan,dtype=np.float32); difference[ok]=delta.astype(np.float32)
-            diff_raw=out/"alos-minus-nasadem-elevation-difference-raw.tif"
-            diff_cog=out/"alos-minus-nasadem-elevation-difference.tif"
-            with rasterio.open(diff_raw,"w",**vis_profile) as dst:
-                dst.write(np.where(np.isfinite(difference),difference,-9999).astype("float32"),1)
-                dst.update_tags(measurement="elevation_difference",formula="ALOS minus NASADEM",units="metres",
-                                caveat="Vertical datum and DSM/DTM semantics are not harmonized; not an accuracy surface")
-            rio_copy(diff_raw,diff_cog,driver="COG",compress="DEFLATE",blocksize=256); diff_raw.unlink(missing_ok=True)
-            abs_delta=np.abs(delta)
-            comparison={"status":"same_measurement_pairwise_dem_comparison_review_pending","overlap_pixels":int(ok.sum()),
-                        "bias_alos_minus_nasadem_m":round(float(np.mean(delta)),3),
-                        "mae_m":round(float(np.mean(abs_delta)),3),
-                        "rmse_m":round(float(np.sqrt(np.mean(delta**2))),3),
-                        "absolute_difference_p50_m":round(float(np.percentile(abs_delta,50)),3),
-                        "absolute_difference_p90_m":round(float(np.percentile(abs_delta,90)),3),
-                        "absolute_difference_p95_m":round(float(np.percentile(abs_delta,95)),3),
-                        "difference_cog":diff_cog.name,
-                        "caveat":"Pairwise elevation comparison only; vertical datums and DSM/DTM semantics are not harmonized and this is not ground-truth accuracy."}
-    report={"schema_version":"1.1.0","module_id":"topography","generated_at":NOW.isoformat(),
-            "primary":{"id":"ESRI_WORLD_HILLSHADE","provider":"Esri","role":"visual_context_only","measurement":"8-bit hillshade rendering; not elevation"},
-            "backups":rows,"comparison":comparison,
-            "comparison_policy":"Only NASADEM and ALOS elevation rasters are compared because both measure elevation. Esri hillshade is visual context only. No hillshade-intensity/elevation correlation is reported.",
-            "limitations":["NASADEM and ALOS may use different vertical references and surface semantics; values are not datum-harmonized.","Pairwise differences are screening diagnostics, not vertical accuracy validation.","Esri World Hillshade is a visualization and is not treated as elevation data."]}
-    (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
-    if not any(x.get("status")=="processed" for x in rows): raise RuntimeError("No DEM backup could be generated")
-    print("TOPOGRAPHY",json.dumps({"backups":rows,"comparison":comparison}))
+    pairwise=[]; first_difference=None
+    for (a_id,a),(b_id,b) in __import__("itertools").combinations(dem_arrays.items(),2):
+        ok=inside&np.isfinite(a)&np.isfinite(b)
+        if int(ok.sum())<10000:
+            pairwise.append({"source_a":a_id,"source_b":b_id,"status":"insufficient_overlap","overlap_pixels":int(ok.sum())})
+            continue
+        delta=b[ok].astype(np.float64)-a[ok].astype(np.float64)
+        diff=np.full((height,width),np.nan,dtype=np.float32); diff[ok]=delta.astype(np.float32)
+        diff_name=f"{b_id}-minus-{a_id}-elevation-difference.tif"
+        diff_path=out/diff_name
+        write_cog(diff,transform,diff_path,{"measurement":"elevation_difference","formula":f"{b_id} minus {a_id}","units":"metres","caveat":"Pairwise product comparison only; vertical datum and DSM/DTM semantics are not harmonized."})
+        if first_difference is None: first_difference=diff_name
+        abs_delta=np.abs(delta)
+        pairwise.append({"source_a":a_id,"source_b":b_id,"status":"same_measurement_pairwise_dem_comparison_review_pending",
+                         "overlap_pixels":int(ok.sum()),"bias_b_minus_a_m":round(float(np.mean(delta)),3),
+                         "mae_m":round(float(np.mean(abs_delta)),3),"rmse_m":round(float(np.sqrt(np.mean(delta**2))),3),
+                         "absolute_difference_p50_m":round(float(np.percentile(abs_delta,50)),3),
+                         "absolute_difference_p90_m":round(float(np.percentile(abs_delta,90)),3),
+                         "absolute_difference_p95_m":round(float(np.percentile(abs_delta,95)),3),
+                         "difference_cog":diff_name,
+                         "caveat":"Screening comparison only; vertical datums and DSM/DTM semantics are not harmonized."})
+
+    primary_row=next((x for x in rows if x.get("role")=="primary"),None)
+    backup_rows=[x for x in rows if x.get("role")=="backup"]
+    successful_pairs=[x for x in pairwise if x.get("status")=="same_measurement_pairwise_dem_comparison_review_pending"]
+    comparison={"status":"same_measurement_pairwise_dem_comparison_review_pending" if successful_pairs else "not_comparable",
+                "pairwise_comparisons":pairwise,"difference_cog":first_difference,
+                "policy":"Only elevation rasters are compared. Esri's rendered hillshade is not numerically compared with DEM elevation or hillshade intensity."}
+    report={"schema_version":"1.2.0","module_id":"topography","generated_at":NOW.isoformat(),
+            "primary":{"id":"ESRI_WORLD_HILLSHADE","provider":"Esri","role":"visual_reference_only","measurement":"rendered hillshade; not elevation","cog":esri_cog.name},
+            "elevation_model_primary":primary_row,"backups":backup_rows,"dem_sources":rows,
+            "comparison":comparison,
+            "comparison_policy":"Copernicus, NASADEM and ALOS elevation products are processed separately on one grid and compared pairwise. Esri hillshade remains visual context only.",
+            "limitations":["DEM products may use different vertical references and surface semantics; values are not datum-harmonized.",
+                           "Pairwise differences are screening diagnostics, not vertical accuracy validation.",
+                           "The national 720 × 540 grid is a summary grid, not native 30 m resolution.",
+                           "Esri World Hillshade is a rendered visualization and is never treated as an elevation surface."]}
+    (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False,allow_nan=False)+"\n")
+    if not primary_row or primary_row.get("status")!="processed":
+        raise RuntimeError("Copernicus DEM primary did not pass topography processing")
+    if len([x for x in backup_rows if x.get("status")=="processed"])<2:
+        raise RuntimeError("Both NASADEM and ALOS backups must pass topography processing")
+    if not successful_pairs:
+        raise RuntimeError("No pairwise DEM comparison passed the overlap gate")
+    print("TOPOGRAPHY",json.dumps({"dem_sources":rows,"pairwise_comparisons":pairwise}))
     return report
 
 def get_catalog():
