@@ -360,7 +360,7 @@
           "role": "backup",
           "measurement_group": "elevation-model",
           "automatic_substitution": false,
-          "integration_status": "downloaded_processed_full_national_coverage_2026-12-09",
+          "integration_status": "pipeline_implemented_pending_source_download_and_quality_rerun",
           "processing": {
             "workflow_run": 48338840084,
             "report_path": "geography/backups/elevation-3d/report.json",
@@ -381,7 +381,7 @@
           "role": "backup",
           "measurement_group": "elevation-model",
           "automatic_substitution": false,
-          "integration_status": "downloaded_processed_full_national_coverage_2026-12-09",
+          "integration_status": "pipeline_implemented_pending_source_download_and_quality_rerun",
           "processing": {
             "workflow_run": 48338840084,
             "report_path": "geography/backups/elevation-3d/report.json",
@@ -405,8 +405,8 @@
           "integration_status": "candidate_not_yet_ingested_as_module_product"
         }
       ],
-      "quality_gate": "Align vertical datums, grid, void masks and DSM/DTM semantics before comparing. The 30 m native source is downsampled to a coarse national overview mesh.",
-      "scientific_limitations": "Align vertical datums, grid, void masks and DSM/DTM semantics before comparing. The 30 m native source is downsampled to a coarse national overview mesh.",
+      "quality_gate": "Only count a DEM as downloaded and processed when at least one source tile was actually read and contributed valid national-grid pixels, coverage is at least 90%, and the output passes COG validation. A coverage value alone is not proof of successful source ingestion.",
+      "scientific_limitations": "NASADEM and ALOS are separate elevation products; vertical datums and DSM/DTM semantics are not assumed equivalent. Pairwise differences are screening diagnostics, not ground-truth accuracy.",
       "context_sources": [],
       "backup_policy": "Independent cross-check only; never silently substitute."
     },
