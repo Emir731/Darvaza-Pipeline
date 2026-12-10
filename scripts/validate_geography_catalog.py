@@ -214,7 +214,7 @@ def validate(path: Path) -> dict:
     # Keep the five named city series explicit so their geographic scope is auditable.
     climate = next(item for item in modules if item.get("id") == "climate")
     climate_note = climate.get("display_note", "")
-    for phrase in ("five cities", "Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat", "1991–2020 reference climatology", "not official station normals", "at least 20 qualifying years", "complete daily records"):
+    for phrase in ("five cities", "Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat", "1991–2020 reference climatology", "not official station normals", "at least 80% valid daily values", "complete months", "at least 330 valid temperature days", "complete precipitation years"):
         if phrase not in climate_note:
             raise ValueError(f"climate display_note must document five-city coverage: {phrase}")
     return data
