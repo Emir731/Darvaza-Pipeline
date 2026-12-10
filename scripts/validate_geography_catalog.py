@@ -65,6 +65,7 @@ def validate_modis_samples(path: Path) -> dict:
     return data
 
 
+# The central Darvaza-Data catalogue and source registry are checked as one versioned contract.
 def validate(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema_version") != "1.0.0":
