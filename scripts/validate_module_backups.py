@@ -69,12 +69,14 @@ def main():
     assert rivers["comparison"]["status"] in ("compared_with_tolerance_not_ground_truth", "insufficient_features")
 
     topography = load(ROOT / "topography/report.json")
+    assert topography.get("status") != "processing_failed", f"Topography processing failed: {topography.get('error')}"
     assert any(x.get("status") == "processed" for x in topography["backups"])
     for x in topography["backups"]:
         if x.get("status") == "processed":
             cog(ROOT / "topography" / x["cog"])
 
     land = load(ROOT / "land-cover/report.json")
+    assert land.get("status") != "processing_failed", f"Land-cover processing failed: {land.get('error')}"
     assert any(x.get("role") == "primary" and x.get("status") == "downloaded_processed" for x in land["sources"])
     assert any(x.get("role") == "backup" and x.get("status") == "downloaded_processed" for x in land["sources"])
     for x in land["sources"]:
@@ -82,9 +84,11 @@ def main():
             cog(ROOT / "land-cover" / x["cog"])
 
     geology = load(ROOT / "geology/report.json")
+    assert geology.get("status") == "independent_backup_processed", f"Geology independent backup failed: {geology.get('status')} {geology.get('comparison')}"
     water = load(ROOT / "water/report.json")
     caspian = load(ROOT / "caspian-coast/report.json")
     for module_report, folder in ((water, "water"), (caspian, "caspian-coast")):
+        assert module_report.get("status") != "processing_failed", f"{folder} processing failed: {module_report.get('error')}"
         assert module_report["primary"]["valid_pixels"] > 0
         assert any(x.get("status") == "processed" for x in module_report["backups"])
         for x in module_report["backups"]:
