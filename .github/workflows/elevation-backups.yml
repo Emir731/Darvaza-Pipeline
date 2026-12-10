@@ -4,11 +4,8 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "23 4 1 * *"
-  push:
-    branches: [main]
-    paths:
-      - "scripts/process_elevation_backups.py"
-      - ".github/workflows/elevation-backups.yml"
+  # The national module-backups workflow owns elevation refreshes on code pushes.
+  # Keep this standalone workflow for scheduled and manual recovery runs.
 
 permissions:
   contents: read
