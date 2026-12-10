@@ -28,6 +28,16 @@ NOW = datetime.now(timezone.utc)
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "Darvaza-Watch-Research-Pipeline/1.0 (open data attribution)"})
 
+# Explicit broad crosswalks. IO LULC V2 uses values 1, 2, 4, 5, 7, 8, 9,
+# 10 and 11; 10 is clouds/no-information and is excluded from comparison.
+WORLD_COVER_TO_BROAD_CLASS = {
+    10: 2, 20: 2, 95: 2, 30: 3, 100: 3, 40: 4,
+    50: 5, 60: 6, 70: 7, 80: 1, 90: 8,
+}
+IO_LULC_TO_BROAD_CLASS = {
+    1: 1, 2: 2, 4: 8, 5: 4, 7: 5, 8: 6, 9: 7, 11: 3,
+}
+
 def load_boundary(path=None):
     path = Path(path or ROOT / "geography/assets/turkmenistan-adm0.geojson")
     if not path.exists():
@@ -314,8 +324,8 @@ def process_landcover(boundary):
     transform=from_origin(west,north,(east-west)/width,(north-south)/height)
     inside=geometry_mask([mapping(boundary)],out_shape=(height,width),transform=transform,invert=True)
     source_specs=[
-        ("primary","esa-worldcover",["map","data"],"2021-01-01/2022-12-31"),
-        ("backup","io-lulc-9-class",["data","map","classification"],"2021-01-01/2022-12-31"),
+        ("primary","esa-worldcover",["map","data"],"2021-01-01/2021-12-31"),
+        ("backup","io-lulc-annual-v02",["data","map","classification"],"2021-01-01/2021-12-31"),
     ]
     outputs=[]; arrays={}
     for role,collection,asset_keys,date_range in source_specs:
@@ -350,11 +360,9 @@ def process_landcover(boundary):
         p=arrays["primary"]; b=arrays["backup"]; ok=inside&np.isfinite(p)&np.isfinite(b)
         # Explicit broad crosswalk. These groups are approximate and intentionally
         # avoid claiming detailed class equivalence between the two classifiers.
-        wc_map={10:2,20:2,95:2,30:3,100:3,40:4,50:5,60:6,70:7,80:1,90:8}
-        io_map={1:1,2:2,11:3,5:4,7:5,8:6,9:7,4:8}
         pc=np.full(p.shape,-1,dtype=np.int16); bc=np.full(b.shape,-1,dtype=np.int16)
-        for src,dst in wc_map.items(): pc[p==src]=dst
-        for src,dst in io_map.items(): bc[b==src]=dst
+        for src,dst in WORLD_COVER_TO_BROAD_CLASS.items(): pc[p==src]=dst
+        for src,dst in IO_LULC_TO_BROAD_CLASS.items(): bc[b==src]=dst
         ok &= (pc>0)&(bc>0)
         labels={1:"water",2:"woody_cover",3:"herbaceous_cover",4:"cropland",5:"built_up",6:"bare_or_sparse",7:"snow_ice",8:"wetland"}
         confusion={}
@@ -366,7 +374,8 @@ def process_landcover(boundary):
         bshare={labels[k]:round(100*float(((bc==k)&ok).sum())/max(1,int(ok.sum())),2) for k in labels}
         agree=int(((pc==bc)&ok).sum())
         comparison={"status":"compared_after_documented_broad_class_crosswalk","overlap_pixels":int(ok.sum()),"broad_class_agreement_pct":round(100*agree/max(1,int(ok.sum())),2),"worldcover_grid_share_pct":pshare,"io_lulc_grid_share_pct":bshare,"confusion_counts":confusion,"crosswalk":labels,"warning":"Broad classes combine unlike native legend categories (e.g. shrub/tree and grass/rangeland); this is a screening comparison, not a formal accuracy assessment."}
-    report={"schema_version":"1.0.0","module_id":"land-cover","generated_at":NOW.isoformat(),"sources":outputs,"comparison":comparison,"limitations":["Products use different classification legends and may have different training data and temporal compositing.","No pixel accuracy claim is made from numeric class-code equality.","The 720×540 national grid is a summary grid and not native 10 m output."]}
+    report={"schema_version":"1.0.0","module_id":"land-cover","generated_at":NOW.isoformat(),"sources":outputs,"comparison":comparison,"limitations":["Products use different classification legends and training data; both rely on Sentinel-2 imagery, so this is a classifier/product cross-check rather than an independent sensor validation.",
+"Only 2021 observations are included in the products labelled 2021; cloud/no-information pixels are excluded from class agreement.","No pixel accuracy claim is made from numeric class-code equality.","The 720×540 national grid is a summary grid and not native 10 m output."]}
     (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
     if not any(x.get("role")=="backup" and x.get("status")=="downloaded_processed" and x.get("coverage_fraction",0)>=0.8 for x in outputs):
         raise RuntimeError("No independent land-cover backup passed the 80% national coverage gate")
