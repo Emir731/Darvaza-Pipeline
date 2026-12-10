@@ -19,6 +19,7 @@ from pystac_client import Client
 from rasterio.transform import from_origin
 from rasterio.warp import Resampling, reproject
 from rasterio.features import geometry_mask
+from rasterio.shutil import copy as rio_copy
 from shapely.geometry import shape, mapping
 from shapely.ops import unary_union
 
@@ -87,28 +88,36 @@ def download_and_grid(collection_id, boundary, grid, out_path):
         try:
             key, asset = choose_asset(item)
             with rasterio.open(asset.href) as src:
+                # Capture all metadata while the remote GDAL dataset is open.
+                # Reprojection may invalidate a remote band handle on some GDAL builds.
+                src_transform = src.transform
+                src_crs = src.crs
+                src_nodata = src.nodata
+                raster_metadata = {
+                    "raster_crs": src_crs.to_string() if src_crs else None,
+                    "raster_nodata": src_nodata,
+                    "raster_dtype": src.dtypes[0] if src.dtypes else None,
+                    "raster_units": src.units[0] if src.units else None,
+                    "raster_band_tags": src.tags(1),
+                    "raster_dataset_tags": src.tags(),
+                }
                 tile = np.full((HEIGHT, WIDTH), np.nan, dtype=np.float32)
                 reproject(
                     source=rasterio.band(src, 1),
                     destination=tile,
-                    src_transform=src.transform,
-                    src_crs=src.crs,
-                    src_nodata=src.nodata,
+                    src_transform=src_transform,
+                    src_crs=src_crs,
+                    src_nodata=src_nodata,
                     dst_transform=transform,
                     dst_crs="EPSG:4326",
                     dst_nodata=np.nan,
                     resampling=Resampling.bilinear,
                     num_threads=2,
                 )
-                raster_metadata = {
-                    "raster_crs": src.crs.to_string() if src.crs else None,
-                    "raster_nodata": src.nodata,
-                    "raster_dtype": src.dtypes[0] if src.dtypes else None,
-                    "raster_units": src.units[0] if src.units else None,
-                    "raster_band_tags": src.tags(1),
-                    "raster_dataset_tags": src.tags(),
-                }
             valid = np.isfinite(tile) & inside & ~np.isfinite(destination)
+            added = int(valid.sum())
+            if added == 0:
+                raise ValueError("Raster tile added no valid pixels inside the national grid")
             destination[valid] = tile[valid]
             used.append({
                 "item_id": item.id,
@@ -116,6 +125,7 @@ def download_and_grid(collection_id, boundary, grid, out_path):
                 "asset": key,
                 "asset_href": asset.href.split("?")[0],
                 "collection": collection_id,
+                "valid_pixels_added": added,
                 "item_projection_epsg": item.properties.get("proj:epsg"),
                 "item_projection_shape": item.properties.get("proj:shape"),
                 "item_projection_transform": item.properties.get("proj:transform"),
@@ -131,13 +141,23 @@ def download_and_grid(collection_id, boundary, grid, out_path):
         profile = {
             "driver": "GTiff", "height": HEIGHT, "width": WIDTH, "count": 1,
             "dtype": "float32", "crs": "EPSG:4326", "transform": transform,
-            "nodata": np.nan, "compress": "deflate", "predictor": 3,
+            "nodata": np.nan, "compress": "deflate", "predictor": 3, "tiled": True,
         }
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        with rasterio.open(out_path, "w", **profile) as dst:
-            dst.write(destination, 1)
+        raw_path = out_path.with_name(out_path.stem + "_raw.tif")
+        try:
+            with rasterio.open(raw_path, "w", **profile) as dst:
+                dst.write(destination, 1)
+                dst.update_tags(source_collection=collection_id, processing_grid="national_720x540_EPSG4326")
+            rio_copy(raw_path, out_path, driver="COG", compress="DEFLATE",
+                     blocksize=256, overview_resampling="AVERAGE")
+        finally:
+            raw_path.unlink(missing_ok=True)
+        with rasterio.open(out_path) as check:
+            if check.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") != "COG":
+                raise RuntimeError(f"Output is not a Cloud Optimized GeoTIFF: {out_path}")
     return {
-        "status": "downloaded_and_processed" if coverage >= 0.5 else "partial_coverage",
+        "status": "downloaded_and_processed" if coverage >= 0.5 and used else "no_source_items_processed" if not used else "partial_coverage",
         "collection": collection_id, "item_count": len(items), "used_items": used,
         "failed_items": errors, "valid_pixels": valid_count, "country_pixels": country_count,
         "coverage_fraction": round(coverage, 6), "output": str(out_path) if valid_count else None,
@@ -169,6 +189,7 @@ def determine_overall_status(backups):
     eligible = [
         item for item in backups
         if item.get("status") == "downloaded_and_processed"
+        and bool(item.get("used_items"))
         and item.get("coverage_fraction", 0) >= 0.90
         and item.get("valid_pixels", 0) >= 10000
     ]
@@ -206,6 +227,11 @@ def main():
     if primary_array is not None:
         arrays["cop-dem-glo-30"] = primary_array
     report["primary"].update(primary_result)
+    report["primary"]["quality_checks"] = {
+        "downloaded_items": bool(report["primary"].get("used_items")),
+        "country_coverage_at_least_90pct": bool(report["primary"].get("coverage_fraction", 0) >= 0.90),
+        "at_least_10000_valid_pixels": bool(report["primary"].get("valid_pixels", 0) >= 10000),
+    }
     for source_id, spec in SOURCES.items():
         if source_id == "cop-dem-glo-30":
             continue
@@ -253,9 +279,22 @@ def main():
     for row in report["backups"]:
         print(f"{row['source_id']}: {row['status']} coverage={row.get('coverage_fraction', 0):.1%} items={len(row.get('used_items', []))}")
     # A missing source or incomplete national coverage must fail visibly, not pass as a successful backup.
-    if not any(x.get("status") == "downloaded_and_processed" and x["quality_checks"]["country_coverage_at_least_90pct"]
-               and x["quality_checks"]["at_least_10000_valid_pixels"] for x in report["backups"]):
-        raise SystemExit("No elevation backup passed the national coverage and pixel-count quality gates")
+    primary_ok = (
+        report["primary"].get("status") == "downloaded_and_processed"
+        and report["primary"]["quality_checks"]["downloaded_items"]
+        and report["primary"]["quality_checks"]["country_coverage_at_least_90pct"]
+        and report["primary"]["quality_checks"]["at_least_10000_valid_pixels"]
+    )
+    if not primary_ok:
+        raise SystemExit("Primary Copernicus DEM did not pass source-download and national coverage QA")
+    if not any(
+        x.get("status") == "downloaded_and_processed"
+        and x["quality_checks"]["downloaded_items"]
+        and x["quality_checks"]["country_coverage_at_least_90pct"]
+        and x["quality_checks"]["at_least_10000_valid_pixels"]
+        for x in report["backups"]
+    ):
+        raise SystemExit("No elevation backup passed source-download and national coverage QA")
 
 if __name__ == "__main__":
     main()
