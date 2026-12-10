@@ -98,6 +98,7 @@ def validate(path: Path) -> dict:
                 raise ValueError(f"{item['id']} measurement group does not match the source registry")
             if strategy.get("primary", {}).get("id") != source_record.get("primary", {}).get("id"):
                 raise ValueError(f"{item['id']} primary source does not match the source registry")
+# Compare ordered IDs, not names: the registry is the canonical source contract.
             expected_backups = [source.get("id") for source in source_record.get("backups", [])]
             actual_backups = [source.get("id") for source in strategy.get("backups", [])]
             if actual_backups != expected_backups:
