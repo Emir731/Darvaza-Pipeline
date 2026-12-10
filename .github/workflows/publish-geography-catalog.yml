@@ -7,7 +7,6 @@ on:
     paths:
       - "scripts/validate_geography_catalog.py"
       - "scripts/validate_source_registry.py"
-      - ".github/workflows/publish-geography-catalog.yml"
   # Run after the satellite publisher finishes so both workflows never race
   # while writing the shared Hugging Face dataset.
   workflow_run:
