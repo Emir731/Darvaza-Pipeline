@@ -19,6 +19,7 @@ on:
       - ".github/workflows/publish-geography-catalog.yml"
       - "requirements.txt"
       - "tests/test_remaining_geography_backups.py"
+      - "tests/test_geography_catalog.py"
       - "geography/source-registry.json"
 
 permissions:
