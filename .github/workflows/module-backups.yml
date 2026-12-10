@@ -23,8 +23,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: darvaza-module-backups-hf-publish
-  cancel-in-progress: true
+  # All workflows that publish into the shared HF dataset must serialize.
+  group: darvaza-hf-dataset-publish
+  cancel-in-progress: false
 
 jobs:
   process-and-publish:
