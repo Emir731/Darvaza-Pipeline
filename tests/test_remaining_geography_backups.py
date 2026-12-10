@@ -3,7 +3,8 @@ import numpy as np
 import geopandas as gpd
 from shapely.geometry import LineString
 from scripts.process_remaining_geography_backups import (
-    comparison_metrics, hillshade, vector_overlap_metrics, jrc_tile_names
+    comparison_metrics, hillshade, vector_overlap_metrics, jrc_tile_names,
+    WORLD_COVER_TO_BROAD_CLASS, IO_LULC_TO_BROAD_CLASS
 )
 
 class RemainingGeographyBackupTests(unittest.TestCase):
@@ -30,6 +31,15 @@ class RemainingGeographyBackupTests(unittest.TestCase):
     def test_jrc_tile_names_use_northwest_latitude_edges(self):
         tiles = jrc_tile_names((52.0, 35.0, 56.8, 42.5))
         self.assertEqual(tiles, ["50E_50N", "50E_40N"])
+
+    def test_land_cover_crosswalk_matches_published_io_lulc_legend(self):
+        self.assertEqual(IO_LULC_TO_BROAD_CLASS, {
+            1: 1, 2: 2, 4: 8, 5: 4, 7: 5, 8: 6, 9: 7, 11: 3
+        })
+        self.assertNotIn(10, IO_LULC_TO_BROAD_CLASS)  # clouds/no information
+        self.assertEqual(WORLD_COVER_TO_BROAD_CLASS[80], 1)
+        self.assertEqual(WORLD_COVER_TO_BROAD_CLASS[40], 4)
+        self.assertEqual(WORLD_COVER_TO_BROAD_CLASS[50], 5)
 
     def test_water_classification_metrics(self):
         reference = np.zeros((10, 10), dtype=float)
