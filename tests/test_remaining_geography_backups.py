@@ -2,6 +2,7 @@ import unittest
 import numpy as np
 import geopandas as gpd
 from shapely.geometry import LineString
+from scripts.process_elevation_backups import determine_overall_status
 from scripts.process_remaining_geography_backups import (
     comparison_metrics, hillshade, vector_overlap_metrics, jrc_tile_names,
     WORLD_COVER_TO_BROAD_CLASS, IO_LULC_TO_BROAD_CLASS
@@ -40,6 +41,30 @@ class RemainingGeographyBackupTests(unittest.TestCase):
         self.assertEqual(WORLD_COVER_TO_BROAD_CLASS[80], 1)
         self.assertEqual(WORLD_COVER_TO_BROAD_CLASS[40], 4)
         self.assertEqual(WORLD_COVER_TO_BROAD_CLASS[50], 5)
+
+    def test_elevation_coverage_without_downloaded_items_is_not_success(self):
+        rows = [{
+            "status": "downloaded_and_processed",
+            "coverage_fraction": 1.0,
+            "valid_pixels": 177422,
+            "used_items": [],
+        }]
+        self.assertEqual(
+            determine_overall_status(rows),
+            "no_backup_passed_download_and_coverage_gate",
+        )
+
+    def test_elevation_backup_requires_a_real_downloaded_item(self):
+        rows = [{
+            "status": "downloaded_and_processed",
+            "coverage_fraction": 1.0,
+            "valid_pixels": 177422,
+            "used_items": [{"item_id": "real-tile"}],
+        }]
+        self.assertEqual(
+            determine_overall_status(rows),
+            "processed_backups_available_review_pending",
+        )
 
     def test_water_classification_metrics(self):
         reference = np.zeros((10, 10), dtype=float)
