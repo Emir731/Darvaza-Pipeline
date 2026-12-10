@@ -51,7 +51,7 @@ jobs:
       - name: Install processing dependencies
         run: python -m pip install -r requirements.txt
       - name: Compile all new processors
-        run: python -m py_compile scripts/process_climate_backups.py scripts/process_temperature_backups.py scripts/process_change_backups.py scripts/process_sentinel2_aoi.py scripts/process_remaining_geography_backups.py scripts/validate_module_backups.py
+        run: python -m py_compile scripts/process_climate_backups.py scripts/process_temperature_backups.py scripts/process_change_backups.py scripts/process_sentinel2_aoi.py scripts/process_remaining_geography_backups.py scripts/process_elevation_backups.py scripts/validate_module_backups.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Fetch previously validated DEM backups for topography hillshade cross-check
