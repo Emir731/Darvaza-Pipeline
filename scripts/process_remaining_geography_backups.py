@@ -340,13 +340,13 @@ def jrc_monthly_reference(aoi,transform,width,height,inside,out_dir,year=2024,mo
     lons=[int(np.floor(west/10)*10),int(np.floor((east-1e-9)/10)*10)]
     # JRC tile latitude labels are the north edge; 0N covers 0N to 10S.
     # A 35N-42N AOI therefore needs 40N and 50N tiles.
-    lats=[int(np.ceil((north-1e-9)/10)*10),int(np.ceil((south-1e-9)/10)*10)]
+    lats=[int(np.floor((north-1e-9)/10)*10),int(np.floor((south+1e-9)/10)*10)]
     tiles=sorted({(lon,lat) for lon in lons for lat in lats})
     ref=np.full((height,width),np.nan,dtype=np.float32); used=[]
     for lon,lat in tiles:
         lonlabel=f"{lon}E" if lon>=0 else f"{abs(lon)}W"
         latlabel=f"{lat}N" if lat>=0 else f"{abs(lat)}S"
-        # tile naming is NW corner, so lat is the southern edge here
+        # tile labels are the north-west corner; e.g. 40N spans 40N to 30N.
         tile=f"{lonlabel}_{latlabel}"
         url=f"https://data.source.coop/epoch/jrc-global-surface-water-monthly/v1_5/{year}/{year}_{month:02d}/monthlyhistory_{tile}_v1_5_{year}_{month:02d}.tif"
         try:
