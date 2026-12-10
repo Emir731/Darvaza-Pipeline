@@ -131,7 +131,25 @@ def process_rivers(boundary):
             break
         except Exception as exc:
             errors.append(f"{endpoint}: {type(exc).__name__}: {str(exc)[:180]}")
-    if payload is None: raise RuntimeError("All OSM Overpass endpoints failed: "+" | ".join(errors))
+    fallback_used=False
+    if payload is None:
+        # Overpass is intermittently rate-limited. Reuse the last published OSM
+        # extract as a dated fallback, then re-clip it to this run's boundary.
+        fallback_url="https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/assets/turkmenistan-waterways.geojson?download=true"
+        try:
+            fallback_response=SESSION.get(fallback_url,timeout=(30,180)); fallback_response.raise_for_status()
+            fallback_payload=fallback_response.json()
+            if fallback_payload.get("type")!="FeatureCollection" or not fallback_payload.get("features"):
+                raise RuntimeError("Published OSM fallback is not a populated FeatureCollection")
+            osm_raw=gpd.GeoDataFrame.from_features(fallback_payload["features"],crs="EPSG:4326")
+            osm=gpd.clip(osm_raw,gpd.GeoDataFrame(geometry=[boundary],crs="EPSG:4326"))
+            if osm.empty: raise RuntimeError("Published OSM fallback has no features inside the national boundary")
+            fallback_used=True
+            print(f"RIVERS: re-used and re-clipped {len(osm)} previously published OSM features; source retrieval date remains in fallback metadata.",flush=True)
+        except Exception as fallback_exc:
+            raise RuntimeError("All OSM Overpass endpoints and published OSM fallback failed: "+" | ".join(errors)+" | fallback: "+str(fallback_exc)) from fallback_exc
+    if payload is None and not fallback_used:
+        raise RuntimeError("No OSM waterway payload available")
     osm_rows=[]; osm_geoms=[]
     from shapely.geometry import LineString
     for element in payload["elements"]:
@@ -142,15 +160,16 @@ def process_rivers(boundary):
         osm_rows.append({"osm_way_id":element.get("id"),"waterway":(element.get("tags") or {}).get("waterway"),"name":(element.get("tags") or {}).get("name"),"tags":json.dumps(element.get("tags") or {},ensure_ascii=False)})
         osm_geoms.append(LineString(coords))
     if not osm_geoms: raise RuntimeError("OSM Overpass returned no waterway line geometries")
-    osm_raw=gpd.GeoDataFrame(osm_rows,geometry=osm_geoms,crs="EPSG:4326")
+    if not fallback_used:
+        osm_raw=gpd.GeoDataFrame(osm_rows,geometry=osm_geoms,crs="EPSG:4326")
+        osm = gpd.clip(osm_raw,gpd.GeoDataFrame(geometry=[boundary],crs="EPSG:4326"))
     hydro = clipped_gdf(hydro_path,boundary)
-    osm = gpd.clip(osm_raw,gpd.GeoDataFrame(geometry=[boundary],crs="EPSG:4326"))
     save_vector(hydro,out/"hydrorivers-clipped.geojson")
     save_vector(osm,out/"osm-waterways-clipped.geojson")
     metrics = vector_overlap_metrics(osm,hydro,500)
     report = {
         "schema_version":"1.0.0","module_id":"rivers","generated_at":NOW.isoformat(),
-        "primary":{"id":"OSM_WATERWAYS","provider":"OpenStreetMap","extract":"OpenStreetMap Overpass API; waterway ways clipped to the official national boundary"},
+        "primary":{"id":"OSM_WATERWAYS","provider":"OpenStreetMap","extract":"OpenStreetMap Overpass API; when unavailable, the previously published OSM extract is re-clipped to the official national boundary","fallback_reused":fallback_used,"overpass_errors":errors if fallback_used else []},
         "backup":{"id":"HYDRORIVERS","provider":"HydroSHEDS","version":"1.0","download":"Europe and Middle East regional shapefile"},
         "primary_features":len(osm),"backup_features":len(hydro),
         "primary_total_length_km":round(length_km(osm),3),
@@ -229,7 +248,7 @@ def process_topography(boundary):
                           dst_transform=transform,dst_crs="EPSG:4326",dst_nodata=np.nan,
                           resampling=Resampling.bilinear,num_threads=2)
                 source_crs=src.crs.to_string()
-                source_nodata=src.nodata
+                source_nodata=(float(src.nodata) if src.nodata is not None and np.isfinite(src.nodata) else None)
             valid=inside&np.isfinite(dem)
             if int(valid.sum())<10000: raise RuntimeError(f"Only {int(valid.sum())} valid national-grid pixels")
             dem_clean=np.where(valid,dem,np.nan).astype(np.float32)
@@ -434,7 +453,9 @@ def jrc_monthly_reference(aoi,transform,width,height,inside,out_dir,year=2024,mo
             used.append({"tile":tile,"errors":tile_errors})
     valid=inside&np.isin(ref,[1,2])
     if int(valid.sum())<100:
-        raise RuntimeError(f"JRC monthly reference has insufficient coverage: {int(valid.sum())} valid pixels; attempted tiles: {json.dumps(used,ensure_ascii=False)[:1800]}")
+        # Preserve the failed primary as an explicit gap, but continue to acquire
+        # a same-variable Sentinel-2 optical water classification backup.
+        print(f"JRC monthly reference unavailable ({int(valid.sum())} valid pixels); continuing with separately reported Sentinel-2 backup.", flush=True)
     return ref,valid,used
 
 def comparison_metrics(reference, candidate):

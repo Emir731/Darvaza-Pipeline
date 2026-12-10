@@ -145,9 +145,13 @@ def main():
     water = load(ROOT / "water/report.json")
     caspian = load(ROOT / "caspian-coast/report.json")
     for module_report, folder in ((water, "water"), (caspian, "caspian-coast")):
-        if module_report.get("primary", {}).get("valid_pixels", 0) <= 0:
-            unresolved.append(f"{folder}: JRC primary has no valid national pixels")
-        if not any(x.get("status") == "processed" for x in module_report.get("backups", [])):
+        primary_valid = module_report.get("primary", {}).get("valid_pixels", 0) > 0
+        s2_backup_ok = any(x.get("source_id") == "SENTINEL2_L2A" and x.get("status") == "processed" for x in module_report.get("backups", []))
+        if not primary_valid:
+            # Keep the primary-source gap explicit; do not block a valid, same-variable
+            # Sentinel-2 backup from being QA'd and published.
+            unresolved.append(f"{folder}: JRC primary unavailable (zero valid pixels); Sentinel-2 backup assessed independently")
+        if not s2_backup_ok:
             unresolved.append(f"{folder}: no Sentinel-2 same-variable water-classification backup passed")
         for x in module_report.get("backups", []):
             if x.get("status") in ("processed", "processed_context_only") and x.get("cog"):
@@ -168,11 +172,11 @@ def main():
             "topography": {"status": "processed_review_pending" if topo_primary.get("status") == "processed" else "unresolved", "dem_sources": len(topography.get("dem_sources", [])), "report": "topography/report.json"},
             "desertification": {"status": desertification["status"], "composites": desertification["processed_composites"], "comparison_pairs": len(desertification.get("same_tile_comparisons", [])), "report": "desertification/report.json"},
             "rivers": {"status": "processed_review_pending" if rivers.get("backup_features", 0) > 0 else "unresolved", "primary_features": rivers.get("primary_features"), "backup_features": rivers.get("backup_features"), "comparison": rivers.get("comparison"), "report": "rivers/report.json"},
-            "water": {"status": "processed_review_pending" if water.get("primary", {}).get("valid_pixels", 0) > 0 else "unresolved", "backups": water.get("backups"), "report": "water/report.json"},
+            "water": {"status": "processed_review_pending_with_primary_gap" if any(x.get("source_id") == "SENTINEL2_L2A" and x.get("status") == "processed" for x in water.get("backups", [])) and water.get("primary", {}).get("valid_pixels", 0) <= 0 else ("processed_review_pending" if water.get("primary", {}).get("valid_pixels", 0) > 0 else "unresolved"), "backups": water.get("backups"), "report": "water/report.json"},
             "land-cover": {"status": "processed_review_pending" if any(x.get("role") == "backup" and x.get("status") == "downloaded_processed" for x in land_sources) else "unresolved", "sources": land_sources, "report": "land-cover/report.json"},
             "geology": {"status": geology.get("status"), "report": "geology/report.json"},
             "elevation-3d": {"status": "processed_review_pending" if primary_ok and len(backups) >= 2 else "unresolved", "backups": backups, "report": "topography-dem/report.json"},
-            "caspian-coast": {"status": "processed_review_pending" if caspian.get("primary", {}).get("valid_pixels", 0) > 0 else "unresolved", "backups": caspian.get("backups"), "report": "caspian-coast/report.json"},
+            "caspian-coast": {"status": "processed_review_pending_with_primary_gap" if any(x.get("source_id") == "SENTINEL2_L2A" and x.get("status") == "processed" for x in caspian.get("backups", [])) and caspian.get("primary", {}).get("valid_pixels", 0) <= 0 else ("processed_review_pending" if caspian.get("primary", {}).get("valid_pixels", 0) > 0 else "unresolved"), "backups": caspian.get("backups"), "report": "caspian-coast/report.json"},
             "climate": {"status": climate["status"], "city_series": 5, "paired_city_months_per_variable": 60, "report": "climate/report.json"},
             "change-detection": {"status": change["status"], "composites": change["processed_composites"], "comparison_pairs": len(change_pairs), "report": "change-detection/report.json"},
             "temperature": {"status": temp["status"], "scenes": temp["processed_scene_count"], "comparison_pairs": len(temp_pairs), "report": "temperature/report.json"},
