@@ -152,14 +152,15 @@ def process_rivers(boundary):
         raise RuntimeError("No OSM waterway payload available")
     osm_rows=[]; osm_geoms=[]
     from shapely.geometry import LineString
-    for element in payload["elements"]:
-        points=element.get("geometry") or []
-        if element.get("type")!="way" or len(points)<2: continue
-        coords=[(p["lon"],p["lat"]) for p in points if "lon" in p and "lat" in p]
-        if len(coords)<2: continue
-        osm_rows.append({"osm_way_id":element.get("id"),"waterway":(element.get("tags") or {}).get("waterway"),"name":(element.get("tags") or {}).get("name"),"tags":json.dumps(element.get("tags") or {},ensure_ascii=False)})
-        osm_geoms.append(LineString(coords))
-    if not osm_geoms: raise RuntimeError("OSM Overpass returned no waterway line geometries")
+    if not fallback_used:
+        for element in payload["elements"]:
+            points=element.get("geometry") or []
+            if element.get("type")!="way" or len(points)<2: continue
+            coords=[(p["lon"],p["lat"]) for p in points if "lon" in p and "lat" in p]
+            if len(coords)<2: continue
+            osm_rows.append({"osm_way_id":element.get("id"),"waterway":(element.get("tags") or {}).get("waterway"),"name":(element.get("tags") or {}).get("name"),"tags":json.dumps(element.get("tags") or {},ensure_ascii=False)})
+            osm_geoms.append(LineString(coords))
+        if not osm_geoms: raise RuntimeError("OSM Overpass returned no waterway line geometries")
     if not fallback_used:
         osm_raw=gpd.GeoDataFrame(osm_rows,geometry=osm_geoms,crs="EPSG:4326")
         osm = gpd.clip(osm_raw,gpd.GeoDataFrame(geometry=[boundary],crs="EPSG:4326"))
