@@ -426,6 +426,7 @@ def jrc_tile_names(bounds):
         return f"{value}{positive}" if value>=0 else f"{abs(value)}{negative}"
     return [f"{label(lon,'E','W')}_{label(lat,'N','S')}" for lon in lons for lat in lats]
 
+# Re-run source-level QA after the non-finite DEM and zero-coverage JRC handling fixes.
 def jrc_monthly_reference(aoi,transform,width,height,inside,out_dir,year=2024,month=12):
     # MonthlyHistory values: 0=no observation, 1=not water, 2=water.
     west,south,east,north=aoi.bounds
