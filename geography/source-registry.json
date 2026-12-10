@@ -35,41 +35,41 @@
         "integration_status": "connected_primary_layer"
       },
       "backups": [],
-      "quality_gate": "The live layer is a rendered Esri hillshade. DEMs are contextual elevation datasets and are not interchangeable with this rendered layer until independently processed into aligned hillshades.",
-      "scientific_limitations": "The live layer is a rendered Esri hillshade. DEMs are contextual elevation datasets and are not interchangeable with this rendered layer until independently processed into aligned hillshades.",
+      "quality_gate": "Esri World Hillshade remains the visual reference and is not treated as elevation. Copernicus DEM, NASADEM and ALOS are processed as separate elevation rasters and derived hillshades; only the elevation rasters are compared pairwise on a common national grid.",
+      "scientific_limitations": "Esri is a rendered hillshade, not an elevation measurement. DEM-to-DEM differences are screening diagnostics only because vertical datums and DSM/DTM semantics may differ; the national 720 × 540 grid is not native 30 m resolution.",
       "context_sources": [
         {
           "id": "COPERNICUS_DEM_GLO30",
           "name": "Copernicus DEM GLO-30",
           "provider": "ESA Copernicus / AWS Open Data",
-          "resolution": "30 m DSM source raster; current 480 × 360 national mesh ~2.5 km",
+          "resolution": "30 m source DSM; reprojected to a 720 × 540 national summary grid for pairwise DEM comparison",
           "url": "https://copernicus-dem-30m.s3.amazonaws.com/readme.html",
           "role": "context_only",
-          "measurement_group": "shaded-relief-visualization",
+          "measurement_group": "elevation-model",
           "automatic_substitution": false,
-          "integration_status": "context_only_not_a_backup"
+          "integration_status": "pipeline_implemented_pending_verified_rerun"
         },
         {
           "id": "ALOS_AW3D30",
           "name": "ALOS World 3D 30m",
           "provider": "JAXA",
-          "resolution": "~30 m DSM candidate; not yet processed into a comparable hillshade",
+          "resolution": "~30 m DSM; separately reprojected to the same national summary grid and used for DEM-to-DEM comparison",
           "url": "https://www.eorc.jaxa.jp/ALOS/en/aw3d30/",
           "role": "context_only",
-          "measurement_group": "shaded-relief-visualization",
+          "measurement_group": "elevation-model",
           "automatic_substitution": false,
-          "integration_status": "context_only_not_a_backup"
+          "integration_status": "pipeline_implemented_pending_verified_rerun"
         },
         {
           "id": "NASADEM_HGT",
           "name": "NASADEM",
           "provider": "NASA / USGS",
-          "resolution": "30 m elevation model candidate; not yet processed into a comparable hillshade",
+          "resolution": "30 m elevation model; separately reprojected to the same national summary grid and used for DEM-to-DEM comparison",
           "url": "https://lpdaac.usgs.gov/products/nasadem_hgtv001/",
           "role": "context_only",
-          "measurement_group": "shaded-relief-visualization",
+          "measurement_group": "elevation-model",
           "automatic_substitution": false,
-          "integration_status": "context_only_not_a_backup"
+          "integration_status": "pipeline_implemented_pending_verified_rerun"
         }
       ],
       "backup_policy": "No directly comparable backup is currently configured; contextual datasets are not substitutes."
