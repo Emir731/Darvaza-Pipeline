@@ -171,16 +171,31 @@ def process_topography(boundary):
     width,height=720,540
     transform=from_origin(west,north,(east-west)/width,(north-south)/height)
     inside=geometry_mask([mapping(boundary)],out_shape=(height,width),transform=transform,invert=True)
-    esri_url="https://services.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/exportImage"
-    params={"bbox":f"{west},{south},{east},{north}","bboxSR":"4326","imageSR":"4326","size":f"{width},{height}","format":"tiff","f":"image"}
+    # MapServer uses /export (not ImageServer's /exportImage operation).
+    # Request JSON metadata to preserve the actual returned extent and georeference.
+    esri_url="https://services.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/export"
+    params={"bbox":f"{west},{south},{east},{north}","bboxSR":"4326","imageSR":"4326","size":f"{width},{height}","format":"png32","f":"json","transparent":"false"}
     response=SESSION.get(esri_url,params=params,timeout=180); response.raise_for_status()
-    esri_path=out/"esri-world-hillshade-primary.tif"; esri_path.write_bytes(response.content)
-    with rasterio.open(esri_path) as ds:
-        esri=ds.read()
-        if ds.crs is None or ds.width<2: raise RuntimeError("Esri hillshade export is not a georeferenced raster")
-        if esri.shape[0]>=3: esri_gray=(0.2126*esri[0]+0.7152*esri[1]+0.0722*esri[2]).astype(np.float32)
-        else: esri_gray=esri[0].astype(np.float32)
-        esri_transform,esri_crs=ds.transform,ds.crs
+    metadata=response.json()
+    if metadata.get("error"):
+        raise RuntimeError(f"Esri MapServer export error: {metadata['error']}")
+    href=metadata.get("href"); extent=metadata.get("extent") or {}
+    if not href or not all(k in extent for k in ("xmin","ymin","xmax","ymax")):
+        raise RuntimeError(f"Esri MapServer export omitted image href/extent: {metadata}")
+    image_response=SESSION.get(href,timeout=180); image_response.raise_for_status()
+    from rasterio.io import MemoryFile
+    from rasterio.transform import from_bounds
+    with MemoryFile(image_response.content) as mem:
+        with mem.open() as src:
+            esri=src.read(); ew,eh=src.width,src.height
+    esri_crs="EPSG:4326"
+    esri_transform=from_bounds(float(extent["xmin"]),float(extent["ymin"]),float(extent["xmax"]),float(extent["ymax"]),ew,eh)
+    esri_path=out/"esri-world-hillshade-primary.tif"
+    esri_profile={"driver":"GTiff","height":eh,"width":ew,"count":esri.shape[0],"dtype":esri.dtype,"crs":esri_crs,"transform":esri_transform,"compress":"deflate"}
+    with rasterio.open(esri_path,"w",**esri_profile) as dst:
+        dst.write(esri); dst.update_tags(source="Esri World Hillshade MapServer",export_operation="MapServer/export",export_extent=json.dumps(extent))
+    if esri.shape[0]>=3: esri_gray=(0.2126*esri[0]+0.7152*esri[1]+0.0722*esri[2]).astype(np.float32)
+    else: esri_gray=esri[0].astype(np.float32)
     # The elevation backup processor writes same-grid rasters into topography-dem.
     rows=[]
     for sid in ["nasadem","alos-dem"]:
@@ -478,14 +493,31 @@ def pd_concat(rows):
 
 def main():
     boundary=load_boundary()
-    reports={}
-    reports["rivers"]=process_rivers(boundary)
-    reports["topography"]=process_topography(boundary)
-    reports["land-cover"]=process_landcover(boundary)
-    reports["geology"]=process_geology(boundary)
-    reports["water"],reports["caspian-coast"]=process_water_and_caspian(boundary)
-    summary={"schema_version":"1.0.0","generated_at":NOW.isoformat(),"modules":{k:v.get("status","processed_review_pending") for k,v in reports.items()},"no_silent_substitution":True,"reports":{k:f"{k}/report.json" for k in reports}}
-    (OUT/"remaining-modules-summary.json").write_text(json.dumps(summary,indent=2,ensure_ascii=False)+"\n")
+    OUT.mkdir(parents=True,exist_ok=True)
+    tasks=[
+        ("rivers",lambda:process_rivers(boundary)),
+        ("topography",lambda:process_topography(boundary)),
+        ("land-cover",lambda:process_landcover(boundary)),
+        ("geology",lambda:process_geology(boundary)),
+        ("water",lambda:process_water_aoi("water",boundary,get_catalog())),
+        ("caspian-coast",lambda:process_water_aoi("caspian-coast",boundary.intersection(box(52.0,35.0,56.8,42.5)),get_catalog())),
+    ]
+    reports={}; failures={}
+    for module_id,task in tasks:
+        try:
+            reports[module_id]=task()
+        except Exception as exc:
+            message=f"{type(exc).__name__}: {str(exc)[:700]}"
+            failures[module_id]=message
+            folder=OUT/module_id; folder.mkdir(parents=True,exist_ok=True)
+            failed={"schema_version":"1.0.0","module_id":module_id,"generated_at":NOW.isoformat(),"status":"processing_failed","error":message,"no_silent_substitution":True}
+            (folder/"report.json").write_text(json.dumps(failed,indent=2,ensure_ascii=False)+"\\n")
+            print(f"MODULE FAILED {module_id}: {message}")
+    summary={"schema_version":"1.1.0","generated_at":NOW.isoformat(),
+      "modules":{k:("processed_review_pending" if k in reports else "processing_failed") for k,_ in tasks},
+      "failures":failures,"no_silent_substitution":True,
+      "reports":{k:f"{k}/report.json" for k,_ in tasks}}
+    (OUT/"remaining-modules-summary.json").write_text(json.dumps(summary,indent=2,ensure_ascii=False)+"\\n")
     print("REMAINING MODULE SUMMARY",json.dumps(summary,ensure_ascii=False))
 
 if __name__=="__main__":
