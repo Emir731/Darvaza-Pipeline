@@ -66,7 +66,7 @@ jobs:
           from huggingface_hub import hf_hub_download
           out = Path(os.environ["OUTPUT_DIR"])
           out.mkdir(parents=True, exist_ok=True)
-          names = ["nasadem.tif", "alos-dem.tif"]
+          names = ["cop-dem-glo-30-primary.tif", "nasadem.tif", "alos-dem.tif", "report.json"]
           try:
               for name in names:
                   src = hf_hub_download(
@@ -76,9 +76,22 @@ jobs:
                       token=os.environ.get("HF_TOKEN") or None,
                   )
                   shutil.copy2(src, out / name)
-              print("Fetched both previously validated full-country DEM backup rasters from the canonical dataset.")
+              import json
+              report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+              def passed(row):
+                  return (
+                      row.get("status") == "downloaded_and_processed"
+                      and bool(row.get("used_items"))
+                      and row.get("coverage_fraction", 0) >= 0.90
+                      and row.get("valid_pixels", 0) >= 10000
+                  )
+              if not passed(report.get("primary", {})) or len(report.get("backups", [])) < 2 or not all(passed(x) for x in report["backups"]):
+                  raise RuntimeError("Stored elevation report does not prove real primary and both backup tile ingestions")
+              print("Fetched Copernicus, NASADEM and ALOS rasters with a source-ingestion-verified report.")
           except Exception as exc:
-              print(f"Existing HF DEM backup retrieval failed ({type(exc).__name__}: {exc}); rebuilding from source STAC.")
+              print(f"Stored elevation products failed source-ingestion QA ({type(exc).__name__}: {exc}); rebuilding all three from source STAC.")
+              for name in names:
+                  (out / name).unlink(missing_ok=True)
               subprocess.run(["python", "scripts/process_elevation_backups.py"], check=True, env=os.environ.copy())
           PY
       - name: Process ECMWF IFS precipitation and ERA5-Land temperature cross-checks
@@ -97,6 +110,7 @@ jobs:
           DATA_REPO: data-source
           DAYS_BACK: "730"
           CHANGE_OUTPUT: build/module-backups/change-detection
+          DESERTIFICATION_OUTPUT: build/module-backups/desertification
         run: python scripts/process_change_backups.py
       - name: Process Sentinel-2 L2A crater-area optical backup
         env:
@@ -155,5 +169,5 @@ jobs:
           PY
       - name: Record published QA summary
         run: |
-          echo "## Four-module backup QA publication" >> "$GITHUB_STEP_SUMMARY"
+          echo "## 12-module backup QA publication" >> "$GITHUB_STEP_SUMMARY"
           cat build/module-backups/module-backup-qa.json >> "$GITHUB_STEP_SUMMARY"
