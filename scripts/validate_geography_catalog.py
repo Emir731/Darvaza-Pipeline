@@ -211,6 +211,7 @@ def validate(path: Path) -> dict:
         analysis_file = path.parent.parent / Path(*analysis_asset.parts)
         validate_modis_samples(analysis_file)
 
+    # Keep the five named city series explicit so their geographic scope is auditable.
     climate = next(item for item in modules if item.get("id") == "climate")
     climate_note = climate.get("display_note", "")
     for phrase in ("five cities", "Ashgabat", "Turkmenbashi", "Dashoguz", "Mary", "Turkmenabat", "1991–2020 reference climatology", "not official station normals", "at least 20 qualifying years", "complete daily records"):
