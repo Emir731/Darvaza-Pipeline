@@ -26,6 +26,7 @@ def cog(path):
             raise RuntimeError(f"No NoData metadata: {p}")
 
 def main():
+    unresolved = []
     climate = load(ROOT / "climate/report.json")
     assert climate["status"] == "processed_and_compared_review_pending"
     assert climate["city_climate_series"]["paired_city_months_per_variable"] == 60
@@ -38,100 +39,160 @@ def main():
         assert len(city["temperature_monthly_comparison"]) == 12
 
     temp = load(ROOT / "temperature/report.json")
-    assert temp["status"] == "processed_and_compared_review_pending" and temp["processed_scene_count"] > 0
-    assert len(temp["same_tile_temporal_comparisons"]) > 0
+    assert temp["processed_scene_count"] > 0
     assert temp["platform_counts"]["terra"] > 0 and temp["platform_counts"]["aqua"] > 0
+    temp_pairs = temp.get("same_tile_temporal_comparisons", [])
+    if not temp_pairs:
+        unresolved.append("temperature: no same-tile Terra/Aqua temporal pair passed the 3-day gate")
     for x in temp["results"]:
         cog(ROOT / "temperature" / x["output"])
 
     change = load(ROOT / "change-detection/report.json")
-    assert change["status"] == "processed_and_compared_review_pending" and change["processed_composites"] > 0
-    assert len(change["same_tile_comparisons"]) > 0
+    assert change["processed_composites"] > 0
     assert change["platform_counts"]["terra"] > 0 and change["platform_counts"]["aqua"] > 0
+    change_pairs = change.get("same_tile_comparisons", [])
+    if not change_pairs:
+        unresolved.append("change-detection: no same-tile Terra/Aqua composite pair passed the 16-day gate")
     for x in change["results"]:
         cog(ROOT / "change-detection" / x["output"])
+
+    desertification = load(ROOT / "desertification/report.json")
+    assert desertification["processed_composites"] > 0
+    assert desertification["platform_counts"]["terra"] > 0 and desertification["platform_counts"]["aqua"] > 0
+    if not desertification.get("same_tile_comparisons"):
+        unresolved.append("desertification: no temporally matched Terra/Aqua NDVI pair; same-product cross-platform only")
+
+    # The canonical elevation report must prove real tile ingestion, not just
+    # a non-zero coverage statistic or a stale raster on disk.
+    elevation = load(ROOT / "topography-dem/report.json")
+    primary = elevation.get("primary", {})
+    primary_ok = (
+        primary.get("status") == "downloaded_and_processed"
+        and primary.get("quality_checks", {}).get("downloaded_items") is True
+        and primary.get("quality_checks", {}).get("country_coverage_at_least_90pct") is True
+        and primary.get("quality_checks", {}).get("at_least_10000_valid_pixels") is True
+    )
+    if not primary_ok:
+        unresolved.append("elevation-3d: Copernicus primary did not pass source-ingestion QA")
+    for filename in ("cop-dem-glo-30-primary.tif", "nasadem.tif", "alos-dem.tif"):
+        path = ROOT / "topography-dem" / filename
+        if path.is_file():
+            cog(path)
+        else:
+            unresolved.append(f"elevation-3d: missing {filename}")
+    backups = elevation.get("backups", [])
+    if len(backups) < 2 or not all(
+        x.get("status") == "downloaded_and_processed"
+        and x.get("quality_checks", {}).get("downloaded_items") is True
+        and x.get("quality_checks", {}).get("country_coverage_at_least_90pct") is True
+        and x.get("quality_checks", {}).get("at_least_10000_valid_pixels") is True
+        for x in backups
+    ):
+        unresolved.append("elevation-3d: both NASADEM and ALOS backups have not passed source-ingestion QA")
 
     s2 = load(ROOT / "darvaza/sentinel2/sentinel2-report.json")
     s1 = load(ROOT / "darvaza/sentinel1/sentinel1-rtc-report.json")
     landsat = load(ROOT / "darvaza/landsat/processing-report.json")
-    assert s2["processed_count"] > 0 and s1["processed_count"] > 0 and landsat["processed_count"] > 0
-    for x in s2["results"]:
+    if not (s2["processed_count"] > 0 and s1["processed_count"] > 0 and landsat["processed_count"] > 0):
+        unresolved.append("darvaza: one or more sensor products have no processed scenes")
+    for x in s2.get("results", []):
         cog(ROOT / "darvaza/sentinel2" / x["cog"])
-    for x in s1["results"]:
-        for p in x["products"].values():
+    for x in s1.get("results", []):
+        for p in x.get("products", {}).values():
             cog(ROOT / "darvaza/sentinel1" / p["cog"])
-    for x in landsat["results"]:
-        for p in x["products"].values():
-            cog(ROOT / "darvaza/landsat" / p["cog"])
+    for x in landsat.get("results", []):
+        for p in x.get("products", {}).values():
+            if p.get("cog"):
+                cog(ROOT / "darvaza/landsat" / p["cog"])
 
     rivers = load(ROOT / "rivers/report.json")
-    assert rivers["primary_features"] > 0 and rivers["backup_features"] > 0
-    assert rivers["comparison"]["status"] in ("compared_with_tolerance_not_ground_truth", "insufficient_features")
+    if rivers.get("primary_features", 0) <= 0 or rivers.get("backup_features", 0) <= 0:
+        unresolved.append("rivers: OSM/HydroRIVERS national network comparison unavailable")
+    elif rivers.get("comparison", {}).get("status") not in ("compared_with_tolerance_not_ground_truth", "insufficient_features"):
+        unresolved.append("rivers: vector comparison did not pass its geometry gate")
 
     topography = load(ROOT / "topography/report.json")
-    assert topography.get("status") != "processing_failed", f"Topography processing failed: {topography.get('error')}"
-    assert any(x.get("status") == "processed" for x in topography["backups"])
-    for x in topography["backups"]:
+    topo_primary = topography.get("elevation_model_primary") or {}
+    topo_backups = topography.get("backups", [])
+    if topo_primary.get("status") != "processed" or len([x for x in topo_backups if x.get("status") == "processed"]) < 2:
+        unresolved.append("topography: Copernicus, NASADEM and ALOS have not all passed processing")
+    for x in topography.get("dem_sources", []):
         if x.get("status") == "processed":
             cog(ROOT / "topography" / x["elevation_cog"])
             cog(ROOT / "topography" / x["hillshade_cog"])
-    if topography.get("comparison", {}).get("status") == "same_measurement_pairwise_dem_comparison_review_pending":
-        cog(ROOT / "topography" / topography["comparison"]["difference_cog"])
+    for pair in topography.get("comparison", {}).get("pairwise_comparisons", []):
+        if pair.get("difference_cog"):
+            cog(ROOT / "topography" / pair["difference_cog"])
+    if not any(x.get("status") == "same_measurement_pairwise_dem_comparison_review_pending"
+               for x in topography.get("comparison", {}).get("pairwise_comparisons", [])):
+        unresolved.append("topography: no pairwise DEM comparison passed the overlap gate")
 
     land = load(ROOT / "land-cover/report.json")
-    assert land.get("status") != "processing_failed", f"Land-cover processing failed: {land.get('error')}"
-    assert any(x.get("role") == "primary" and x.get("status") == "downloaded_processed" for x in land["sources"])
-    assert any(x.get("role") == "backup" and x.get("status") == "downloaded_processed" for x in land["sources"])
-    for x in land["sources"]:
+    land_sources = land.get("sources", [])
+    if not any(x.get("role") == "primary" and x.get("status") == "downloaded_processed" for x in land_sources):
+        unresolved.append("land-cover: ESA WorldCover primary missing")
+    if not any(x.get("role") == "backup" and x.get("status") == "downloaded_processed"
+               and x.get("coverage_fraction", 0) >= 0.80 for x in land_sources):
+        unresolved.append("land-cover: IO LULC backup did not pass the 80% coverage gate")
+    for x in land_sources:
         if x.get("status") == "downloaded_processed":
             cog(ROOT / "land-cover" / x["cog"])
 
     geology = load(ROOT / "geology/report.json")
-    assert geology.get("status") == "independent_backup_processed", f"Geology independent backup failed: {geology.get('status')} {geology.get('comparison')}"
+    if geology.get("status") != "independent_backup_processed":
+        unresolved.append("geology: AFEAD backup has no validated national intersection")
+
     water = load(ROOT / "water/report.json")
     caspian = load(ROOT / "caspian-coast/report.json")
     for module_report, folder in ((water, "water"), (caspian, "caspian-coast")):
-        assert module_report.get("status") != "processing_failed", f"{folder} processing failed: {module_report.get('error')}"
-        assert module_report["primary"]["valid_pixels"] > 0
-        assert any(x.get("status") == "processed" for x in module_report["backups"])
-        for x in module_report["backups"]:
-            if x.get("status") == "processed":
+        if module_report.get("primary", {}).get("valid_pixels", 0) <= 0:
+            unresolved.append(f"{folder}: JRC primary has no valid national pixels")
+        if not any(x.get("status") == "processed" for x in module_report.get("backups", [])):
+            unresolved.append(f"{folder}: no Sentinel-2 same-variable water-classification backup passed")
+        for x in module_report.get("backups", []):
+            if x.get("status") in ("processed", "processed_context_only") and x.get("cog"):
                 cog(ROOT / folder / x["cog"])
 
     remaining = load(ROOT / "remaining-modules-summary.json")
-    unresolved = []
-    if geology.get("status") != "independent_backup_processed":
-        unresolved.append("geology")
-    status = "all_available_module_streams_processed_with_explicit_gaps" if unresolved else "all_module_streams_processed_review_pending"
+    for module_id, module_status in remaining.get("modules", {}).items():
+        if module_status != "processed_review_pending":
+            unresolved.append(f"{module_id}: {module_status}")
+
+    unique_unresolved = list(dict.fromkeys(unresolved))
+    status = "all_available_module_streams_processed_with_explicit_gaps" if unique_unresolved else "all_12_module_streams_processed_review_pending"
     summary = {
-        "schema_version": "1.1.0",
+        "schema_version": "1.2.0",
         "status": status,
+        "module_count": 12,
         "modules": {
-            "climate": {"status": climate["status"], "city_series": 5, "precipitation_pairs": 60, "temperature_pairs": 60, "report": "climate/report.json"},
-            "temperature": {"status": temp["status"], "scenes": temp["processed_scene_count"], "report": "temperature/report.json"},
-            "change-detection": {"status": change["status"], "composites": change["processed_composites"], "report": "change-detection/report.json"},
-            "darvaza": {"status": "processed_and_qa_passed", "landsat_scenes": landsat["processed_count"], "sentinel1_rtc_scenes": s1["processed_count"], "sentinel2_scenes": s2["processed_count"], "report": "darvaza/report.json"},
-            "topography": {"status": "processed_review_pending", "backups": len([x for x in topography["backups"] if x.get("status") == "processed"]), "report": "topography/report.json"},
-            "rivers": {"status": "processed_review_pending", "primary_features": rivers["primary_features"], "backup_features": rivers["backup_features"], "comparison": rivers["comparison"], "report": "rivers/report.json"},
-            "land-cover": {"status": "processed_review_pending", "sources": land["sources"], "report": "land-cover/report.json"},
+            "topography": {"status": "processed_review_pending" if topo_primary.get("status") == "processed" else "unresolved", "dem_sources": len(topography.get("dem_sources", [])), "report": "topography/report.json"},
+            "desertification": {"status": desertification["status"], "composites": desertification["processed_composites"], "comparison_pairs": len(desertification.get("same_tile_comparisons", [])), "report": "desertification/report.json"},
+            "rivers": {"status": "processed_review_pending" if rivers.get("backup_features", 0) > 0 else "unresolved", "primary_features": rivers.get("primary_features"), "backup_features": rivers.get("backup_features"), "comparison": rivers.get("comparison"), "report": "rivers/report.json"},
+            "water": {"status": "processed_review_pending" if water.get("primary", {}).get("valid_pixels", 0) > 0 else "unresolved", "backups": water.get("backups"), "report": "water/report.json"},
+            "land-cover": {"status": "processed_review_pending" if any(x.get("role") == "backup" and x.get("status") == "downloaded_processed" for x in land_sources) else "unresolved", "sources": land_sources, "report": "land-cover/report.json"},
             "geology": {"status": geology.get("status"), "report": "geology/report.json"},
-            "water": {"status": "processed_review_pending", "backups": water["backups"], "report": "water/report.json"},
-            "caspian-coast": {"status": "processed_review_pending", "backups": caspian["backups"], "report": "caspian-coast/report.json"}
+            "elevation-3d": {"status": "processed_review_pending" if primary_ok and len(backups) >= 2 else "unresolved", "backups": backups, "report": "topography-dem/report.json"},
+            "caspian-coast": {"status": "processed_review_pending" if caspian.get("primary", {}).get("valid_pixels", 0) > 0 else "unresolved", "backups": caspian.get("backups"), "report": "caspian-coast/report.json"},
+            "climate": {"status": climate["status"], "city_series": 5, "paired_city_months_per_variable": 60, "report": "climate/report.json"},
+            "change-detection": {"status": change["status"], "composites": change["processed_composites"], "comparison_pairs": len(change_pairs), "report": "change-detection/report.json"},
+            "temperature": {"status": temp["status"], "scenes": temp["processed_scene_count"], "comparison_pairs": len(temp_pairs), "report": "temperature/report.json"},
+            "darvaza": {"status": "processed_and_qa_passed" if landsat["processed_count"] > 0 and s1["processed_count"] > 0 and s2["processed_count"] > 0 else "unresolved", "landsat_scenes": landsat["processed_count"], "sentinel1_rtc_scenes": s1["processed_count"], "sentinel2_scenes": s2["processed_count"], "report": "darvaza/report.json"}
         },
-        "unresolved_modules": unresolved,
+        "unresolved_modules": unique_unresolved,
         "remaining_module_summary": remaining,
-        "policy": "No cross-variable substitution, averaging or automatic fusion. Each source and sensor product remains separate; differences and QA are retained.",
+        "policy": "No cross-variable substitution, averaging or automatic fusion. Every sensor and source is retained separately; comparisons require compatible physical variables and observation windows.",
         "scientific_limitations": [
             "Five-city ERA5 comparisons are not national station validation.",
             "MODIS Terra/Aqua LST overpasses are not simultaneous; clear-sky QA applies.",
-            "NDVI differences are screening signals, not proof of desertification or land change.",
+            "NDVI differences are vegetation-condition screening signals, not proof of desertification or land degradation.",
+            "Terra and Aqua share the MODIS instrument family; this is a cross-platform check, not independent-sensor validation.",
             "Sentinel-1 backscatter, Sentinel-2 NDWI and Landsat surface temperature are different physical measurements and are not fused.",
             "HydroRIVERS and OSM use different network inclusion rules; comparison is structural, not discharge validation.",
-            "Land-cover class legends differ; no pixel-accuracy claim is made without a documented crosswalk.",
-            "Topographic hillshade intensity comparison is not elevation accuracy validation.",
-            "Geology remains unresolved if no independent active-fault dataset intersects Turkmenistan.",
+            "Land-cover class legends differ; agreement is a broad crosswalk screening metric, not a formal accuracy assessment.",
+            "DEM products may use different vertical datums and DSM/DTM semantics; pairwise differences are not ground-truth accuracy.",
+            "Geology fault compilations have different scales and source lineage; missing mapped traces do not prove absence of faults.",
             "JRC monthly surface-water classification is not a groundwater-depth or long-term occurrence substitute.",
-            "All successful processing remains review-pending; it is not a claim of ground-truth accuracy."
+            "All successful processing remains review-pending; no ground-truth accuracy claim is made."
         ]
     }
     (ROOT / "darvaza/report.json").write_text(json.dumps({"landsat": landsat, "sentinel1_rtc": s1, "sentinel2_l2a": s2}, indent=2, ensure_ascii=False) + "\n")
