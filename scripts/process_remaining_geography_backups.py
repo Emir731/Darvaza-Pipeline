@@ -373,21 +373,22 @@ def process_landcover(boundary):
     print("LAND COVER",json.dumps(outputs))
     return report
 
+def jrc_tile_names(bounds):
+    """Return JRC 10-degree zone IDs covering (west, south, east, north)."""
+    west,south,east,north=bounds
+    lons=sorted({int(np.floor(west/10)*10),int(np.floor((east-1e-9)/10)*10)})
+    # Latitude labels are the tile's north-west edge: 50N spans 40N-50N.
+    lats=sorted({int(np.ceil((north-1e-9)/10)*10),int(np.ceil((south+1e-9)/10)*10)},reverse=True)
+    def label(value,positive,negative):
+        return f"{value}{positive}" if value>=0 else f"{abs(value)}{negative}"
+    return [f"{label(lon,'E','W')}_{label(lat,'N','S')}" for lon in lons for lat in lats]
+
 def jrc_monthly_reference(aoi,transform,width,height,inside,out_dir,year=2024,month=12):
     # MonthlyHistory values: 0=no observation, 1=not water, 2=water.
     west,south,east,north=aoi.bounds
-    lons=[int(np.floor(west/10)*10),int(np.floor((east-1e-9)/10)*10)]
-    # JRC tile latitude labels are the north-west edge. A tile labelled
-    # 50N spans 40N-50N; 40N spans 30N-40N. Thus 35N-42N
-    # requires 40N and 50N (not 30N and 40N).
-    lats=sorted({int(np.ceil((north-1e-9)/10)*10),int(np.ceil((south+1e-9)/10)*10)},reverse=True)
-    tiles=sorted({(lon,lat) for lon in lons for lat in lats})
+    tiles=jrc_tile_names(aoi.bounds)
     ref=np.full((height,width),np.nan,dtype=np.float32); used=[]
-    for lon,lat in tiles:
-        lonlabel=f"{lon}E" if lon>=0 else f"{abs(lon)}W"
-        latlabel=f"{lat}N" if lat>=0 else f"{abs(lat)}S"
-        # tile labels are the north-west corner; e.g. 40N spans 40N to 30N.
-        tile=f"{lonlabel}_{latlabel}"
+    for tile in tiles:
         filename=f"monthlyhistory_{tile}_v1_5_{year}_{month:02d}.tif"
         urls=[
             f"https://data.source.coop/epoch/jrc-global-surface-water-monthly/v1_5/{year}/{year}_{month:02d}/{filename}",
