@@ -73,7 +73,10 @@ def main():
     assert any(x.get("status") == "processed" for x in topography["backups"])
     for x in topography["backups"]:
         if x.get("status") == "processed":
-            cog(ROOT / "topography" / x["cog"])
+            cog(ROOT / "topography" / x["elevation_cog"])
+            cog(ROOT / "topography" / x["hillshade_cog"])
+    if topography.get("comparison", {}).get("status") == "same_measurement_pairwise_dem_comparison_review_pending":
+        cog(ROOT / "topography" / topography["comparison"]["difference_cog"])
 
     land = load(ROOT / "land-cover/report.json")
     assert land.get("status") != "processing_failed", f"Land-cover processing failed: {land.get('error')}"
