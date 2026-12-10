@@ -90,15 +90,30 @@
       },
       "backups": [
         {
+          "id": "MODIS_MYD13Q1_AQUA",
+          "name": "MODIS Aqua vegetation indices (MYD13Q1)",
+          "provider": "NASA",
+          "resolution": "250 m, 16-day NDVI composite",
+          "url": "https://lpdaac.usgs.gov/products/myd13q1v061/",
+          "role": "backup",
+          "measurement_group": "vegetation-index",
+          "automatic_substitution": false,
+          "integration_status": "pipeline_implemented_pending_temporally_matched_pair"
+        }
+      ],
+      "quality_gate": "Use QA-screened MODIS Terra and Aqua 16-day NDVI products on the same tile. Only compare composite dates within 16 days; if no temporal pair exists, retain the products but report the comparison as unresolved.",
+      "scientific_limitations": "NDVI is a vegetation-condition indicator, not a direct desertification measurement. Terra and Aqua share the MODIS instrument family; the Aqua stream is a cross-platform check, not independent-sensor validation.",
+      "context_sources": [
+        {
           "id": "LANDSAT_C2_L2",
           "name": "Landsat Collection 2 Level-2",
           "provider": "USGS / NASA",
           "resolution": "30 m optical reflectance and derived indices",
           "url": "https://www.usgs.gov/landsat-missions/landsat-collection-2",
-          "role": "backup",
+          "role": "context_only",
           "measurement_group": "vegetation-index",
           "automatic_substitution": false,
-          "integration_status": "candidate_not_yet_ingested_as_module_product"
+          "integration_status": "context_only_not_a_backup"
         },
         {
           "id": "SENTINEL2_L2A",
@@ -106,16 +121,13 @@
           "provider": "ESA / Copernicus",
           "resolution": "10–20 m optical reflectance and derived indices",
           "url": "https://dataspace.copernicus.eu/",
-          "role": "backup",
+          "role": "context_only",
           "measurement_group": "vegetation-index",
           "automatic_substitution": false,
-          "integration_status": "candidate_not_yet_ingested_as_module_product"
+          "integration_status": "context_only_not_a_backup"
         }
       ],
-      "quality_gate": "Use season-matched vegetation indices with each sensor's QA. MODIS is a coarser regional series; Landsat and Sentinel-2 are not pixel-equivalent.",
-      "scientific_limitations": "Use season-matched vegetation indices with each sensor's QA. MODIS is a coarser regional series; Landsat and Sentinel-2 are not pixel-equivalent.",
-      "context_sources": [],
-      "backup_policy": "Independent cross-check only; never silently substitute."
+      "backup_policy": "Cross-platform same-product-family check only. No temporal match means no comparison claim; Landsat and Sentinel-2 remain context-only until countrywide matched products are ingested."
     },
     {
       "id": "rivers",
