@@ -14,6 +14,7 @@ from shapely.ops import unary_union
 
 BOUNDARY=Path(os.getenv("DATA_REPO","data-source"))/"geography/assets/turkmenistan-adm0.geojson"
 OUT=Path(os.getenv("CHANGE_OUTPUT","build/module-backups/change-detection"))
+DESERTIFICATION_OUT=Path(os.getenv("DESERTIFICATION_OUTPUT",str(OUT.parent/"desertification")))
 CATALOG="https://planetarycomputer.microsoft.com/api/stac/v1"
 def item_date(item):
  d=item.datetime
@@ -90,6 +91,26 @@ def main():
   "qa_policy":"Only pixel_reliability == 0 accepted; fill/masked values excluded; each sensor's acquisition/composite metadata retained.",
   "limitations":["Terra and Aqua overpass times differ; composite pixels may represent different observations within the 16-day window.","NDVI differences are vegetation-index screening signals, not proof of land degradation or physical change.","No automatic averaging, substitution or categorical change classification is applied.","This MODIS stream does not replace separate Landsat/Sentinel-2 high-resolution scene analysis."]}
  OUT.mkdir(parents=True,exist_ok=True); (OUT/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
+ # The desertification module reuses the same measured NDVI observations, but
+ # keeps its own interpretation and explicit cross-platform limitations.
+ DESERTIFICATION_OUT.mkdir(parents=True,exist_ok=True)
+ desertification={
+  "schema_version":"1.0.0","module_id":"desertification","generated_at":now.isoformat(),
+  "status":report["status"],
+  "primary":{"id":"MODIS_MOD13Q1_TERRA","product":"Terra 16-day NDVI","native_resolution_m":250},
+  "backup":{"id":"MODIS_MYD13Q1_AQUA","product":"Aqua 16-day NDVI","native_resolution_m":250,
+            "relationship":"same MODIS instrument family; separate satellite platform, not an independent sensor"},
+  "processed_composites":len(results),"platform_counts":report["platform_counts"],
+  "results":[{**x,"output":"../change-detection/"+x["output"]} for x in results],
+  "same_tile_comparisons":pairs,
+  "source_files_shared_with":"change-detection",
+  "comparison_policy":"Terra/Aqua NDVI is compared only on the same MODIS tile when composite dates differ by no more than 16 days. If no pair meets that rule, the temporal comparison remains unresolved; no wider date window is silently substituted.",
+  "interpretation_limits":["NDVI is a vegetation-condition indicator, not a direct measurement of desertification.",
+                          "A declining NDVI signal alone does not establish land degradation; rainfall, seasonality, irrigation and land management can affect it.",
+                          "Terra and Aqua share the MODIS instrument family; this is a cross-platform check, not independent-sensor validation.",
+                          "No source is averaged, fused or automatically substituted."]
+ }
+ (DESERTIFICATION_OUT/"report.json").write_text(json.dumps(desertification,indent=2,ensure_ascii=False)+"\n")
  if not results: raise RuntimeError("No MODIS NDVI composites passed the QA gate")
  print(f"CHANGE PASS: {len(results)} MODIS NDVI composites; {len(pairs)} same-tile Terra/Aqua comparisons")
 if __name__=="__main__": main()
