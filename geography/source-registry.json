@@ -254,32 +254,44 @@
       },
       "backups": [
         {
-          "id": "DYNAMIC_WORLD",
-          "name": "Dynamic World",
-          "provider": "Google / World Resources Institute",
-          "resolution": "10 m Sentinel-2-derived class probabilities",
-          "url": "https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_DYNAMICWORLD_V1",
+          "id": "IO_LULC_ANNUAL_V02",
+          "name": "Impact Observatory Annual Land Use/Land Cover 9-class V2",
+          "provider": "Impact Observatory / Esri / Microsoft",
+          "resolution": "10 m Sentinel-2-derived annual classification",
+          "url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/io-lulc-annual-v02",
           "role": "backup",
           "measurement_group": "land-cover-classification",
           "automatic_substitution": false,
-          "integration_status": "candidate_not_yet_ingested_as_module_product"
+          "integration_status": "pipeline_implemented_pending_first_success"
+        }
+      ],
+      "quality_gate": "Compare 2021 ESA WorldCover with 2021 Impact Observatory IO LULC V2 only after the documented broad-class crosswalk. Both products use Sentinel-2 imagery; agreement is a classifier/product cross-check, not independent sensor validation or ground truth. Exclude cloud/no-information classes.",
+      "scientific_limitations": "Compare 2021 ESA WorldCover with 2021 Impact Observatory IO LULC V2 only after the documented broad-class crosswalk. Both products use Sentinel-2 imagery; agreement is a classifier/product cross-check, not independent sensor validation or ground truth. Exclude cloud/no-information classes.",
+      "context_sources": [
+        {
+          "id": "DYNAMIC_WORLD",
+          "name": "Google/WRI Dynamic World",
+          "provider": "Google / World Resources Institute",
+          "resolution": "10 m Sentinel-2-derived near-real-time land-cover probabilities",
+          "url": "https://dynamicworld.app/",
+          "role": "context_only",
+          "measurement_group": "land-cover-classification",
+          "automatic_substitution": false,
+          "integration_status": "context_only_not_a_backup"
         },
         {
           "id": "MODIS_MCD12Q1",
-          "name": "MODIS MCD12Q1",
+          "name": "MODIS yearly land-cover type",
           "provider": "NASA",
-          "resolution": "500 m annual land-cover classification",
+          "resolution": "500 m annual categorical land-cover product",
           "url": "https://lpdaac.usgs.gov/products/mcd12q1v061/",
-          "role": "backup",
-          "measurement_group": "land-cover-classification",
+          "role": "context_only",
+          "measurement_group": "coarse_land-cover-classification",
           "automatic_substitution": false,
-          "integration_status": "candidate_not_yet_ingested_as_module_product"
+          "integration_status": "context_only_not_a_backup"
         }
       ],
-      "quality_gate": "Retain each legend and algorithm version; class codes differ across products and must not be subtracted as though identical.",
-      "scientific_limitations": "Retain each legend and algorithm version; class codes differ across products and must not be subtracted as though identical.",
-      "context_sources": [],
-      "backup_policy": "Independent cross-check only; never silently substitute."
+      "backup_policy": "Independent product/classifier cross-check only; both products derive from Sentinel-2, so do not claim independent sensor confirmation or accuracy."
     },
     {
       "id": "geology",
