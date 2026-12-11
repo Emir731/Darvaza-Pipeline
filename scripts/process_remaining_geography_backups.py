@@ -22,7 +22,6 @@ from shapely.geometry import shape, mapping, box
 from shapely.ops import unary_union
 import planetary_computer
 from pystac_client import Client
-from pystac_client.stac_api_io import StacApiIO
 
 ROOT = Path(os.getenv("DATA_REPO", "data-source"))
 OUT = Path(os.getenv("REMAINING_OUTPUT", "build/module-backups"))
@@ -324,8 +323,7 @@ def get_catalog():
     # instead of JSON. Configure transport retries and reuse one unsigned STAC
     # client. Sign each raster item inside its own guarded processing block so
     # a SAS-token service hiccup cannot abort the entire catalog pagination.
-    io = StacApiIO(max_retries=5, retry_codes=[403, 408, 429, 500, 502, 503, 504], backoff_factor=2)
-    return Client.open(CATALOG_URL, stac_io=io)
+    return Client.open(CATALOG_URL)
 
 def stac_items(catalog,collection,aoi,start,end,limit=30,query=None):
     last_error = None
@@ -343,8 +341,7 @@ def stac_items(catalog,collection,aoi,start,end,limit=30,query=None):
             time.sleep(delay)
             # Re-open the endpoint after a failed pagination/session response.
             try:
-                io = StacApiIO(max_retries=5, retry_codes=[403, 408, 429, 500, 502, 503, 504], backoff_factor=2)
-                catalog = Client.open(CATALOG_URL, stac_io=io)
+                catalog = Client.open(CATALOG_URL)
             except Exception:
                 pass
     raise RuntimeError(f"STAC search failed for collection={collection}, interval={start}/{end} after retries: {type(last_error).__name__}: {str(last_error)[:500]}") from last_error

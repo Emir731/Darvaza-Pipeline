@@ -72,7 +72,7 @@ def main():
         and primary.get("quality_checks", {}).get("country_coverage_at_least_90pct") is True
         and primary.get("quality_checks", {}).get("at_least_10000_valid_pixels") is True
     )
-    if not primary_ok:
+    if not elevation_primary_ok:
         unresolved.append("elevation-3d: Copernicus primary did not pass source-ingestion QA")
     for filename in ("cop-dem-glo-30-primary.tif", "nasadem.tif", "alos-dem.tif"):
         path = ROOT / "topography-dem" / filename
