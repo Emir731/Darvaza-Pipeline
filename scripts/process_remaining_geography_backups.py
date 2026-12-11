@@ -396,7 +396,8 @@ def process_landcover(boundary):
         used=[]; crs_seen=[]
         for item in items:
             try:
-                asset=find_asset(item,asset_keys)
+                signed_item=planetary_computer.sign(item)
+                asset=find_asset(signed_item,asset_keys)
                 tile,_,source_crs=raster_to_grid(asset,transform,width,height,resampling=Resampling.nearest)
                 fill=inside&np.isfinite(tile)&(tile>0)&~np.isfinite(arr)
                 arr[fill]=tile[fill]
