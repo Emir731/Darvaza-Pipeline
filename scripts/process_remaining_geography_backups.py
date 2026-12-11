@@ -513,6 +513,33 @@ def landsat_ndwi(green_dn, nir_dn, qa_pixel):
     return ndwi, valid
 
 
+def water_stac_items(collection,aoi,start,end,limit=500,query=None):
+    """Use Element84 Earth Search's public AWS-hosted COG assets for optical water indices.
+
+    The Planetary Computer signing service has intermittently returned HTML gateway
+    pages to GitHub runners. Earth Search exposes the same public Sentinel-2 L2A
+    and Landsat C2 L2 collections with unsigned public S3 assets, avoiding that
+    signing dependency. Do not silently fall back to another variable/source.
+    """
+    endpoint="https://earth-search.aws.element84.com/v1"
+    last_error=None
+    for attempt in range(4):
+        try:
+            client=Client.open(endpoint)
+            search=client.search(collections=[collection],intersects=mapping(aoi),
+                datetime=f"{start}/{end}",limit=limit,query=query)
+            items=list(search.items())
+            if not items:
+                raise RuntimeError(f"Earth Search returned zero items for {collection}")
+            return sorted(items,key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
+        except Exception as exc:
+            last_error=exc
+            if attempt<3:
+                delay=min(30,2**(attempt+1))
+                print(f"EARTH SEARCH RETRY {collection} {attempt+1}/3: {type(exc).__name__}: {str(exc)[:180]}; waiting {delay}s",flush=True)
+                time.sleep(delay)
+    raise RuntimeError(f"Earth Search STAC failed for {collection}: {type(last_error).__name__}: {str(last_error)[:500]}") from last_error
+
 def process_water_aoi(module_id,aoi,catalog):
     out=OUT/module_id; out.mkdir(parents=True,exist_ok=True)
     west,south,east,north=aoi.bounds; width,height=720,540
@@ -536,7 +563,7 @@ def process_water_aoi(module_id,aoi,catalog):
     # observation window and retain their own COGs and QA masks.
     reference_date=datetime(2024,12,15,tzinfo=timezone.utc).date()
     start="2024-11-01"; end="2025-02-01"
-    s2items=stac_items(catalog,"sentinel-2-l2a",aoi,start,end,limit=500,query={"eo:cloud_cover":{"lt":70}})
+    s2items=water_stac_items("sentinel-2-l2a",aoi,start,end,limit=500,query={"eo:cloud_cover":{"lt":70}})
     s1items=stac_items(catalog,"sentinel-1-rtc",aoi,start,end,limit=100)
     s2_candidates=[x for x in s2items if x.datetime and abs((x.datetime.date()-reference_date).days)<=16]
     s2_ndwi=np.full((height,width),np.nan,dtype=np.float32)
@@ -544,10 +571,10 @@ def process_water_aoi(module_id,aoi,catalog):
     s2_candidates.sort(key=lambda x:abs((x.datetime.date()-reference_date).days))
     for item in s2_candidates[:120]:
         try:
-            si=planetary_computer.sign(item)
-            green,_,_=raster_to_grid(find_asset(si,["B03"]),transform,width,height,apply_scale=True)
-            nir,_,_=raster_to_grid(find_asset(si,["B08"]),transform,width,height,apply_scale=True)
-            scl,_,_=raster_to_grid(find_asset(si,["SCL"]),transform,width,height,Resampling.nearest)
+            si=item
+            green,_,_=raster_to_grid(find_asset(si,["green","B03"]),transform,width,height,apply_scale=True)
+            nir,_,_=raster_to_grid(find_asset(si,["nir","B08"]),transform,width,height,apply_scale=True)
+            scl,_,_=raster_to_grid(find_asset(si,["scl","SCL"]),transform,width,height,Resampling.nearest)
             denom=green+nir
             valid=inside&np.isfinite(green)&np.isfinite(nir)&np.isfinite(scl)&np.isin(scl,[4,5,6])&(np.abs(denom)>1e-6)
             values=np.full((height,width),np.nan,dtype=np.float32)
@@ -573,14 +600,14 @@ def process_water_aoi(module_id,aoi,catalog):
         })
 
     # Independent Landsat 8/9 Collection 2 Level-2 NDWI backup.
-    landsat_items=stac_items(catalog,"landsat-c2-l2",aoi,start,end,limit=500,query={"eo:cloud_cover":{"lt":70}})
+    landsat_items=water_stac_items("landsat-c2-l2",aoi,start,end,limit=500,query={"eo:cloud_cover":{"lt":70}})
     landsat_candidates=[x for x in landsat_items if x.datetime and abs((x.datetime.date()-reference_date).days)<=16]
     landsat_candidates.sort(key=lambda x:abs((x.datetime.date()-reference_date).days))
     landsat_ndwi_mosaic=np.full((height,width),np.nan,dtype=np.float32)
     landsat_rows=[]; landsat_failures=[]
     for item in landsat_candidates[:120]:
         try:
-            si=planetary_computer.sign(item)
+            si=item
             green,_,_=raster_to_grid(find_asset(si,["green","SR_B3"]),transform,width,height)
             nir,_,_=raster_to_grid(find_asset(si,["nir08","SR_B5"]),transform,width,height)
             qa,_,_=raster_to_grid(find_asset(si,["qa_pixel","QA_PIXEL"]),transform,width,height,Resampling.nearest)
