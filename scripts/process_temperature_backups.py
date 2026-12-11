@@ -49,19 +49,19 @@ def main():
  search=cat.search(collections=["modis-11A1-061"],intersects=mapping(geom),datetime=f"{start.date()}/{now.date()}",limit=500)
  items=list(search.items()); items.sort(key=item_date,reverse=True)
  # Keep distinct Terra and Aqua tiles; the source archive supplies the same LST/QC product family.
- selected=[]; seen=set()
+ max_per_platform=max(1,int(os.getenv("MAX_SCENES_PER_PLATFORM","12")))
+ selected_by_kind={"terra":[],"aqua":[]}; seen=set()
  for it in items:
   iid=it.id
   platform=str(it.properties.get("platform","")).lower()
   kind="aqua" if iid.startswith("MYD11A1") or platform=="aqua" else "terra" if iid.startswith("MOD11A1") or platform=="terra" else ""
   if not kind or not {"LST_Day_1km","QC_Day"}.issubset(it.assets): continue
   key=(kind,item_date(it).strftime("%Y-%m"),iid.split(".")[2])
-  if key in seen: continue
-  seen.add(key); selected.append((it,kind))
-  if len(selected)>=160: break
+  if key in seen or len(selected_by_kind[kind])>=max_per_platform: continue
+  seen.add(key); selected_by_kind[kind].append((it,kind))
+ selected=selected_by_kind["terra"]+selected_by_kind["aqua"]
  results=[]; arrays={}
  for item,kind in selected:
-  if sum(x["platform"]==kind for x in results)>=60: continue
   try:
    signed=planetary_computer.sign(item)
    lst,transform,crs=clip(signed.assets["LST_Day_1km"],mapping(geom))

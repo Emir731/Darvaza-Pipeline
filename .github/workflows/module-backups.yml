@@ -28,7 +28,7 @@ permissions:
 concurrency:
   # All workflows that publish into the shared HF dataset must serialize.
   group: darvaza-hf-dataset-publish
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   process-and-publish:
@@ -106,6 +106,7 @@ jobs:
         env:
           DATA_REPO: data-source
           DAYS_BACK: "730"
+          MAX_SCENES_PER_PLATFORM: "12"
           TEMPERATURE_OUTPUT: build/module-backups/temperature
         run: python scripts/process_temperature_backups.py
       - name: Process MODIS Terra/Aqua 16-day NDVI backups
