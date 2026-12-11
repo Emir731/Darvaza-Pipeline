@@ -321,10 +321,11 @@ def process_topography(boundary):
 @lru_cache(maxsize=1)
 def get_catalog():
     # The public STAC endpoint intermittently returns HTML gateway/403 pages
-    # instead of JSON. Configure transport retries and reuse one client across
-    # modules so a transient edge failure does not invalidate both water AOIs.
+    # instead of JSON. Configure transport retries and reuse one unsigned STAC
+    # client. Sign each raster item inside its own guarded processing block so
+    # a SAS-token service hiccup cannot abort the entire catalog pagination.
     io = StacApiIO(max_retries=5, retry_codes=[403, 408, 429, 500, 502, 503, 504], backoff_factor=2)
-    return Client.open(CATALOG_URL, stac_io=io, modifier=planetary_computer.sign_inplace)
+    return Client.open(CATALOG_URL, stac_io=io)
 
 def stac_items(catalog,collection,aoi,start,end,limit=30,query=None):
     last_error = None
@@ -343,7 +344,7 @@ def stac_items(catalog,collection,aoi,start,end,limit=30,query=None):
             # Re-open the endpoint after a failed pagination/session response.
             try:
                 io = StacApiIO(max_retries=5, retry_codes=[403, 408, 429, 500, 502, 503, 504], backoff_factor=2)
-                catalog = Client.open(CATALOG_URL, stac_io=io, modifier=planetary_computer.sign_inplace)
+                catalog = Client.open(CATALOG_URL, stac_io=io)
             except Exception:
                 pass
     raise RuntimeError(f"STAC search failed for collection={collection}, interval={start}/{end} after retries: {type(last_error).__name__}: {str(last_error)[:500]}") from last_error
