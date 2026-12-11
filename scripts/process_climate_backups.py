@@ -24,9 +24,9 @@ def fetch_batch(model,variables):
  params={"latitude":LATS,"longitude":LONS,"start_date":f"{YEAR}-01-01","end_date":f"{YEAR}-12-31",
          "daily":",".join(variables),"timezone":"UTC","models":model}
  last=None
- for attempt in range(3):
+ for attempt in range(5):
   try:
-   r=requests.get("https://archive-api.open-meteo.com/v1/archive",params=params,timeout=(20,150))
+   r=requests.get("https://archive-api.open-meteo.com/v1/archive",params=params,timeout=(30,240))
    r.raise_for_status(); payload=r.json()
    records=payload if isinstance(payload,list) else [payload]
    if len(records)!=len(NAMES): raise RuntimeError(f"{model} multi-location response count {len(records)} != {len(NAMES)}")
@@ -51,11 +51,13 @@ def fetch_batch(model,variables):
    return out
   except Exception as exc:
    last=exc
-   if attempt==2: raise
-   time.sleep(5*(attempt+1))
+   if attempt==4: raise
+   delay=min(90,10*(2**attempt))
+   print(f"RETRY {model} climate archive {attempt+1}/4 after {type(exc).__name__}: {str(exc)[:180]}; waiting {delay}s",flush=True)
+   time.sleep(delay)
  raise RuntimeError(str(last))
 def main():
- with ThreadPoolExecutor(max_workers=3) as pool:
+ with ThreadPoolExecutor(max_workers=1) as pool:
   f_era=pool.submit(fetch_batch,"era5",["precipitation_sum","temperature_2m_mean"])
   f_ifs=pool.submit(fetch_batch,"ecmwf_ifs",["precipitation_sum"])
   f_land=pool.submit(fetch_batch,"era5_land",["temperature_2m_mean"])
