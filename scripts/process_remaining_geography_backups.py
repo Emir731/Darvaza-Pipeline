@@ -468,67 +468,195 @@ def comparison_metrics(reference, candidate):
     tp=int((ref&pred).sum()); tn=int((~ref&~pred).sum()); fp=int((~ref&pred).sum()); fn=int((ref&~pred).sum())
     return {"status":"compared_not_ground_truth","overlap_pixels":n,"true_positive":tp,"true_negative":tn,"false_positive":fp,"false_negative":fn,"precision":round(tp/(tp+fp),4) if tp+fp else None,"recall":round(tp/(tp+fn),4) if tp+fn else None,"specificity":round(tn/(tn+fp),4) if tn+fp else None,"f1":round(2*tp/(2*tp+fp+fn),4) if 2*tp+fp+fn else None}
 
+def landsat_ndwi(green_dn, nir_dn, qa_pixel):
+    """Landsat Collection 2 Level-2 NDWI with USGS SR scaling and QA_PIXEL mask."""
+    green_dn = np.asarray(green_dn, dtype=np.float32)
+    nir_dn = np.asarray(nir_dn, dtype=np.float32)
+    qa = np.asarray(qa_pixel)
+    if green_dn.shape != nir_dn.shape or green_dn.shape != qa.shape:
+        raise ValueError("Landsat green, NIR and QA_PIXEL grids must match")
+    green = green_dn * 0.0000275 - 0.2
+    nir = nir_dn * 0.0000275 - 0.2
+    qa = np.where(np.isfinite(qa), qa, 65535).astype(np.uint16)
+    clear = np.isfinite(green_dn) & np.isfinite(nir_dn)
+    for bit in (0, 1, 2, 3, 4, 5):
+        clear &= (qa & (1 << bit)) == 0
+    denominator = green + nir
+    valid = clear & np.isfinite(green) & np.isfinite(nir) & (np.abs(denominator) > 1e-4)
+    ndwi = np.full(green.shape, np.nan, dtype=np.float32)
+    ndwi[valid] = (green[valid] - nir[valid]) / denominator[valid]
+    return ndwi, valid
+
+
 def process_water_aoi(module_id,aoi,catalog):
     out=OUT/module_id; out.mkdir(parents=True,exist_ok=True)
     west,south,east,north=aoi.bounds; width,height=720,540
     transform=from_origin(west,north,(east-west)/width,(north-south)/height)
     inside=geometry_mask([mapping(aoi)],out_shape=(height,width),transform=transform,invert=True)
+
+    # JRC is retained as a third-party reference context. Its 2024-12 tiles are
+    # optional because upstream mirrors can reject remote range reads (HTTP 403).
+    # It is never silently treated as a successful primary when no pixels exist.
     jrc,jrc_valid,jrc_tiles=jrc_monthly_reference(aoi,transform,width,height,inside,out)
     jrc_water=np.where(jrc_valid,(jrc==2).astype(np.float32),np.nan)
-    write_cog(jrc_water,transform,out/"jrc-monthly-water-2024-12.tif",{"source":"JRC Global Surface Water Monthly History v1.5","period":"2024-12","class_0":"no_observation","class_1":"not_water","class_2":"water","measurement":"monthly_surface_water_classification"})
-    # Pick a recent scene around the same reference month. Keep the source sensor products separate.
+    write_cog(jrc_water,transform,out/"jrc-monthly-water-2024-12.tif",{
+        "source":"JRC Global Surface Water Monthly History v1.5",
+        "period":"2024-12","class_0":"no_observation","class_1":"not_water",
+        "class_2":"water","measurement":"monthly_surface_water_classification",
+        "role":"optional_reference_context_not_primary"
+    })
+
+    # Sentinel-2 is the primary optical NDWI classification; Landsat C2 L2 is
+    # the independent same-variable backup. Both use a matched December 2024
+    # observation window and retain their own COGs and QA masks.
+    reference_date=datetime(2024,12,15,tzinfo=timezone.utc).date()
     start="2024-11-01"; end="2025-02-01"
     s2items=stac_items(catalog,"sentinel-2-l2a",aoi,start,end,limit=500,query={"eo:cloud_cover":{"lt":70}})
     s1items=stac_items(catalog,"sentinel-1-rtc",aoi,start,end,limit=100)
-    results=[]
-    s2_candidates=[x for x in s2items if x.datetime and abs((x.datetime.date()-datetime(2024,12,15,tzinfo=timezone.utc).date()).days)<=16]
-    if s2_candidates:
-        s2_candidates.sort(key=lambda x:abs((x.datetime.date()-datetime(2024,12,15,tzinfo=timezone.utc).date()).days))
-        ndwi_mosaic=np.full((height,width),np.nan,dtype=np.float32)
-        scene_rows=[]; failures=[]
-        for item in s2_candidates[:120]:
-            try:
-                si=planetary_computer.sign(item)
-                green_asset=find_asset(si,["B03"]); nir_asset=find_asset(si,["B08"])
-                green,_,_=raster_to_grid(green_asset,transform,width,height,apply_scale=True)
-                nir,_,_=raster_to_grid(nir_asset,transform,width,height,apply_scale=True)
-                scl,_,_=raster_to_grid(find_asset(si,["SCL"]),transform,width,height,Resampling.nearest)
-                denom=green+nir
-                valid=inside&np.isfinite(green)&np.isfinite(nir)&np.isfinite(scl)&np.isin(scl,[4,5,6])&(np.abs(denom)>1e-6)
-                ndwi=np.full((height,width),np.nan,dtype=np.float32)
-                ndwi[valid]=(green[valid]-nir[valid])/denom[valid]
-                fill=valid&~np.isfinite(ndwi_mosaic)
-                ndwi_mosaic[fill]=ndwi[fill]
-                scene_rows.append({"item_id":item.id,"date":item.datetime.isoformat(),"valid_pixels":int(valid.sum()),"mosaic_pixels_added":int(fill.sum()),"cloud_cover_pct":item.properties.get("eo:cloud_cover")})
-            except Exception as exc:
-                failures.append({"item_id":item.id,"error":f"{type(exc).__name__}: {str(exc)[:180]}"})
-        valid=inside&np.isfinite(ndwi_mosaic)
-        if int(valid.sum())<100:
-            results.append({"source_id":"SENTINEL2_L2A","status":"insufficient_mosaic_coverage","scene_count":len(scene_rows),"valid_pixels":int(valid.sum()),"failures":failures[:30]})
-        else:
-            candidate=np.where(valid,(ndwi_mosaic>0.0).astype(np.float32),np.nan)
-            metrics=comparison_metrics(jrc_water,candidate)
-            name="sentinel2-ndwi.tif"
-            dates=[x["date"] for x in scene_rows]
-            write_cog(ndwi_mosaic,transform,out/name,{"source":"Sentinel-2 L2A","source_scene_count":len(scene_rows),"source_scene_ids":";".join(x["item_id"] for x in scene_rows[:40]),"acquisition_dates":";".join(dates[:80]),"index":"NDWI=(B03-B08)/(B03+B08)","classification_threshold":"NDWI > 0; exploratory","scl_classes":"4,5,6; cloud/shadow/snow excluded","mosaic_policy":"nearest-to-2024-12-15 scenes within 16 days; first valid pixel wins"})
-            results.append({"source_id":"SENTINEL2_L2A","status":"processed","scene_count":len(scene_rows),"scene_ids":[x["item_id"] for x in scene_rows],"acquisition_dates":dates,"valid_fraction":round(float(valid.sum()/inside.sum()),4),"valid_pixels":int(valid.sum()),"water_comparison":metrics,"failures":failures[:30],"cog":name})
-    else:
-        results.append({"source_id":"SENTINEL2_L2A","status":"no_scene_in_comparison_window"})
+    s2_candidates=[x for x in s2items if x.datetime and abs((x.datetime.date()-reference_date).days)<=16]
+    s2_ndwi=np.full((height,width),np.nan,dtype=np.float32)
+    s2_rows=[]; s2_failures=[]
+    s2_candidates.sort(key=lambda x:abs((x.datetime.date()-reference_date).days))
+    for item in s2_candidates[:120]:
+        try:
+            si=planetary_computer.sign(item)
+            green,_,_=raster_to_grid(find_asset(si,["B03"]),transform,width,height,apply_scale=True)
+            nir,_,_=raster_to_grid(find_asset(si,["B08"]),transform,width,height,apply_scale=True)
+            scl,_,_=raster_to_grid(find_asset(si,["SCL"]),transform,width,height,Resampling.nearest)
+            denom=green+nir
+            valid=inside&np.isfinite(green)&np.isfinite(nir)&np.isfinite(scl)&np.isin(scl,[4,5,6])&(np.abs(denom)>1e-6)
+            values=np.full((height,width),np.nan,dtype=np.float32)
+            values[valid]=(green[valid]-nir[valid])/denom[valid]
+            fill=valid&~np.isfinite(s2_ndwi)
+            s2_ndwi[fill]=values[fill]
+            s2_rows.append({"item_id":item.id,"date":item.datetime.isoformat(),"valid_pixels":int(valid.sum()),"mosaic_pixels_added":int(fill.sum()),"cloud_cover_pct":item.properties.get("eo:cloud_cover")})
+        except Exception as exc:
+            s2_failures.append({"item_id":item.id,"error":f"{type(exc).__name__}: {str(exc)[:180]}"})
+    s2_valid=inside&np.isfinite(s2_ndwi)
+    s2_class=np.full((height,width),np.nan,dtype=np.float32)
+    s2_class[s2_valid]=(s2_ndwi[s2_valid]>0.0).astype(np.float32)
+    s2_name="sentinel2-ndwi.tif"
+    if int(s2_valid.sum())>=100:
+        write_cog(s2_ndwi,transform,out/s2_name,{
+            "source":"Sentinel-2 L2A","source_scene_count":len(s2_rows),
+            "source_scene_ids":";".join(x["item_id"] for x in s2_rows[:40]),
+            "acquisition_dates":";".join(x["date"] for x in s2_rows[:80]),
+            "index":"NDWI=(B03-B08)/(B03+B08)","classification_threshold":"NDWI > 0; exploratory",
+            "scl_classes":"4,5,6; cloud/shadow/snow excluded",
+            "mosaic_policy":"nearest-to-2024-12-15 scenes within 16 days; first valid pixel wins",
+            "role":"primary_same_variable_optical_water_classification"
+        })
 
+    # Independent Landsat 8/9 Collection 2 Level-2 NDWI backup.
+    landsat_items=stac_items(catalog,"landsat-c2-l2",aoi,start,end,limit=500,query={"eo:cloud_cover":{"lt":70}})
+    landsat_candidates=[x for x in landsat_items if x.datetime and abs((x.datetime.date()-reference_date).days)<=16]
+    landsat_candidates.sort(key=lambda x:abs((x.datetime.date()-reference_date).days))
+    landsat_ndwi_mosaic=np.full((height,width),np.nan,dtype=np.float32)
+    landsat_rows=[]; landsat_failures=[]
+    for item in landsat_candidates[:120]:
+        try:
+            si=planetary_computer.sign(item)
+            green,_,_=raster_to_grid(find_asset(si,["green","SR_B3"]),transform,width,height)
+            nir,_,_=raster_to_grid(find_asset(si,["nir08","SR_B5"]),transform,width,height)
+            qa,_,_=raster_to_grid(find_asset(si,["qa_pixel","QA_PIXEL"]),transform,width,height,Resampling.nearest)
+            values,valid_local=landsat_ndwi(green,nir,qa)
+            valid=inside&valid_local
+            fill=valid&~np.isfinite(landsat_ndwi_mosaic)
+            landsat_ndwi_mosaic[fill]=values[fill]
+            landsat_rows.append({"item_id":item.id,"date":item.datetime.isoformat(),"valid_pixels":int(valid.sum()),"mosaic_pixels_added":int(fill.sum()),"cloud_cover_pct":item.properties.get("eo:cloud_cover")})
+        except Exception as exc:
+            landsat_failures.append({"item_id":item.id,"error":f"{type(exc).__name__}: {str(exc)[:180]}"})
+    landsat_valid=inside&np.isfinite(landsat_ndwi_mosaic)
+    landsat_class=np.full((height,width),np.nan,dtype=np.float32)
+    landsat_class[landsat_valid]=(landsat_ndwi_mosaic[landsat_valid]>0.0).astype(np.float32)
+    cross_sensor=comparison_metrics(s2_class,landsat_class)
+    backup_rows=[]
+    if int(landsat_valid.sum())>=100:
+        landsat_name="landsat-c2-ndwi.tif"
+        write_cog(landsat_ndwi_mosaic,transform,out/landsat_name,{
+            "source":"Landsat 8/9 Collection 2 Level-2","scene_count":len(landsat_rows),
+            "scene_ids":";".join(x["item_id"] for x in landsat_rows[:40]),
+            "acquisition_dates":";".join(x["date"] for x in landsat_rows[:80]),
+            "index":"NDWI=(SR_B3-SR_B5)/(SR_B3+SR_B5)",
+            "reflectance_scale":"DN * 0.0000275 - 0.2",
+            "qa":"QA_PIXEL bits 0-5 masked",
+            "classification_threshold":"NDWI > 0; exploratory",
+            "mosaic_policy":"nearest-to-2024-12-15 scenes within 16 days; first valid pixel wins",
+            "role":"independent_same_variable_backup"
+        })
+        backup_rows.append({
+            "source_id":"LANDSAT_C2_L2_NDWI","status":"processed",
+            "scene_count":len(landsat_rows),"scene_ids":[x["item_id"] for x in landsat_rows],
+            "acquisition_dates":[x["date"] for x in landsat_rows],
+            "valid_pixels":int(landsat_valid.sum()),
+            "valid_fraction":round(float(landsat_valid.sum()/inside.sum()),4),
+            "water_pixels":int(np.nansum(landsat_class==1)),
+            "water_comparison":cross_sensor,"failures":landsat_failures[:30],
+            "cog":landsat_name
+        })
+    else:
+        backup_rows.append({"source_id":"LANDSAT_C2_L2_NDWI","status":"insufficient_mosaic_coverage",
+            "scene_count":len(landsat_rows),"valid_pixels":int(landsat_valid.sum()),
+            "failures":landsat_failures[:30]})
+
+    # Sentinel-1 is contextual SAR backscatter only, never converted into a
+    # water class. A transient signed-asset HTTP error must not discard the
+    # valid optical products above.
     if s1items:
-        item=min(s1items,key=lambda x:abs((x.datetime.date()-datetime(2024,12,15,tzinfo=timezone.utc).date()).days) if x.datetime else 9999); si=planetary_computer.sign(item)
-        vv,_,_=raster_to_grid(find_asset(si,["vv","VV"]),transform,width,height)
-        valid=inside&np.isfinite(vv)&(vv>0)
-        db=np.full((height,width),np.nan,dtype=np.float32); db[valid]=10*np.log10(vv[valid])
-        # No fixed water threshold is imposed; compare distributions by JRC class.
-        ref_water=jrc_valid&(jrc==2)&valid; ref_dry=jrc_valid&(jrc==1)&valid
-        stats={"jrc_water_pixels":int(ref_water.sum()),"jrc_dry_pixels":int(ref_dry.sum()),"median_vv_db_on_jrc_water":round(float(np.median(db[ref_water])),3) if ref_water.any() else None,"median_vv_db_on_jrc_dry":round(float(np.median(db[ref_dry])),3) if ref_dry.any() else None}
-        name="sentinel1-vv-db.tif"; write_cog(db,transform,out/name,{"source":"Sentinel-1 RTC","item_id":item.id,"acquired":item.datetime.isoformat() if item.datetime else "undated","measurement":"VV backscatter dB","interpretation":"raw SAR backscatter; not itself a water classification"})
-        results.append({"source_id":"SENTINEL1_RTC","status":"processed_context_only","item_id":item.id,"date":item.datetime.isoformat() if item.datetime else None,"valid_fraction":round(float(valid.sum()/inside.sum()),4),"backscatter_comparison":stats,"cog":name})
-    else: results.append({"source_id":"SENTINEL1_RTC","status":"no_scene_in_comparison_window"})
-    report={"schema_version":"1.0.0","module_id":module_id,"generated_at":NOW.isoformat(),"aoi_bounds":[west,south,east,north],"primary":{"id":"JRC_GSW_MONTHLY_V1_5","period":"2024-12","tiles":jrc_tiles,"valid_pixels":int(jrc_valid.sum()),"water_pixels":int(((jrc==2)&jrc_valid).sum())},"backups":results,"comparison_policy":"Sentinel-2 NDWI water threshold is exploratory and compared with same-period JRC monthly classification. Sentinel-1 VV is reported as backscatter distributions, not silently thresholded into water. No source is averaged or substituted.","limitations":["JRC Monthly History v1.5 2022-2024 is a Landsat-derived monthly classification, not a permanent-water or groundwater product.","Sentinel-2 NDWI is sensitive to turbidity, salt flats, wet soil, shadows, and mixed shoreline pixels.","Sentinel-1 VV distributions depend on incidence angle, wind, surface roughness, and acquisition geometry.","A single month/acquisition is a snapshot and does not establish long-term water trends."]}
+        try:
+            item=min(s1items,key=lambda x:abs((x.datetime.date()-reference_date).days) if x.datetime else 9999)
+            si=planetary_computer.sign(item)
+            vv,_,_=raster_to_grid(find_asset(si,["vv","VV"]),transform,width,height)
+            vv_valid=inside&np.isfinite(vv)&(vv>0)
+            if int(vv_valid.sum())>=100:
+                db=np.full((height,width),np.nan,dtype=np.float32); db[vv_valid]=10*np.log10(vv[vv_valid])
+                name="sentinel1-vv-db.tif"
+                write_cog(db,transform,out/name,{"source":"Sentinel-1 RTC","item_id":item.id,
+                    "acquired":item.datetime.isoformat() if item.datetime else "undated",
+                    "measurement":"VV backscatter dB","interpretation":"context only; not a water classification"})
+                backup_rows.append({"source_id":"SENTINEL1_RTC_CONTEXT","status":"processed_context_only",
+                    "item_id":item.id,"date":item.datetime.isoformat() if item.datetime else None,
+                    "valid_fraction":round(float(vv_valid.sum()/inside.sum()),4),"cog":name})
+            else:
+                backup_rows.append({"source_id":"SENTINEL1_RTC_CONTEXT","status":"insufficient_context_coverage",
+                    "item_id":item.id,"valid_pixels":int(vv_valid.sum())})
+        except Exception as exc:
+            backup_rows.append({"source_id":"SENTINEL1_RTC_CONTEXT","status":"unavailable_optional_context",
+                "error":f"{type(exc).__name__}: {str(exc)[:220]}"})
+    else:
+        backup_rows.append({"source_id":"SENTINEL1_RTC_CONTEXT","status":"no_scene_in_comparison_window"})
+
+    report={
+        "schema_version":"1.1.0","module_id":module_id,"generated_at":NOW.isoformat(),
+        "aoi_bounds":[west,south,east,north],
+        "primary":{"id":"SENTINEL2_L2A_NDWI","period":"2024-11-01/2025-02-01",
+            "reference_date":"2024-12-15","valid_pixels":int(s2_valid.sum()),
+            "water_pixels":int(np.nansum(s2_class==1)),"scene_count":len(s2_rows),
+            "scene_ids":[x["item_id"] for x in s2_rows],"acquisition_dates":[x["date"] for x in s2_rows],
+            "valid_fraction":round(float(s2_valid.sum()/inside.sum()),4),"cog":s2_name if int(s2_valid.sum())>=100 else None,
+            "failures":s2_failures[:30]},
+        "backups":backup_rows,
+        "optional_reference":{"id":"JRC_GSW_MONTHLY_V1_5","period":"2024-12",
+            "valid_pixels":int(jrc_valid.sum()),"water_pixels":int(((jrc==2)&jrc_valid).sum()),
+            "tiles":jrc_tiles,"cog":"jrc-monthly-water-2024-12.tif",
+            "status":"available" if int(jrc_valid.sum())>=100 else "unavailable_or_zero_observation_pixels"},
+        "comparison":{"id":"SENTINEL2_L2A_NDWI_vs_LANDSAT_C2_L2_NDWI",
+            "status":cross_sensor.get("status"),"metrics":cross_sensor,
+            "policy":"Same NDWI definition and matched acquisition window; different optical sensor/platform. Screening comparison, not ground truth."},
+        "comparison_policy":"Sentinel-2 NDWI is primary; Landsat C2 L2 NDWI is the independent same-variable backup. JRC monthly surface-water classification is optional reference context and is not required for the optical cross-sensor QA gate. Sentinel-1 VV remains separate contextual backscatter. No cross-variable substitution or averaging.",
+        "limitations":["JRC Monthly History v1.5 2022-2024 is a Landsat-derived monthly classification; it may be unavailable from public tile mirrors and is not silently replaced.",
+            "Sentinel-2 and Landsat NDWI are exploratory optical classifications; thresholds are not ground-truth labels.",
+            "Sentinel-2 and Landsat have different spatial resolutions, overpass times, and atmospheric/BRDF effects; matched-date comparison is screening only.",
+            "Sentinel-1 VV backscatter is not itself a water classification.",
+            "A single month/acquisition window is a snapshot and does not establish long-term water trends."]
+    }
     (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
-    if not any(x.get("source_id")=="SENTINEL2_L2A" and x.get("status")=="processed" for x in results): raise RuntimeError(f"{module_id}: no compatible Sentinel-2 water-classification backup passed processing")
+    if int(s2_valid.sum())<100:
+        raise RuntimeError(f"{module_id}: Sentinel-2 primary NDWI has insufficient valid pixels ({int(s2_valid.sum())})")
+    if int(landsat_valid.sum())<100:
+        raise RuntimeError(f"{module_id}: Landsat same-variable NDWI backup has insufficient valid pixels ({int(landsat_valid.sum())})")
+    if cross_sensor.get("status")!="compared_not_ground_truth":
+        raise RuntimeError(f"{module_id}: Sentinel-2/Landsat NDWI comparison has insufficient overlap")
     return report
 
 def process_water_and_caspian(boundary):

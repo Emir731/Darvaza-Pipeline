@@ -5,7 +5,7 @@ from shapely.geometry import LineString
 from scripts.process_elevation_backups import determine_overall_status
 from scripts.process_remaining_geography_backups import (
     comparison_metrics, hillshade, vector_overlap_metrics, jrc_tile_names,
-    WORLD_COVER_TO_BROAD_CLASS, IO_LULC_TO_BROAD_CLASS
+    WORLD_COVER_TO_BROAD_CLASS, IO_LULC_TO_BROAD_CLASS, landsat_ndwi
 )
 
 class RemainingGeographyBackupTests(unittest.TestCase):
@@ -65,6 +65,15 @@ class RemainingGeographyBackupTests(unittest.TestCase):
             determine_overall_status(rows),
             "processed_backups_available_review_pending",
         )
+
+    def test_landsat_ndwi_uses_scale_and_masks_cloud_bits(self):
+        green = np.array([[12000, 12000]], dtype=np.float32)
+        nir = np.array([[8000, 8000]], dtype=np.float32)
+        qa = np.array([[0, 1 << 3]], dtype=np.uint16)
+        ndwi, valid = landsat_ndwi(green, nir, qa)
+        self.assertTrue(valid[0, 0])
+        self.assertFalse(valid[0, 1])
+        self.assertAlmostEqual(float(ndwi[0, 0]), 0.2, places=5)
 
     def test_water_classification_metrics(self):
         reference = np.zeros((10, 10), dtype=float)

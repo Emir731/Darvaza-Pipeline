@@ -144,18 +144,43 @@ def main():
 
     water = load(ROOT / "water/report.json")
     caspian = load(ROOT / "caspian-coast/report.json")
+    water_source_gaps = []
     for module_report, folder in ((water, "water"), (caspian, "caspian-coast")):
-        primary_valid = module_report.get("primary", {}).get("valid_pixels", 0) > 0
-        s2_backup_ok = any(x.get("source_id") == "SENTINEL2_L2A" and x.get("status") == "processed" for x in module_report.get("backups", []))
-        if not primary_valid:
-            # Keep the primary-source gap explicit; do not block a valid, same-variable
-            # Sentinel-2 backup from being QA'd and published.
-            unresolved.append(f"{folder}: JRC primary unavailable (zero valid pixels); Sentinel-2 backup assessed independently")
-        if not s2_backup_ok:
-            unresolved.append(f"{folder}: no Sentinel-2 same-variable water-classification backup passed")
+        primary = module_report.get("primary", {})
+        primary_ok = (
+            primary.get("id") == "SENTINEL2_L2A_NDWI"
+            and primary.get("valid_pixels", 0) >= 100
+            and primary.get("cog")
+        )
+        landsat_backup = next((x for x in module_report.get("backups", [])
+            if x.get("source_id") == "LANDSAT_C2_L2_NDWI"), {})
+        backup_ok = (
+            landsat_backup.get("status") == "processed"
+            and landsat_backup.get("valid_pixels", 0) >= 100
+            and landsat_backup.get("cog")
+        )
+        comparison = module_report.get("comparison", {}).get("metrics", {})
+        comparison_ok = (
+            comparison.get("status") == "compared_not_ground_truth"
+            and comparison.get("overlap_pixels", 0) >= 100
+        )
+        if not primary_ok:
+            unresolved.append(f"{folder}: Sentinel-2 primary NDWI did not pass valid-pixel/COG QA")
+        if not backup_ok:
+            unresolved.append(f"{folder}: independent Landsat same-variable NDWI backup did not pass QA")
+        if not comparison_ok:
+            unresolved.append(f"{folder}: Sentinel-2/Landsat same-variable comparison did not pass overlap QA")
+        if primary.get("cog"):
+            cog(ROOT / folder / primary["cog"])
+        if landsat_backup.get("cog"):
+            cog(ROOT / folder / landsat_backup["cog"])
+        optional_jrc = module_report.get("optional_reference", {})
+        if optional_jrc.get("status") != "available":
+            water_source_gaps.append(f"{folder}: optional JRC monthly reference unavailable; optical cross-sensor QA retained")
         for x in module_report.get("backups", []):
-            if x.get("status") in ("processed", "processed_context_only") and x.get("cog"):
+            if x.get("status") == "processed_context_only" and x.get("cog"):
                 cog(ROOT / folder / x["cog"])
+
 
     remaining = load(ROOT / "remaining-modules-summary.json")
     for module_id, module_status in remaining.get("modules", {}).items():
@@ -172,17 +197,18 @@ def main():
             "topography": {"status": "processed_review_pending" if topo_primary.get("status") == "processed" else "unresolved", "dem_sources": len(topography.get("dem_sources", [])), "report": "topography/report.json"},
             "desertification": {"status": desertification["status"], "composites": desertification["processed_composites"], "comparison_pairs": len(desertification.get("same_tile_comparisons", [])), "report": "desertification/report.json"},
             "rivers": {"status": "processed_review_pending" if rivers.get("backup_features", 0) > 0 else "unresolved", "primary_features": rivers.get("primary_features"), "backup_features": rivers.get("backup_features"), "comparison": rivers.get("comparison"), "report": "rivers/report.json"},
-            "water": {"status": "processed_review_pending_with_primary_gap" if any(x.get("source_id") == "SENTINEL2_L2A" and x.get("status") == "processed" for x in water.get("backups", [])) and water.get("primary", {}).get("valid_pixels", 0) <= 0 else ("processed_review_pending" if water.get("primary", {}).get("valid_pixels", 0) > 0 else "unresolved"), "backups": water.get("backups"), "report": "water/report.json"},
+            "water": {"status": "processed_review_pending" if water.get("primary", {}).get("id") == "SENTINEL2_L2A_NDWI" and any(x.get("source_id") == "LANDSAT_C2_L2_NDWI" and x.get("status") == "processed" for x in water.get("backups", [])) else "unresolved", "backups": water.get("backups"), "report": "water/report.json"},
             "land-cover": {"status": "processed_review_pending" if any(x.get("role") == "backup" and x.get("status") == "downloaded_processed" for x in land_sources) else "unresolved", "sources": land_sources, "report": "land-cover/report.json"},
             "geology": {"status": geology.get("status"), "report": "geology/report.json"},
             "elevation-3d": {"status": "processed_review_pending" if primary_ok and len(backups) >= 2 else "unresolved", "backups": backups, "report": "topography-dem/report.json"},
-            "caspian-coast": {"status": "processed_review_pending_with_primary_gap" if any(x.get("source_id") == "SENTINEL2_L2A" and x.get("status") == "processed" for x in caspian.get("backups", [])) and caspian.get("primary", {}).get("valid_pixels", 0) <= 0 else ("processed_review_pending" if caspian.get("primary", {}).get("valid_pixels", 0) > 0 else "unresolved"), "backups": caspian.get("backups"), "report": "caspian-coast/report.json"},
+            "caspian-coast": {"status": "processed_review_pending" if caspian.get("primary", {}).get("id") == "SENTINEL2_L2A_NDWI" and any(x.get("source_id") == "LANDSAT_C2_L2_NDWI" and x.get("status") == "processed" for x in caspian.get("backups", [])) else "unresolved", "backups": caspian.get("backups"), "report": "caspian-coast/report.json"},
             "climate": {"status": climate["status"], "city_series": 5, "paired_city_months_per_variable": 60, "report": "climate/report.json"},
             "change-detection": {"status": change["status"], "composites": change["processed_composites"], "comparison_pairs": len(change_pairs), "report": "change-detection/report.json"},
             "temperature": {"status": temp["status"], "scenes": temp["processed_scene_count"], "comparison_pairs": len(temp_pairs), "report": "temperature/report.json"},
             "darvaza": {"status": "processed_and_qa_passed" if landsat["processed_count"] > 0 and s1["processed_count"] > 0 and s2["processed_count"] > 0 else "unresolved", "landsat_scenes": landsat["processed_count"], "sentinel1_rtc_scenes": s1["processed_count"], "sentinel2_scenes": s2["processed_count"], "report": "darvaza/report.json"}
         },
         "unresolved_modules": unique_unresolved,
+        "optional_source_gaps": water_source_gaps,
         "remaining_module_summary": remaining,
         "policy": "No cross-variable substitution, averaging or automatic fusion. Every sensor and source is retained separately; comparisons require compatible physical variables and observation windows.",
         "scientific_limitations": [
