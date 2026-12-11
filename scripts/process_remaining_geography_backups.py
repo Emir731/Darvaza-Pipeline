@@ -514,31 +514,42 @@ def landsat_ndwi(green_dn, nir_dn, qa_pixel):
 
 
 def water_stac_items(collection,aoi,start,end,limit=500,query=None):
-    """Use Element84 Earth Search's public AWS-hosted COG assets for optical water indices.
+    """Retrieve matched-window optical scenes from two STAC catalogues.
 
-    The Planetary Computer signing service has intermittently returned HTML gateway
-    pages to GitHub runners. Earth Search exposes the same public Sentinel-2 L2A
-    and Landsat C2 L2 collections with unsigned public S3 assets, avoiding that
-    signing dependency. Do not silently fall back to another variable/source.
+    Earth Search is preferred because its public AWS COG assets need no signing.
+    If its API is unavailable, Microsoft Planetary Computer is queried and its
+    assets are signed before raster access. Both routes preserve the same
+    collection, variable, AOI and date window; no cross-variable substitution.
     """
-    endpoint="https://earth-search.aws.element84.com/v1"
-    last_error=None
-    for attempt in range(4):
-        try:
-            client=Client.open(endpoint)
-            search=client.search(collections=[collection],intersects=mapping(aoi),
-                datetime=f"{start}/{end}",limit=limit,query=query)
-            items=list(search.items())
-            if not items:
-                raise RuntimeError(f"Earth Search returned zero items for {collection}")
-            return sorted(items,key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
-        except Exception as exc:
-            last_error=exc
-            if attempt<3:
-                delay=min(30,2**(attempt+1))
-                print(f"EARTH SEARCH RETRY {collection} {attempt+1}/3: {type(exc).__name__}: {str(exc)[:180]}; waiting {delay}s",flush=True)
-                time.sleep(delay)
-    raise RuntimeError(f"Earth Search STAC failed for {collection}: {type(last_error).__name__}: {str(last_error)[:500]}") from last_error
+    endpoints=[
+        ("Earth Search","https://earth-search.aws.element84.com/v1",False),
+        ("Planetary Computer",CATALOG_URL,True),
+    ]
+    errors=[]
+    for label,endpoint,needs_signing in endpoints:
+        for attempt in range(3):
+            try:
+                client=Client.open(endpoint)
+                search=client.search(collections=[collection],intersects=mapping(aoi),
+                    datetime=f"{start}/{end}",limit=limit,query=query)
+                items=list(search.items())
+                if not items:
+                    raise RuntimeError(f"{label} returned zero items for {collection}")
+                items=sorted(items,key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
+                if needs_signing:
+                    signed=[]
+                    for item in items:
+                        signed.append(planetary_computer.sign(item))
+                    items=signed
+                print(f"WATER STAC: {label} supplied {len(items)} {collection} items",flush=True)
+                return items
+            except Exception as exc:
+                errors.append(f"{label} attempt {attempt+1}/3: {type(exc).__name__}: {str(exc)[:240]}")
+                if attempt<2:
+                    delay=min(30,2**(attempt+1))
+                    print(f"WATER STAC RETRY: {errors[-1]}; waiting {delay}s",flush=True)
+                    time.sleep(delay)
+    raise RuntimeError(f"All optical STAC catalogues failed for {collection}: "+" | ".join(errors[-6:]))
 
 def process_water_aoi(module_id,aoi,catalog):
     out=OUT/module_id; out.mkdir(parents=True,exist_ok=True)
