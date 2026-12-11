@@ -66,7 +66,7 @@ def main():
     # a non-zero coverage statistic or a stale raster on disk.
     elevation = load(ROOT / "topography-dem/report.json")
     primary = elevation.get("primary", {})
-    primary_ok = (
+    elevation_primary_ok = (
         primary.get("status") == "downloaded_and_processed"
         and primary.get("quality_checks", {}).get("downloaded_items") is True
         and primary.get("quality_checks", {}).get("country_coverage_at_least_90pct") is True
@@ -147,7 +147,7 @@ def main():
     water_source_gaps = []
     for module_report, folder in ((water, "water"), (caspian, "caspian-coast")):
         primary = module_report.get("primary", {})
-        primary_ok = (
+        module_primary_ok = (
             primary.get("id") == "SENTINEL2_L2A_NDWI"
             and primary.get("valid_pixels", 0) >= 100
             and primary.get("cog")
@@ -164,7 +164,7 @@ def main():
             comparison.get("status") == "compared_not_ground_truth"
             and comparison.get("overlap_pixels", 0) >= 100
         )
-        if not primary_ok:
+        if not module_primary_ok:
             unresolved.append(f"{folder}: Sentinel-2 primary NDWI did not pass valid-pixel/COG QA")
         if not backup_ok:
             unresolved.append(f"{folder}: independent Landsat same-variable NDWI backup did not pass QA")
@@ -200,7 +200,7 @@ def main():
             "water": {"status": "processed_review_pending" if water.get("primary", {}).get("id") == "SENTINEL2_L2A_NDWI" and any(x.get("source_id") == "LANDSAT_C2_L2_NDWI" and x.get("status") == "processed" for x in water.get("backups", [])) else "unresolved", "backups": water.get("backups"), "report": "water/report.json"},
             "land-cover": {"status": "processed_review_pending" if any(x.get("role") == "backup" and x.get("status") == "downloaded_processed" for x in land_sources) else "unresolved", "sources": land_sources, "report": "land-cover/report.json"},
             "geology": {"status": geology.get("status"), "report": "geology/report.json"},
-            "elevation-3d": {"status": "processed_review_pending" if primary_ok and len(backups) >= 2 else "unresolved", "backups": backups, "report": "topography-dem/report.json"},
+            "elevation-3d": {"status": "processed_review_pending" if elevation_primary_ok and len(backups) >= 2 else "unresolved", "backups": backups, "report": "topography-dem/report.json"},
             "caspian-coast": {"status": "processed_review_pending" if caspian.get("primary", {}).get("id") == "SENTINEL2_L2A_NDWI" and any(x.get("source_id") == "LANDSAT_C2_L2_NDWI" and x.get("status") == "processed" for x in caspian.get("backups", [])) else "unresolved", "backups": caspian.get("backups"), "report": "caspian-coast/report.json"},
             "climate": {"status": climate["status"], "city_series": 5, "paired_city_months_per_variable": 60, "report": "climate/report.json"},
             "change-detection": {"status": change["status"], "composites": change["processed_composites"], "comparison_pairs": len(change_pairs), "report": "change-detection/report.json"},
