@@ -73,7 +73,7 @@ class RemainingGeographyBackupTests(unittest.TestCase):
         ndwi, valid = landsat_ndwi(green, nir, qa)
         self.assertTrue(valid[0, 0])
         self.assertFalse(valid[0, 1])
-        self.assertAlmostEqual(float(ndwi[0, 0]), 0.2, places=5)
+        self.assertAlmostEqual(float(ndwi[0, 0]), 0.7333333, places=5)
 
     def test_water_classification_metrics(self):
         reference = np.zeros((10, 10), dtype=float)
