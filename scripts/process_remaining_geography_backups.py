@@ -7,6 +7,8 @@ where the physical measurement and observation window are compatible.
 from __future__ import annotations
 import json, os, re, shutil, tempfile, zipfile
 from datetime import datetime, timezone
+from functools import lru_cache
+import time
 from pathlib import Path
 import requests
 import numpy as np
@@ -20,6 +22,7 @@ from shapely.geometry import shape, mapping, box
 from shapely.ops import unary_union
 import planetary_computer
 from pystac_client import Client
+from pystac_client.stac_api_io import StacApiIO
 
 ROOT = Path(os.getenv("DATA_REPO", "data-source"))
 OUT = Path(os.getenv("REMAINING_OUTPUT", "build/module-backups"))
@@ -315,12 +318,35 @@ def process_topography(boundary):
     print("TOPOGRAPHY",json.dumps({"dem_sources":rows,"pairwise_comparisons":pairwise}))
     return report
 
+@lru_cache(maxsize=1)
 def get_catalog():
-    return Client.open(CATALOG_URL,modifier=planetary_computer.sign_inplace)
+    # The public STAC endpoint intermittently returns HTML gateway/403 pages
+    # instead of JSON. Configure transport retries and reuse one client across
+    # modules so a transient edge failure does not invalidate both water AOIs.
+    io = StacApiIO(max_retries=5, retry_codes=[403, 408, 429, 500, 502, 503, 504], backoff_factor=2)
+    return Client.open(CATALOG_URL, stac_io=io, modifier=planetary_computer.sign_inplace)
 
 def stac_items(catalog,collection,aoi,start,end,limit=30,query=None):
-    search=catalog.search(collections=[collection],intersects=mapping(aoi),datetime=f"{start}/{end}",limit=limit,query=query)
-    return sorted(list(search.items()),key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
+    last_error = None
+    for attempt in range(5):
+        try:
+            search=catalog.search(collections=[collection],intersects=mapping(aoi),datetime=f"{start}/{end}",limit=limit,query=query)
+            items=list(search.items())
+            return sorted(items,key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
+        except Exception as exc:
+            last_error = exc
+            if attempt == 4:
+                break
+            delay = min(60, 3 * (2 ** attempt))
+            print(f"STAC RETRY {collection} {attempt + 1}/4 after {type(exc).__name__}: {str(exc)[:180]}; waiting {delay}s", flush=True)
+            time.sleep(delay)
+            # Re-open the endpoint after a failed pagination/session response.
+            try:
+                io = StacApiIO(max_retries=5, retry_codes=[403, 408, 429, 500, 502, 503, 504], backoff_factor=2)
+                catalog = Client.open(CATALOG_URL, stac_io=io, modifier=planetary_computer.sign_inplace)
+            except Exception:
+                pass
+    raise RuntimeError(f"STAC search failed for collection={collection}, interval={start}/{end} after retries: {type(last_error).__name__}: {str(last_error)[:500]}") from last_error
 
 def find_asset(item,keys):
     for key in keys:
