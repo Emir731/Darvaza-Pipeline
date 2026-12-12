@@ -1,4 +1,6 @@
 import unittest
+import ast
+from pathlib import Path
 import numpy as np
 import geopandas as gpd
 from shapely.geometry import LineString
@@ -9,6 +11,21 @@ from scripts.process_remaining_geography_backups import (
 )
 
 class RemainingGeographyBackupTests(unittest.TestCase):
+    def test_raster_to_grid_resampling_is_never_passed_as_crs(self):
+        source = Path("scripts/process_remaining_geography_backups.py").read_text()
+        tree = ast.parse(source)
+        calls = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "raster_to_grid"
+        ]
+        self.assertGreaterEqual(len(calls), 7)
+        for call in calls:
+            self.assertLessEqual(
+                len(call.args), 4,
+                "Pass resampling by keyword; the fifth positional argument is CRS.",
+            )
     def test_hillshade_is_bounded(self):
         y, x = np.mgrid[0:8, 0:8]
         z = (x * 10 + y * 3).astype(np.float32)
