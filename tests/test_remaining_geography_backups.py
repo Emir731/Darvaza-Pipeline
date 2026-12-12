@@ -7,7 +7,8 @@ from shapely.geometry import LineString
 from scripts.process_elevation_backups import determine_overall_status
 from scripts.process_remaining_geography_backups import (
     comparison_metrics, hillshade, vector_overlap_metrics, jrc_tile_names,
-    WORLD_COVER_TO_BROAD_CLASS, IO_LULC_TO_BROAD_CLASS, landsat_ndwi
+    WORLD_COVER_TO_BROAD_CLASS, IO_LULC_TO_BROAD_CLASS, landsat_ndwi,
+    rasterio_env_options
 )
 
 class RemainingGeographyBackupTests(unittest.TestCase):
@@ -26,6 +27,13 @@ class RemainingGeographyBackupTests(unittest.TestCase):
                 len(call.args), 4,
                 "Pass resampling by keyword; the fifth positional argument is CRS.",
             )
+    def test_public_s3_assets_use_unsigned_access_without_global_credentials(self):
+        self.assertEqual(
+            rasterio_env_options("s3://public-bucket/path/tile.tif"),
+            {"AWS_NO_SIGN_REQUEST": "YES"},
+        )
+        self.assertEqual(rasterio_env_options("https://example.org/tile.tif"), {})
+
     def test_hillshade_is_bounded(self):
         y, x = np.mgrid[0:8, 0:8]
         z = (x * 10 + y * 3).astype(np.float32)
