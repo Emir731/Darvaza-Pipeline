@@ -715,6 +715,7 @@ def process_water_aoi(module_id,aoi,catalog):
     }
     (out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
     if int(s2_valid.sum())<100:
+        print("WATER DIAGNOSTIC",json.dumps({"module":module_id,"s2_items":len(s2items),"s2_candidates":len(s2_candidates),"s2_candidate_dates":[x.datetime.isoformat() for x in s2_candidates[:30]],"s2_processed":len(s2_rows),"s2_failures":s2_failures[:12],"landsat_items":len(landsat_items),"landsat_candidates":len(landsat_candidates),"landsat_candidate_dates":[x.datetime.isoformat() for x in landsat_candidates[:30]],"landsat_processed":len(landsat_rows),"landsat_failures":landsat_failures[:12]},ensure_ascii=False),flush=True)
         raise RuntimeError(f"{module_id}: Sentinel-2 primary NDWI has insufficient valid pixels ({int(s2_valid.sum())})")
     if int(landsat_valid.sum())<100:
         raise RuntimeError(f"{module_id}: Landsat same-variable NDWI backup has insufficient valid pixels ({int(landsat_valid.sum())})")
@@ -799,8 +800,8 @@ def main():
             message=f"{type(exc).__name__}: {str(exc)[:700]}"
             failures[module_id]=message
             folder=OUT/module_id; folder.mkdir(parents=True,exist_ok=True)
-            failed={"schema_version":"1.0.0","module_id":module_id,"generated_at":NOW.isoformat(),"status":"processing_failed","error":message,"no_silent_substitution":True}
-            (folder/"report.json").write_text(json.dumps(failed,indent=2,ensure_ascii=False)+"\n")
+            failed={"schema_version":"1.0.0","module_id":module_id,"generated_at":NOW.isoformat(),"status":"processing_failed","error":message,"diagnostic_report_preserved":(folder/"report.json").exists(),"no_silent_substitution":True}
+            (folder/"failure.json").write_text(json.dumps(failed,indent=2,ensure_ascii=False)+"\n")
             print(f"MODULE FAILED {module_id}: {message}")
     summary={"schema_version":"1.1.0","generated_at":NOW.isoformat(),
       "modules":{k:("processed_review_pending" if k in reports else "processing_failed") for k,_ in tasks},
