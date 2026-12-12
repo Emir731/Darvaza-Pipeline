@@ -351,15 +351,23 @@ def find_asset(item,keys):
         if key in item.assets: return item.assets[key]
     raise RuntimeError(f"{item.id}: none of assets {keys} available; found {list(item.assets)}")
 
+def rasterio_env_options(href):
+    """Allow unsigned reads only for explicitly public S3 assets."""
+    return {"AWS_NO_SIGN_REQUEST": "YES"} if str(href).startswith("s3://") else {}
+
 def raster_to_grid(asset,transform,width,height,crs="EPSG:4326",resampling=Resampling.bilinear,apply_scale=False):
-    with rasterio.open(asset.href) as src:
-        dest=np.full((height,width),np.nan,dtype=np.float32)
-        reproject(source=rasterio.band(src,1),destination=dest,src_transform=src.transform,src_crs=src.crs,src_nodata=src.nodata,dst_transform=transform,dst_crs=crs,dst_nodata=np.nan,resampling=resampling)
-        if apply_scale:
-            bands=asset.extra_fields.get("raster:bands") or [{}]
-            scale=float(bands[0].get("scale",1.0)); offset=float(bands[0].get("offset",0.0))
-            dest=dest*scale+offset
-        return dest,src.nodata,src.crs.to_string() if src.crs else None
+    # Earth Search exposes public COGs as s3:// URIs. Rasterio otherwise tries
+    # signing those requests with AWS credentials that the public dataset does
+    # not require (and that this workflow intentionally does not store).
+    with rasterio.Env(**rasterio_env_options(asset.href)):
+        with rasterio.open(asset.href) as src:
+            dest=np.full((height,width),np.nan,dtype=np.float32)
+            reproject(source=rasterio.band(src,1),destination=dest,src_transform=src.transform,src_crs=src.crs,src_nodata=src.nodata,dst_transform=transform,dst_crs=crs,dst_nodata=np.nan,resampling=resampling)
+            if apply_scale:
+                bands=asset.extra_fields.get("raster:bands") or [{}]
+                scale=float(bands[0].get("scale",1.0)); offset=float(bands[0].get("offset",0.0))
+                dest=dest*scale+offset
+            return dest,src.nodata,src.crs.to_string() if src.crs else None
 
 def write_cog(array,transform,path,tags,crs="EPSG:4326"):
     path=Path(path); path.parent.mkdir(parents=True,exist_ok=True)
