@@ -585,7 +585,7 @@ def process_water_aoi(module_id,aoi,catalog):
             si=item
             green,_,_=raster_to_grid(find_asset(si,["green","B03"]),transform,width,height,apply_scale=True)
             nir,_,_=raster_to_grid(find_asset(si,["nir","B08"]),transform,width,height,apply_scale=True)
-            scl,_,_=raster_to_grid(find_asset(si,["scl","SCL"]),transform,width,height,Resampling.nearest)
+            scl,_,_=raster_to_grid(find_asset(si,["scl","SCL"]),transform,width,height,resampling=Resampling.nearest)
             denom=green+nir
             valid=inside&np.isfinite(green)&np.isfinite(nir)&np.isfinite(scl)&np.isin(scl,[4,5,6])&(np.abs(denom)>1e-6)
             values=np.full((height,width),np.nan,dtype=np.float32)
@@ -621,7 +621,7 @@ def process_water_aoi(module_id,aoi,catalog):
             si=item
             green,_,_=raster_to_grid(find_asset(si,["green","SR_B3"]),transform,width,height)
             nir,_,_=raster_to_grid(find_asset(si,["nir08","SR_B5"]),transform,width,height)
-            qa,_,_=raster_to_grid(find_asset(si,["qa_pixel","QA_PIXEL"]),transform,width,height,Resampling.nearest)
+            qa,_,_=raster_to_grid(find_asset(si,["qa_pixel","QA_PIXEL"]),transform,width,height,resampling=Resampling.nearest)
             values,valid_local=landsat_ndwi(green,nir,qa)
             valid=inside&valid_local
             fill=valid&~np.isfinite(landsat_ndwi_mosaic)
