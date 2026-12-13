@@ -799,6 +799,34 @@ def pd_concat(rows):
     import pandas as pd
     return pd.concat(rows,ignore_index=True)
 
+def cached_module_report(folder, module_id):
+    """Return a prior successful module report only when its outputs still exist."""
+    folder = Path(folder)
+    report_path = folder / "report.json"
+    if (folder / "failure.json").exists() or not report_path.is_file():
+        return None
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if report.get("module_id") != module_id or report.get("status") in {"failed", "processing_failed"}:
+        return None
+    outputs = report.get("outputs")
+    if isinstance(outputs, list) and outputs:
+        for name in outputs:
+            rel = Path(str(name))
+            if rel.is_absolute() or ".." in rel.parts:
+                return None
+            target = folder / rel
+            if not target.is_file() or target.stat().st_size == 0:
+                return None
+    else:
+        products = [p for p in folder.rglob("*") if p.is_file() and p.name not in {"report.json", "failure.json"}]
+        if not products or any(p.stat().st_size == 0 for p in products):
+            return None
+    return report
+
+
 def main():
     boundary=load_boundary()
     OUT.mkdir(parents=True,exist_ok=True)
@@ -812,12 +840,19 @@ def main():
     ]
     reports={}; failures={}
     for module_id,task in tasks:
+        folder=OUT/module_id
+        cached=cached_module_report(folder,module_id)
+        if cached is not None:
+            reports[module_id]=cached
+            print(f"CHECKPOINT RESTORED {module_id}: successful outputs reused; processing skipped.",flush=True)
+            continue
         try:
             reports[module_id]=task()
+            (folder/"failure.json").unlink(missing_ok=True)
         except Exception as exc:
             message=f"{type(exc).__name__}: {str(exc)[:700]}"
             failures[module_id]=message
-            folder=OUT/module_id; folder.mkdir(parents=True,exist_ok=True)
+            folder.mkdir(parents=True,exist_ok=True)
             failed={"schema_version":"1.0.0","module_id":module_id,"generated_at":NOW.isoformat(),"status":"processing_failed","error":message,"diagnostic_report_preserved":(folder/"report.json").exists(),"no_silent_substitution":True}
             (folder/"failure.json").write_text(json.dumps(failed,indent=2,ensure_ascii=False)+"\n")
             print(f"MODULE FAILED {module_id}: {message}")
@@ -827,6 +862,7 @@ def main():
       "reports":{k:f"{k}/report.json" for k,_ in tasks}}
     (OUT/"remaining-modules-summary.json").write_text(json.dumps(summary,indent=2,ensure_ascii=False)+"\n")
     print("REMAINING MODULE SUMMARY",json.dumps(summary,ensure_ascii=False))
+
 
 if __name__=="__main__":
     main()

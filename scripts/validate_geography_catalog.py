@@ -19,6 +19,10 @@ def validate_modis_samples(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema_version") != "1.0.0" or data.get("product") != "MOD13Q1":
         raise ValueError("MODIS vegetation asset must use schema 1.0.0 and product MOD13Q1")
+    if data.get("status") == "unavailable":
+        if data.get("sites") != [] or not data.get("error") or not isinstance(data.get("limitations"), list) or not data.get("limitations"):
+            raise ValueError("Unavailable MODIS reference must have empty sites, an explicit error, and documented limitations")
+        return data
     if data.get("period") != "2016-2025":
         raise ValueError("MODIS vegetation asset must cover 2016-2025")
     if "4 km × 4 km" not in data.get("sampling_method", ""):

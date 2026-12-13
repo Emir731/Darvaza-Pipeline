@@ -1,5 +1,7 @@
 import unittest
 import ast
+import json
+import tempfile
 from pathlib import Path
 import numpy as np
 import geopandas as gpd
@@ -8,10 +10,30 @@ from scripts.process_elevation_backups import determine_overall_status
 from scripts.process_remaining_geography_backups import (
     comparison_metrics, hillshade, vector_overlap_metrics, jrc_tile_names,
     WORLD_COVER_TO_BROAD_CLASS, IO_LULC_TO_BROAD_CLASS, landsat_ndwi,
-    rasterio_env_options, water_catalogue_endpoints
+    rasterio_env_options, water_catalogue_endpoints, cached_module_report
 )
 
 class RemainingGeographyBackupTests(unittest.TestCase):
+    def test_successful_module_checkpoint_is_reused_only_with_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "rivers.geojson").write_text("{}", encoding="utf-8")
+            (folder / "report.json").write_text(json.dumps({
+                "module_id": "rivers", "status": "processed_review_pending",
+                "outputs": ["rivers.geojson"]
+            }), encoding="utf-8")
+            self.assertIsNotNone(cached_module_report(folder, "rivers"))
+            (folder / "failure.json").write_text("{}", encoding="utf-8")
+            self.assertIsNone(cached_module_report(folder, "rivers"))
+
+    def test_checkpoint_with_missing_output_is_not_reused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "report.json").write_text(json.dumps({
+                "module_id": "water", "status": "processed_review_pending",
+                "outputs": ["missing.tif"]
+            }), encoding="utf-8")
+            self.assertIsNone(cached_module_report(folder, "water"))
     def test_raster_to_grid_resampling_is_never_passed_as_crs(self):
         source = Path("scripts/process_remaining_geography_backups.py").read_text()
         tree = ast.parse(source)

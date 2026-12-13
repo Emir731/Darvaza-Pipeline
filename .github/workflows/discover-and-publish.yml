@@ -121,8 +121,29 @@ jobs:
                   "Retry the reference retrieval when the upstream ORNL service is available."
               ]
           }
-          path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-          print("MODIS reference marked explicitly unavailable; no sample values were fabricated.")
+          valid_existing = False
+          if path.is_file():
+              try:
+                  existing = json.loads(path.read_text(encoding="utf-8"))
+                  valid_existing = (
+                      (existing.get("period") == "2016-2025" and isinstance(existing.get("sites"), list) and len(existing["sites"]) == 5)
+                      or (existing.get("status") == "unavailable" and existing.get("sites") == [] and bool(existing.get("error")))
+                  )
+              except Exception:
+                  valid_existing = False
+          if not valid_existing:
+              path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          else:
+              print("Preserved the last-known-good MODIS reference asset.")
+          status_path = path.with_name("modis-vegetation-samples-status.json")
+          status_path.write_text(json.dumps({
+              "schema_version": "1.0.0", "product": "MOD13Q1",
+              "status": "unavailable_for_this_run",
+              "checked_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+              "process_exit_code": int(sys.argv[2]),
+              "note": "The previously published sample asset was preserved; no new sample values were generated."
+          }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print("MODIS reference outage recorded without overwriting last-known-good sample values.")
           PY
           fi
 
