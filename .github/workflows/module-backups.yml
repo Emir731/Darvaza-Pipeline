@@ -380,18 +380,6 @@ jobs:
           echo "## 12-module backup QA publication" >> "$GITHUB_STEP_SUMMARY"
           cat build/module-backups/module-backup-qa.json >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Preserve workflow diagnostics as a downloadable artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: darvaza-workflow-diagnostics-${{ github.run_id }}
-          path: |
-            build/module-backups/workflow-run-status.json
-            build/module-backups/module-backup-qa.json
-            build/module-backups/remaining-modules-summary.json
-          if-no-files-found: warn
-          retention-days: 14
-
       - name: Final workflow result and retry report
         if: always()
         env:
@@ -474,3 +462,15 @@ jobs:
           if failures:
               raise SystemExit("One or more checks/processors failed; all independent steps were allowed to finish. See the table above.")
           PY
+      - name: Preserve workflow diagnostics as a downloadable artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: darvaza-workflow-diagnostics-${{ github.run_id }}
+          path: |
+            build/module-backups/workflow-run-status.json
+            build/module-backups/module-backup-qa.json
+            build/module-backups/remaining-modules-summary.json
+          if-no-files-found: warn
+          retention-days: 14
+
