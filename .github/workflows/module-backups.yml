@@ -28,9 +28,11 @@ jobs:
     timeout-minutes: 240
     steps:
       - name: Check out pipeline
+        id: checkout-pipeline
         continue-on-error: true
         uses: actions/checkout@v4
       - name: Check out national boundary
+        id: checkout-boundary
         continue-on-error: true
         uses: actions/checkout@v4
         with:
@@ -41,12 +43,14 @@ jobs:
           sparse-checkout: |
             geography/assets/turkmenistan-adm0.geojson
       - name: Set up Python
+        id: setup-python
         continue-on-error: true
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
       - name: Install processing dependencies
+        id: install-dependencies
         continue-on-error: true
         run: python -m pip install -r requirements.txt
       - name: Validate provider credentials
@@ -74,8 +78,8 @@ jobs:
         id: unit-tests
         run: python -m unittest discover -s tests -v
       - name: Set checkpoint cache date
-        continue-on-error: true
         id: checkpoint-date
+        continue-on-error: true
         run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
       - name: Fetch and revalidate Copernicus NASADEM and ALOS elevation sources
         continue-on-error: true
@@ -376,10 +380,27 @@ jobs:
           echo "## 12-module backup QA publication" >> "$GITHUB_STEP_SUMMARY"
           cat build/module-backups/module-backup-qa.json >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Preserve workflow diagnostics as a downloadable artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: darvaza-workflow-diagnostics-${{ github.run_id }}
+          path: |
+            build/module-backups/workflow-run-status.json
+            build/module-backups/module-backup-qa.json
+            build/module-backups/remaining-modules-summary.json
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Final workflow result and retry report
         if: always()
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          PIPELINE_CHECKOUT: ${{ steps.checkout-pipeline.outcome || 'not-run' }}
+          BOUNDARY_CHECKOUT: ${{ steps.checkout-boundary.outcome || 'not-run' }}
+          PYTHON_SETUP: ${{ steps.setup-python.outcome || 'not-run' }}
+          DEPENDENCIES: ${{ steps.install-dependencies.outcome || 'not-run' }}
+          CHECKPOINT_DATE: ${{ steps.checkpoint-date.outcome || 'not-run' }}
           CREDENTIALS: ${{ steps.credential-check.outcome || 'not-run' }}
           COMPILE: ${{ steps.compile.outcome || 'not-run' }}
           ACTIONLINT: ${{ steps.actionlint.outcome || 'not-run' }}
@@ -397,7 +418,7 @@ jobs:
           python - <<'PY'
           import json, os
           from pathlib import Path
-          keys = ["CREDENTIALS","COMPILE","ACTIONLINT","UNIT_TESTS","ELEVATION","CLIMATE","TEMPERATURE","CHANGE","SENTINEL2","LANDSAT","SENTINEL1","REMAINING","MODULE_QA"]
+          keys = ["PIPELINE_CHECKOUT","BOUNDARY_CHECKOUT","PYTHON_SETUP","DEPENDENCIES","CHECKPOINT_DATE","CREDENTIALS","COMPILE","ACTIONLINT","UNIT_TESTS","ELEVATION","CLIMATE","TEMPERATURE","CHANGE","SENTINEL2","LANDSAT","SENTINEL1","REMAINING","MODULE_QA"]
           rows = {key.lower(): os.environ.get(key, "not-run") for key in keys}
           failures = {k:v for k,v in rows.items() if v not in ("success", "skipped")}
           remaining_path = Path("build/module-backups/remaining-modules-summary.json")
@@ -419,6 +440,7 @@ jobs:
               "steps": rows,
               "failed_or_unrun_steps": failures,
               "retry_policy": "Successful processor checkpoints are reused when processor/input fingerprints match; failed module steps remain eligible for retry.",
+              "cache_policy": "A cache hit skips reprocessing; strict module QA still validates the restored reports and COGs before publication.",
               "publication_policy": "National module products are published only when strict module QA succeeds.",
               "status": "success" if not failures else "completed_with_failures"
           }
