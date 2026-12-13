@@ -144,8 +144,9 @@ jobs:
         id: restore-change
         uses: actions/cache/restore@v4
         with:
-          path: build/module-backups/change-detection
-                    build/module-backups/desertification
+          path: |
+            build/module-backups/change-detection
+            build/module-backups/desertification
           key: darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}
       - name: Process MODIS Terra/Aqua 16-day NDVI backups
         id: process-change
@@ -160,8 +161,9 @@ jobs:
         if: steps.restore-change.outputs.cache-hit != 'true' && steps.process-change.outcome == 'success'
         uses: actions/cache/save@v4
         with:
-          path: build/module-backups/change-detection
-                    build/module-backups/desertification
+          path: |
+            build/module-backups/change-detection
+            build/module-backups/desertification
           key: darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}
       - name: Restore sentinel2 processing checkpoint
         id: restore-sentinel2
@@ -228,12 +230,13 @@ jobs:
         id: restore-remaining
         uses: actions/cache/restore@v4
         with:
-          path: build/module-backups/rivers
-          build/module-backups/topography
-          build/module-backups/land-cover
-          build/module-backups/geology
-          build/module-backups/water
-          build/module-backups/caspian-coast
+          path: |
+            build/module-backups/rivers
+            build/module-backups/topography
+            build/module-backups/land-cover
+            build/module-backups/geology
+            build/module-backups/water
+            build/module-backups/caspian-coast
           key: darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
           restore-keys: |
             darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
@@ -247,12 +250,13 @@ jobs:
         if: steps.process-remaining.outcome == 'success'
         uses: actions/cache/save@v4
         with:
-          path: build/module-backups/rivers
-          build/module-backups/topography
-          build/module-backups/land-cover
-          build/module-backups/geology
-          build/module-backups/water
-          build/module-backups/caspian-coast
+          path: |
+            build/module-backups/rivers
+            build/module-backups/topography
+            build/module-backups/land-cover
+            build/module-backups/geology
+            build/module-backups/water
+            build/module-backups/caspian-coast
           key: darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-${{ github.run_id }}
       - name: Validate every output COG and module-level QA report
         run: python scripts/validate_module_backups.py
