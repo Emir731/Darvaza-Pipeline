@@ -152,12 +152,36 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python scripts/download_hf_dataset.py --output-dir central-data
+          # Preserve the canonical last-known-good MODIS reference separately;
+          # the lightweight GitHub site checkout does not contain this asset.
+          curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors \
+            "https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/assets/modis-vegetation-samples.json?download=true" \
+            -o /tmp/modis-vegetation-samples-last-known-good.json || echo "No prior canonical MODIS sample asset was available."
 
       - name: Merge fresh catalogue with previously published processing
         run: |
           python scripts/merge_processing.py --previous central-data/manifest.json --current build/manifest.json
           mkdir -p central-data/geography
           if [ -d data-source/geography ]; then cp -R data-source/geography/. central-data/geography/; fi
+          # Never replace real historical samples with an outage placeholder.
+          # Keep the previous 2016-2025 five-city reference if it passes schema checks.
+          python - <<'PY'
+          import json, shutil
+          from pathlib import Path
+          source = Path("/tmp/modis-vegetation-samples-last-known-good.json")
+          target = Path("central-data/geography/assets/modis-vegetation-samples.json")
+          if source.is_file():
+              try:
+                  data = json.loads(source.read_text(encoding="utf-8"))
+                  if data.get("period") == "2016-2025" and isinstance(data.get("sites"), list) and len(data["sites"]) == 5:
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(source, target)
+                      print("Preserved canonical 2016-2025 MODIS samples after the live reference API outage.")
+                  else:
+                      print("Canonical MODIS sample file was not a complete 2016-2025 five-city asset; retaining explicit unavailable status.")
+              except Exception as exc:
+                  print(f"Canonical MODIS sample file could not be validated: {type(exc).__name__}: {exc}")
+          PY
           mkdir -p central-data/assets
           if [ -d build/assets ]; then cp -R build/assets/. central-data/assets/; fi
           cp build/manifest.json central-data/manifest.json
