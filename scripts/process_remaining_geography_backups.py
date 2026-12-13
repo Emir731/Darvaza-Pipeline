@@ -521,18 +521,28 @@ def landsat_ndwi(green_dn, nir_dn, qa_pixel):
     return ndwi, valid
 
 
+def water_catalogue_endpoints(collection):
+    """Choose an asset-accessible catalogue first for each collection.
+
+    Landsat Collection 2 Level-2 assets in the Earth Search AWS bucket may
+    require Requester Pays authorization, so anonymous S3 reads are not valid.
+    Planetary Computer provides signed HTTPS asset URLs for this collection.
+    Sentinel-2 keeps Earth Search first, with Planetary Computer as fallback.
+    """
+    earth_search=("Earth Search","https://earth-search.aws.element84.com/v1",False)
+    planetary=("Planetary Computer",CATALOG_URL,True)
+    return [planetary,earth_search] if collection=="landsat-c2-l2" else [earth_search,planetary]
+
+
 def water_stac_items(collection,aoi,start,end,limit=500,query=None):
     """Retrieve matched-window optical scenes from two STAC catalogues.
 
-    Earth Search is preferred because its public AWS COG assets need no signing.
-    If its API is unavailable, Microsoft Planetary Computer is queried and its
-    assets are signed before raster access. Both routes preserve the same
-    collection, variable, AOI and date window; no cross-variable substitution.
+    Landsat uses signed Planetary Computer assets first to avoid unsupported
+    anonymous reads from Requester Pays S3. Sentinel-2 uses Earth Search first.
+    Both routes preserve the same collection, variable, AOI and date window;
+    no cross-variable substitution.
     """
-    endpoints=[
-        ("Earth Search","https://earth-search.aws.element84.com/v1",False),
-        ("Planetary Computer",CATALOG_URL,True),
-    ]
+    endpoints=water_catalogue_endpoints(collection)
     errors=[]
     for label,endpoint,needs_signing in endpoints:
         for attempt in range(3):
