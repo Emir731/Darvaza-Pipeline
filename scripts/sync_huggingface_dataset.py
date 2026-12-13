@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from huggingface_hub import HfApi
 
 MAX_ATTEMPTS = 6
-ASSET_PREFIXES = ("assets/", "geography/assets/", "assets-sharded/", "geography-assets-sharded/", "satellites/")
+ASSET_PREFIXES = ("assets/", "geography/assets/", "geography/legends/", "assets-sharded/", "geography-assets-sharded/", "satellites/")
 SHARD_MARKER = "_shards"
 
 
@@ -44,6 +44,7 @@ catalogue of the national geography modules for Turkmenistan.
 - satellites/<mission>/<year>/<month>/: new and locally available satellite products, grouped automatically by source and acquisition date.
 - geography/catalog.json: the 12-module national geography catalogue.
 - geography/assets/: historical geography asset paths retained as-is.
+- geography/legends/: provider-native and application-style map keys, archived once for all explorer layers.
 - geography-assets-sharded/: new geography assets in bounded hash buckets.
 
 ## Data sources and attribution
@@ -309,6 +310,24 @@ def main() -> int:
     collect_asset_paths(manifest_data, referenced)
     if geography_data is not None:
         collect_asset_paths(geography_data, referenced)
+
+    # Publish the complete map-legend archive as a first-class additive dataset
+    # product. Keep its stable geography paths, outside satellite sharding.
+    legend_manifest_relative = "geography/legends/manifest.json"
+    legend_manifest_path = root / legend_manifest_relative
+    if legend_manifest_path.is_file():
+        legend_data = json.loads(legend_manifest_path.read_text(encoding="utf-8"))
+        if legend_data.get("schema_version") != "3.0.0":
+            raise SystemExit("Map legend archive has an unsupported schema version")
+        if not isinstance(legend_data.get("layers"), dict) or len(legend_data["layers"]) < 15:
+            raise SystemExit("Map legend archive is incomplete; refusing to publish it")
+        referenced.add(legend_manifest_relative)
+        collect_asset_paths(legend_data, referenced)
+        print(f"Validated map legend archive: {len(legend_data['modules'])} modules · {len(legend_data['layers'])} map layers")
+    elif legend_manifest_relative in remote_file_set:
+        print("Keeping existing Hugging Face map legend archive; no new local archive was built.")
+    else:
+        raise SystemExit("Missing geography/legends/manifest.json; refusing to publish an unkeyed map catalogue.")
 
     # Classify every asset by its observation source and acquisition date.
     # Locally available assets are published into satellite/year/month folders;
