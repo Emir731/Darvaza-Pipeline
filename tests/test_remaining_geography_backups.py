@@ -8,7 +8,7 @@ from scripts.process_elevation_backups import determine_overall_status
 from scripts.process_remaining_geography_backups import (
     comparison_metrics, hillshade, vector_overlap_metrics, jrc_tile_names,
     WORLD_COVER_TO_BROAD_CLASS, IO_LULC_TO_BROAD_CLASS, landsat_ndwi,
-    rasterio_env_options
+    rasterio_env_options, water_catalogue_endpoints
 )
 
 class RemainingGeographyBackupTests(unittest.TestCase):
@@ -33,6 +33,17 @@ class RemainingGeographyBackupTests(unittest.TestCase):
             {"AWS_NO_SIGN_REQUEST": "YES"},
         )
         self.assertEqual(rasterio_env_options("https://example.org/tile.tif"), {})
+
+    def test_landsat_catalogue_uses_signed_planetary_computer_first(self):
+        endpoints = water_catalogue_endpoints("landsat-c2-l2")
+        self.assertEqual(endpoints[0][0], "Planetary Computer")
+        self.assertTrue(endpoints[0][2])
+        self.assertEqual(endpoints[1][0], "Earth Search")
+
+    def test_sentinel2_keeps_public_earth_search_first(self):
+        endpoints = water_catalogue_endpoints("sentinel-2-l2a")
+        self.assertEqual(endpoints[0][0], "Earth Search")
+        self.assertFalse(endpoints[0][2])
 
     def test_hillshade_is_bounded(self):
         y, x = np.mgrid[0:8, 0:8]
