@@ -92,9 +92,38 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Build season-matched MODIS vegetation reference samples
+        continue-on-error: true
         run: |
           mkdir -p data-source/geography/assets
-          python scripts/build_modis_vegetation_samples.py data-source/geography/assets/modis-vegetation-samples.json
+          output="data-source/geography/assets/modis-vegetation-samples.json"
+          if python scripts/build_modis_vegetation_samples.py "$output"; then
+            echo "MODIS seasonal reference samples passed retrieval and quality checks."
+          else
+            status=$?
+            python - "$output" "$status" <<'PY'
+          import json, sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          payload = {
+              "schema_version": "1.0.0",
+              "product": "MOD13Q1",
+              "provider": "NASA LP DAAC / ORNL DAAC TESViS",
+              "status": "unavailable",
+              "retrieved_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+              "error": "The ORNL MODIS service did not return a complete, quality-approved sample set during this run.",
+              "process_exit_code": int(sys.argv[2]),
+              "sites": [],
+              "limitations": [
+                  "No MODIS seasonal reference samples were generated in this run.",
+                  "This ancillary five-city reference is not used as a substitute for the national NDVI raster or as proof of desertification.",
+                  "Retry the reference retrieval when the upstream ORNL service is available."
+              ]
+          }
+          path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print("MODIS reference marked explicitly unavailable; no sample values were fabricated.")
+          PY
+          fi
 
       - name: Download canonical Hugging Face dataset
         env:
