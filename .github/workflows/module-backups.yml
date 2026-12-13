@@ -59,18 +59,16 @@ jobs:
       - name: Compile all new processors
         continue-on-error: true
         id: compile
-        continue-on-error: true
         run: python -m compileall -q scripts tests
       - name: Lint every Actions workflow
-        id: actionlint
         continue-on-error: true
+        id: actionlint
         uses: docker://rhysd/actionlint:1.7.12
         with:
           args: -color
       - name: Run unit tests
         continue-on-error: true
         id: unit-tests
-        continue-on-error: true
         run: python -m unittest discover -s tests -v
       - name: Set checkpoint cache date
         continue-on-error: true
@@ -79,7 +77,6 @@ jobs:
       - name: Fetch and revalidate Copernicus NASADEM and ALOS elevation sources
         continue-on-error: true
         id: process-elevation
-        continue-on-error: true
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           DATA_REPO: data-source
@@ -326,7 +323,6 @@ jobs:
       - name: Validate every output COG and module-level QA report
         continue-on-error: true
         id: validate-modules
-        continue-on-error: true
         run: python scripts/validate_module_backups.py
       - name: Publish validated national module products to canonical Hugging Face dataset
         continue-on-error: true
@@ -373,13 +369,11 @@ jobs:
       - name: Record published QA summary
         continue-on-error: true
         if: always()
-        continue-on-error: true
         run: |
           echo "## 12-module backup QA publication" >> "$GITHUB_STEP_SUMMARY"
           cat build/module-backups/module-backup-qa.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Final workflow result and retry report
-        continue-on-error: true
         if: always()
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -402,6 +396,17 @@ jobs:
           keys = ["COMPILE","ACTIONLINT","UNIT_TESTS","ELEVATION","CLIMATE","TEMPERATURE","CHANGE","SENTINEL2","LANDSAT","SENTINEL1","REMAINING","MODULE_QA"]
           rows = {key.lower(): os.environ.get(key, "not-run") for key in keys}
           failures = {k:v for k,v in rows.items() if v not in ("success", "skipped")}
+          remaining_path = Path("build/module-backups/remaining-modules-summary.json")
+          if remaining_path.is_file():
+              try:
+                  remaining = json.loads(remaining_path.read_text(encoding="utf-8"))
+                  for module_id, status in remaining.get("modules", {}).items():
+                      if status != "processed_review_pending":
+                          failures[f"remaining:{module_id}"] = status
+                  for module_id, message in remaining.get("failures", {}).items():
+                      failures[f"remaining:{module_id}"] = message
+              except Exception as exc:
+                  failures["remaining:summary"] = f"unreadable: {type(exc).__name__}: {exc}"
           report = {
               "schema_version": "1.0.0",
               "workflow": "single-module-orchestrator",
