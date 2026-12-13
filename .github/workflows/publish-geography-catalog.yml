@@ -1,5 +1,6 @@
 name: Publish national geography catalogue
 # This workflow publishes the validated national catalogue and generated assets to Hugging Face.
+# Provider legends are built once on push/manual refresh; scheduled and upstream runs reuse the archive.
 
 on:
   push:
