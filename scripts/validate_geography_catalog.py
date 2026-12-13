@@ -72,6 +72,24 @@ def validate_modis_samples(path: Path) -> dict:
 # The central Darvaza-Data catalogue and source registry are checked as one versioned contract.
 def validate(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
+    publication = data.get("latest_publication")
+    if publication is not None:
+        required_publication_fields = {
+            "published_at", "dataset", "dataset_revision", "pipeline_run_id",
+            "pipeline_commit", "module_reports", "scientific_status_note",
+        }
+        missing_publication_fields = required_publication_fields - set(publication)
+        if missing_publication_fields:
+            raise ValueError(
+                "latest_publication is missing provenance fields: "
+                + ", ".join(sorted(missing_publication_fields))
+            )
+        if publication.get("dataset") != "drake31/darvaza-watch-data":
+            raise ValueError("latest_publication points to an unexpected dataset")
+        if not str(publication.get("published_at", "")).startswith("2026-"):
+            raise ValueError("latest_publication must include a dated UTC publication timestamp")
+        if not isinstance(publication.get("pipeline_run_id"), int):
+            raise ValueError("latest_publication pipeline_run_id must be an integer")
     if data.get("schema_version") != "1.0.0":
         raise ValueError("schema_version must be 1.0.0")
     modules = data.get("modules")
