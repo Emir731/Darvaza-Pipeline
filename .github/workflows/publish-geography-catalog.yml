@@ -119,8 +119,14 @@ jobs:
             if curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
               "https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/legends/manifest.json?download=true" \
               -o central-data/geography/legends/manifest.json; then
-              rebuild=false
-              echo "Reusing the existing Hugging Face legend archive; no provider legend endpoints will be contacted."
+              current="$(python central-data/scripts/build-provider-legend-cache.py --catalog central-data/geography/catalog.json --fingerprint-only)"
+              previous="$(python -c 'import json; print(json.load(open("central-data/geography/legends/manifest.json", encoding="utf-8")).get("source_fingerprint", ""))')"
+              if [[ -n "$current" && "$current" == "$previous" ]]; then
+                rebuild=false
+                echo "Reusing the source-matched Hugging Face legend archive; no provider legend endpoints will be contacted."
+              else
+                echo "Legend source configuration changed; rebuilding the archive."
+              fi
             fi
           fi
           if [[ "$rebuild" == "true" ]]; then
@@ -136,6 +142,7 @@ jobs:
           assert data.get("schema_version") == "3.0.0"
           assert len(data.get("modules", {})) == 12, "Expected all 12 geography modules"
           assert len(data.get("layers", {})) >= 15, "Expected every active map layer"
+          assert data.get("source_fingerprint"), "Legend archive has no source fingerprint"
           if data.get("dataset") != "drake31/darvaza-watch-data":
               raise SystemExit("Legend archive points at an unexpected dataset")
           print(f"Verified {len(data['modules'])} modules and {len(data['layers'])} map-layer legends.")
