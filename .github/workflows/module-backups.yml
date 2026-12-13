@@ -68,12 +68,26 @@ jobs:
           OUTPUT_DIR: build/module-backups/topography-dem
         run: |
           python - <<'PY'
-          import os, shutil, subprocess
+          import os, shutil, subprocess, hashlib, json
           from pathlib import Path
           from huggingface_hub import hf_hub_download
           out = Path(os.environ["OUTPUT_DIR"])
           out.mkdir(parents=True, exist_ok=True)
-          names = ["cop-dem-glo-30-primary.tif", "nasadem.tif", "alos-dem.tif", "report.json"]
+          names = ["cop-dem-glo-30-primary.tif", "nasadem.tif", "alos-dem.tif", "report.json", "checkpoint.json"]
+          inputs = ["scripts/process_elevation_backups.py", "requirements.txt", "data-source/geography/assets/turkmenistan-adm0.geojson"]
+          digest = hashlib.sha256()
+          for name in inputs:
+              path = Path(name)
+              digest.update(name.encode("utf-8"))
+              digest.update(path.read_bytes())
+          fingerprint = digest.hexdigest()
+          def passed(row):
+              return (
+                  row.get("status") == "downloaded_and_processed"
+                  and bool(row.get("used_items"))
+                  and row.get("coverage_fraction", 0) >= 0.90
+                  and row.get("valid_pixels", 0) >= 10000
+              )
           try:
               for name in names:
                   src = hf_hub_download(
@@ -83,23 +97,34 @@ jobs:
                       token=os.environ.get("HF_TOKEN") or None,
                   )
                   shutil.copy2(src, out / name)
-              import json
               report = json.loads((out / "report.json").read_text(encoding="utf-8"))
-              def passed(row):
-                  return (
-                      row.get("status") == "downloaded_and_processed"
-                      and bool(row.get("used_items"))
-                      and row.get("coverage_fraction", 0) >= 0.90
-                      and row.get("valid_pixels", 0) >= 10000
-                  )
+              checkpoint = json.loads((out / "checkpoint.json").read_text(encoding="utf-8"))
+              if checkpoint.get("fingerprint") != fingerprint:
+                  raise RuntimeError("Elevation processor or its inputs changed; cached products must be rebuilt")
               if not passed(report.get("primary", {})) or len(report.get("backups", [])) < 2 or not all(passed(x) for x in report["backups"]):
                   raise RuntimeError("Stored elevation report does not prove real primary and both backup tile ingestions")
-              print("Fetched Copernicus, NASADEM and ALOS rasters with a source-ingestion-verified report.")
+              for name in names[:3]:
+                  if not (out / name).is_file() or (out / name).stat().st_size < 1000:
+                      raise RuntimeError(f"Stored elevation raster is missing or too small: {name}")
+              print("Reused Copernicus, NASADEM and ALOS products: source QA and processor fingerprint both match.")
           except Exception as exc:
-              print(f"Stored elevation products failed source-ingestion QA ({type(exc).__name__}: {exc}); rebuilding all three from source STAC.")
+              print(f"Stored elevation checkpoint invalid ({type(exc).__name__}: {exc}); rebuilding all three from source STAC.")
               for name in names:
                   (out / name).unlink(missing_ok=True)
               subprocess.run(["python", "scripts/process_elevation_backups.py"], check=True, env=os.environ.copy())
+              report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+              if not passed(report.get("primary", {})) or len(report.get("backups", [])) < 2 or not all(passed(x) for x in report["backups"]):
+                  raise RuntimeError("Fresh elevation processing did not pass primary and both backup ingestion gates")
+              for name in names[:3]:
+                  if not (out / name).is_file() or (out / name).stat().st_size < 1000:
+                      raise RuntimeError(f"Fresh elevation raster is missing or too small: {name}")
+              (out / "checkpoint.json").write_text(json.dumps({
+                  "schema_version": "1.0.0",
+                  "fingerprint": fingerprint,
+                  "inputs": inputs,
+                  "generated_at": report.get("generated_at"),
+                  "status": "source_ingestion_verified"
+              }, indent=2) + "\\n", encoding="utf-8")
           PY
       - name: Restore climate processing checkpoint
         id: restore-climate
@@ -280,7 +305,7 @@ jobs:
                       repo_id="drake31/darvaza-watch-data",
                       repo_type="dataset",
                       commit_message="data: publish source-verified national elevation COGs",
-                      allow_patterns=["*.tif", "report.json"],
+                      allow_patterns=["*.tif", "report.json", "checkpoint.json"],
                   )
                   # Upload the remaining module outputs without duplicating
                   # the working elevation input directory.
