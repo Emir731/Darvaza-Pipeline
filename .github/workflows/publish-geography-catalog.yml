@@ -8,6 +8,7 @@ on:
       - "scripts/validate_geography_catalog.py"
       - "scripts/validate_source_registry.py"
       - "scripts/refresh_geography_catalog.py"
+      - "scripts/sync_huggingface_dataset.py"
       - ".github/workflows/publish-geography-catalog.yml"
   # Run after the satellite publisher finishes so both workflows never race
   # while writing the shared Hugging Face dataset.
@@ -42,7 +43,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install publisher dependency
-        run: python -m pip install "huggingface_hub>=0.26" "requests>=2.31" "shapely>=2.0,<3"
+        run: python -m pip install "huggingface_hub>=0.26" "requests>=2.31" "shapely>=2.0,<3" "Pillow>=10.0"
       - name: Check out public central data repository
         uses: actions/checkout@v4
         with:
@@ -109,6 +110,33 @@ jobs:
         run: python scripts/refresh_geography_catalog.py central-data/geography/catalog.json
       - name: Validate geography catalogue
         run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
+      - name: Download and validate every explorer map legend once
+        run: |
+          python central-data/scripts/build-provider-legend-cache.py \
+            --catalog central-data/geography/catalog.json \
+            --output-dir central-data/geography/legends
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("central-data/geography/legends/manifest.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          assert data.get("schema_version") == "3.0.0"
+          assert len(data.get("modules", {})) == 12, "Expected all 12 geography modules"
+          assert len(data.get("layers", {})) >= 15, "Expected every active map layer"
+          missing = []
+          for layer_id, item in data["layers"].items():
+              legend = item.get("legend", {})
+              image = legend.get("image_path")
+              if image and not Path("central-data", image).is_file():
+                  missing.append(f"{layer_id}: {image}")
+              for entry in legend.get("entries", []):
+                  image = entry.get("image_path")
+                  if image and not Path("central-data", image).is_file():
+                      missing.append(f"{layer_id}: {image}")
+          if missing:
+              raise SystemExit("Missing archived legend assets: " + "; ".join(missing))
+          print(f"Verified {len(data['modules'])} modules and {len(data['layers'])} map-layer legends.")
+          PY
       - name: Publish catalogue and referenced geography assets to Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
