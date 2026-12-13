@@ -89,16 +89,16 @@ def summarize_subset(payload):
             "valid_pixel_count":len(values),"good_qa_pixel_count":good_qa_count,
             "total_pixel_count":len(ndvi),"quality_rule":quality_rule}
 
-def get_json(session,path,params,retries=4):
+def get_json(session,path,params,retries=5):
     last=None
     for attempt in range(retries):
         try:
-            response=session.get(f"{API}/{path}",params=params,timeout=(15,60))
+            response=session.get(f"{API}/{path}",params=params,timeout=(30,90))
             response.raise_for_status()
             return response.json()
         except (requests.RequestException,ValueError) as exc:
             last=exc
-            if attempt+1<retries: time.sleep(min(2**attempt,8))
+            if attempt+1<retries: time.sleep(min(2**(attempt+1),16))
     raise RuntimeError(f"ORNL MODIS API failed for {path}: {last}")
 
 def build(session=None):
