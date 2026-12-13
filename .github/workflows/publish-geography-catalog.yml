@@ -7,6 +7,8 @@ on:
     paths:
       - "scripts/validate_geography_catalog.py"
       - "scripts/validate_source_registry.py"
+      - "scripts/refresh_geography_catalog.py"
+      - ".github/workflows/publish-geography-catalog.yml"
   # Run after the satellite publisher finishes so both workflows never race
   # while writing the shared Hugging Face dataset.
   workflow_run:
@@ -103,6 +105,8 @@ jobs:
         if: steps.refresh.outputs.modis == 'true'
         continue-on-error: true
         run: python scripts/build_modis_vegetation_samples.py central-data/geography/assets/modis-vegetation-samples.json
+      - name: Refresh catalogue generation timestamp
+        run: python scripts/refresh_geography_catalog.py central-data/geography/catalog.json
       - name: Validate geography catalogue
         run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
       - name: Publish catalogue and referenced geography assets to Hugging Face
