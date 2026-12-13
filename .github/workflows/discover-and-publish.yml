@@ -15,6 +15,7 @@ on:
       - "scripts/merge_processing.py"
       - "scripts/sync_huggingface_dataset.py"
       - "requirements.txt"
+      - ".github/workflows/discover-and-publish.yml"
   workflow_dispatch:
     inputs:
       days_back:
