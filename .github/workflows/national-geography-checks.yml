@@ -1,16 +1,9 @@
 name: National geography pipeline checks
 
 on:
-  push:
-    branches: [main, 'feature/**']
-  pull_request:
-    branches: [main]
-    paths:
-      - "scripts/**"
-      - "tests/**"
-      - "geography/**"
-      - ".github/workflows/**"
-      - "requirements.txt"
+  # The resilient module orchestrator now runs syntax, actionlint and unit tests
+  # together with processing; keep this legacy check manually runnable only.
+  workflow_dispatch:
 
 permissions:
   contents: read
