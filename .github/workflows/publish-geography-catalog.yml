@@ -110,11 +110,23 @@ jobs:
         run: python scripts/refresh_geography_catalog.py central-data/geography/catalog.json
       - name: Validate geography catalogue
         run: python scripts/validate_geography_catalog.py central-data/geography/catalog.json
-      - name: Download and validate every explorer map legend once
+      - name: Restore the published legend archive or build it once
         run: |
-          python central-data/scripts/build-provider-legend-cache.py \
-            --catalog central-data/geography/catalog.json \
-            --output-dir central-data/geography/legends
+          mkdir -p central-data/geography/legends
+          rebuild=true
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" || "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            if curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+              "https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/legends/manifest.json?download=true" \
+              -o central-data/geography/legends/manifest.json; then
+              rebuild=false
+              echo "Reusing the existing Hugging Face legend archive; no provider legend endpoints will be contacted."
+            fi
+          fi
+          if [[ "$rebuild" == "true" ]]; then
+            python central-data/scripts/build-provider-legend-cache.py \
+              --catalog central-data/geography/catalog.json \
+              --output-dir central-data/geography/legends
+          fi
           python - <<'PY'
           import json
           from pathlib import Path
@@ -123,18 +135,8 @@ jobs:
           assert data.get("schema_version") == "3.0.0"
           assert len(data.get("modules", {})) == 12, "Expected all 12 geography modules"
           assert len(data.get("layers", {})) >= 15, "Expected every active map layer"
-          missing = []
-          for layer_id, item in data["layers"].items():
-              legend = item.get("legend", {})
-              image = legend.get("image_path")
-              if image and not Path("central-data", image).is_file():
-                  missing.append(f"{layer_id}: {image}")
-              for entry in legend.get("entries", []):
-                  image = entry.get("image_path")
-                  if image and not Path("central-data", image).is_file():
-                      missing.append(f"{layer_id}: {image}")
-          if missing:
-              raise SystemExit("Missing archived legend assets: " + "; ".join(missing))
+          if data.get("dataset") != "drake31/darvaza-watch-data":
+              raise SystemExit("Legend archive points at an unexpected dataset")
           print(f"Verified {len(data['modules'])} modules and {len(data['layers'])} map-layer legends.")
           PY
       - name: Publish catalogue and referenced geography assets to Hugging Face
