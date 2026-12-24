@@ -14,6 +14,7 @@ from shapely.ops import unary_union
 
 BOUNDARY=Path(os.getenv("DATA_REPO","data-source"))/"geography/assets/turkmenistan-adm0.geojson"
 OUT=Path(os.getenv("CHANGE_OUTPUT","build/module-backups/change-detection"))
+MAX_SCENES_PER_PLATFORM=max(1,min(int(os.getenv("MAX_SCENES_PER_PLATFORM","16")),1000))
 DESERTIFICATION_OUT=Path(os.getenv("DESERTIFICATION_OUTPUT",str(OUT.parent/"desertification")))
 CATALOG="https://planetarycomputer.microsoft.com/api/stac/v1"
 def item_date(item):
@@ -52,7 +53,7 @@ def main():
   key=(kind,item_date(it).strftime("%Y-%m"),tile_key)
   if key in seen: continue
   seen.add(key); selected.append((it,kind))
-  if sum(k=="terra" for _,k in selected)>=16 and sum(k=="aqua" for _,k in selected)>=16: break
+  if sum(k=="terra" for _,k in selected)>=MAX_SCENES_PER_PLATFORM and sum(k=="aqua" for _,k in selected)>=MAX_SCENES_PER_PLATFORM: break
  results=[]; arrays={}
  for item,kind in selected:
   try:
