@@ -93,6 +93,76 @@ def main():
     s2 = load(ROOT / "darvaza/sentinel2/sentinel2-report.json")
     s1 = load(ROOT / "darvaza/sentinel1/sentinel1-rtc-report.json")
     landsat = load(ROOT / "darvaza/landsat/processing-report.json")
+
+    # The Darvaza-specific surface-moisture stream is ERA5-Land reanalysis.
+    # It is regional context (~9 km), never a crater-scale satellite observation.
+    moisture = load(ROOT / "darvaza/surface-moisture/report.json")
+    moisture_coverage = moisture.get("coverage", {})
+    moisture_variables = moisture_coverage.get("variables", {})
+    moisture_ok = (
+        moisture.get("status") == "processed_review_pending"
+        and moisture.get("module_id") == "darvaza-surface-moisture"
+        and moisture_coverage.get("hour_count", 0) >= 100
+        and len(moisture_variables) == 4
+        and all(x.get("valid_hour_count", 0) >= 100 for x in moisture_variables.values())
+        and all(x in moisture.get("outputs", []) for x in (
+            "era5-land-soil-moisture-hourly.json",
+            "era5-land-soil-moisture-hourly.csv",
+        ))
+    )
+    if not moisture_ok:
+        unresolved.append("darvaza-surface-moisture: ERA5-Land source/time-series QA failed")
+
+    canonical_manifest_path = Path("build/manifest.json")
+    canonical_manifest = {}
+    if canonical_manifest_path.is_file():
+        canonical_manifest = load(canonical_manifest_path)
+    else:
+        unresolved.append("darvaza: canonical Hugging Face manifest unavailable for active-fire and crater-morphology QA")
+    time_series = canonical_manifest.get("time_series", {})
+    fire = time_series.get("thermal_activity", {})
+    crater_morphology = time_series.get("crater_segmentation", {})
+    fire_ok = (
+        fire.get("status") in {"no_detections_in_queried_period", "detections_available_exploratory"}
+        and fire.get("input_csv_files", 0) > 0
+    )
+    morphology_ok = (
+        crater_morphology.get("status") == "exploratory_candidates_not_verified"
+        and crater_morphology.get("scenes_processed", 0) > 0
+        and bool(crater_morphology.get("candidate_scenes"))
+    )
+    surface_temperature_ok = temp.get("processed_scene_count", 0) > 0
+    vegetation_ndvi_ok = s2.get("processed_count", 0) > 0 or change.get("processed_composites", 0) > 0
+    surface_reflectance_ok = (
+        s2.get("processed_count", 0) > 0
+        or any(any(k in x.get("products", {}) for k in ("ndvi", "ndmi", "mndwi"))
+               for x in landsat.get("results", []))
+    )
+    radar_ok = s1.get("processed_count", 0) > 0 and any(
+        bool(x.get("products")) for x in s1.get("results", [])
+    )
+    land_cover_ok = (
+        any(x.get("role") == "primary" and x.get("status") == "downloaded_processed" for x in land_sources)
+        and any(x.get("role") == "backup" and x.get("status") == "downloaded_processed" for x in land_sources)
+    )
+    terrain_ok = elevation_primary_ok and len(backups) >= 2 and all(
+        x.get("status") == "downloaded_and_processed" for x in backups
+    )
+    darvaza_submodules = {
+        "surface-temperature": {"status": "processed_review_pending" if surface_temperature_ok else "unresolved", "source": "MODIS Terra/Aqua LST", "report": "temperature/report.json"},
+        "active-fire": {"status": "processed_review_pending" if fire_ok else "unresolved", "source": "NASA FIRMS VIIRS/MODIS", "manifest_field": "time_series.thermal_activity"},
+        "vegetation-ndvi": {"status": "processed_review_pending" if vegetation_ndvi_ok else "unresolved", "source": "Sentinel-2 L2A or MODIS Terra/Aqua", "report": "darvaza/sentinel2/sentinel2-report.json"},
+        "surface-moisture": {"status": "processed_review_pending" if moisture_ok else "unresolved", "source": "ECMWF ERA5-Land via Open-Meteo", "report": "darvaza/surface-moisture/report.json"},
+        "surface-reflectance": {"status": "processed_review_pending" if surface_reflectance_ok else "unresolved", "source": "Sentinel-2 L2A / Landsat C2 L2", "report": "darvaza/landsat/processing-report.json"},
+        "radar-backscatter": {"status": "processed_review_pending" if radar_ok else "unresolved", "source": "Sentinel-1 RTC", "report": "darvaza/sentinel1/sentinel1-rtc-report.json"},
+        "land-cover": {"status": "processed_review_pending" if land_cover_ok else "unresolved", "source": "ESA WorldCover / IO LULC", "report": "land-cover/report.json"},
+        "terrain-elevation": {"status": "processed_review_pending" if terrain_ok else "unresolved", "source": "Copernicus DEM / NASADEM / ALOS", "report": "topography-dem/report.json"},
+        "crater-morphology": {"status": "exploratory_candidates_not_verified" if morphology_ok else "unresolved", "source": "Sentinel-2 L2A candidate segmentation", "manifest_field": "time_series.crater_segmentation"},
+    }
+    for module_id, row in darvaza_submodules.items():
+        if row["status"] in {"unresolved"}:
+            unresolved.append(f"darvaza:{module_id}: source-to-publication evidence missing or QA failed")
+
     if not (s2["processed_count"] > 0 and s1["processed_count"] > 0 and landsat["processed_count"] > 0):
         unresolved.append("darvaza: one or more sensor products have no processed scenes")
     for x in s2.get("results", []):
@@ -193,6 +263,8 @@ def main():
         "schema_version": "1.2.0",
         "status": status,
         "module_count": 12,
+        "darvaza_submodule_count": 9,
+        "darvaza_submodules": darvaza_submodules,
         "modules": {
             "topography": {"status": "processed_review_pending" if topo_primary.get("status") == "processed" else "unresolved", "dem_sources": len(topography.get("dem_sources", [])), "report": "topography/report.json"},
             "desertification": {"status": desertification["status"], "composites": desertification["processed_composites"], "comparison_pairs": len(desertification.get("same_tile_comparisons", [])), "report": "desertification/report.json"},
@@ -222,7 +294,9 @@ def main():
             "DEM products may use different vertical datums and DSM/DTM semantics; pairwise differences are not ground-truth accuracy.",
             "Geology fault compilations have different scales and source lineage; missing mapped traces do not prove absence of faults.",
             "JRC monthly surface-water classification is not a groundwater-depth or long-term occurrence substitute.",
-            "All successful processing remains review-pending; no ground-truth accuracy claim is made."
+            "All successful processing remains review-pending; no ground-truth accuracy claim is made.",
+            "ERA5-Land soil moisture is approximately 9 km regional reanalysis context, not a crater-scale or direct satellite measurement.",
+            "Darvaza submodule status requires source-specific reports or canonical manifest evidence; UI presence alone is insufficient."
         ]
     }
     (ROOT / "darvaza/report.json").write_text(json.dumps({"landsat": landsat, "sentinel1_rtc": s1, "sentinel2_l2a": s2}, indent=2, ensure_ascii=False) + "\n")
