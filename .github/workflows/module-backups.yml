@@ -349,6 +349,7 @@ jobs:
         id: validate-modules
         run: python scripts/validate_module_backups.py
       - name: Publish validated national module products to canonical Hugging Face dataset
+        id: publish-modules
         continue-on-error: true
         if: steps.validate-modules.outcome == 'success'
         env:
@@ -419,11 +420,12 @@ jobs:
           SENTINEL1: ${{ steps.process-sentinel1.outcome || 'not-run' }}
           REMAINING: ${{ steps.process-remaining.outcome || 'not-run' }}
           MODULE_QA: ${{ steps.validate-modules.outcome || 'not-run' }}
+          PUBLISH: ${{ steps.publish-modules.outcome || 'not-run' }}
         run: |
           python - <<'PY'
           import json, os
           from pathlib import Path
-          keys = ["PIPELINE_CHECKOUT","BOUNDARY_CHECKOUT","PYTHON_SETUP","DEPENDENCIES","CHECKPOINT_DATE","CREDENTIALS","COMPILE","ACTIONLINT","UNIT_TESTS","ELEVATION","CLIMATE","TEMPERATURE","CHANGE","SENTINEL2","LANDSAT","SENTINEL1","REMAINING","MODULE_QA"]
+          keys = ["PIPELINE_CHECKOUT","BOUNDARY_CHECKOUT","PYTHON_SETUP","DEPENDENCIES","CHECKPOINT_DATE","CREDENTIALS","COMPILE","ACTIONLINT","UNIT_TESTS","ELEVATION","CLIMATE","TEMPERATURE","CHANGE","SENTINEL2","LANDSAT","SENTINEL1","REMAINING","MODULE_QA","PUBLISH"]
           rows = {key.lower(): os.environ.get(key, "not-run") for key in keys}
           failures = {k:v for k,v in rows.items() if v not in ("success", "skipped")}
           remaining_path = Path("build/module-backups/remaining-modules-summary.json")
@@ -460,22 +462,18 @@ jobs:
               f.write("\n")
               f.write("Only failed or changed-input steps should be retried; successful checkpoints are retained.\n")
           print(json.dumps(report, indent=2))
-          try:
-              from huggingface_hub import HfApi
-              token = os.environ.get("HF_TOKEN")
-              if token:
-                  HfApi(token=token).upload_file(
-                      path_or_fileobj="build/module-backups/workflow-run-status.json",
-                      path_in_repo=f"geography/backups/diagnostics/workflow-runs/{os.environ.get('GITHUB_RUN_ID','unknown')}.json",
-                      repo_id="drake31/darvaza-watch-data",
-                      repo_type="dataset",
-                      commit_message="diagnostics: record resilient module workflow result",
-                  )
-                  print("Persisted workflow status report to the canonical dataset.")
-              else:
-                  print("HF_TOKEN unavailable; workflow status remains in GitHub Actions summary/artifacts.")
-          except Exception as exc:
-              print(f"Could not persist workflow status to Hugging Face: {type(exc).__name__}: {exc}")
+          from huggingface_hub import HfApi
+          token = os.environ.get("HF_TOKEN")
+          if not token:
+              raise SystemExit("HF_TOKEN is required: module publication and its run diagnostics must be verifiable.")
+          HfApi(token=token).upload_file(
+              path_or_fileobj="build/module-backups/workflow-run-status.json",
+              path_in_repo=f"geography/backups/diagnostics/workflow-runs/{os.environ.get('GITHUB_RUN_ID','unknown')}.json",
+              repo_id="drake31/darvaza-watch-data",
+              repo_type="dataset",
+              commit_message="diagnostics: record resilient module workflow result",
+          )
+          print("Persisted workflow status report to the canonical dataset.")
           if failures:
               raise SystemExit("One or more checks/processors failed; all independent steps were allowed to finish. See the table above.")
           PY
