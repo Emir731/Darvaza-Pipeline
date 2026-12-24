@@ -14,7 +14,7 @@ A full historical satellite catalogue backfill is triggered by a `[full-archive]
 |---|---|---|
 | Landsat 4-9 Collection 2 Level-2 | AOI-clipped NDVI, NDMI and MNDWI previews/COGs; surface-temperature previews/COGs where ST assets are available; exploratory before/after screening | QA_PIXEL bits 0-5 are masked. Landsat 8/9 use ST_B10; Landsat 4-7 use ST_B6. Surface temperature is not flame or crater-core temperature. |
 | Sentinel-1 RTC | AOI-clipped VV and VH backscatter in dB, VH–VV ratio, previews and COGs | Input is already radiometric terrain corrected upstream by Planetary Computer. Local products are exploratory, not independent geological validation. |
-| Sentinel-2 L2A | Candidate segmentation masks, consensus previews, GeoJSON candidate outlines and sensitivity/validation records | Candidate outlines are not a verified crater rim or validated area. |
+| Sentinel-2 L2A | B04 red and B08 NIR surface-reflectance COGs, NDVI COGs, candidate segmentation masks, consensus previews and GeoJSON candidate outlines | Reflectance is scaled by 0.0001; candidates are not a verified crater rim or validated area. |
 | Sentinel-1 GRD | Catalogue observations and acquisition metadata | Raw GRD download, calibration, speckle filtering and terrain correction are not performed by this pipeline. |
 | VIIRS / MODIS FIRMS | Active-fire/hotspot detection CSV records; up to 90 available days per full-archive pass | Point detections are not calibrated thermal rasters or crater-temperature estimates. Older periods need separate rate-limited batches. |
 | National geography | Published 12-module catalogue and referenced geography assets | Each layer carries provider, resolution, temporal coverage, licence and scientific limitations. |

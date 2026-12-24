@@ -133,11 +133,14 @@ def main():
     )
     surface_temperature_ok = temp.get("processed_scene_count", 0) > 0
     vegetation_ndvi_ok = s2.get("processed_count", 0) > 0 or change.get("processed_composites", 0) > 0
-    surface_reflectance_ok = (
-        s2.get("processed_count", 0) > 0
-        or any(any(k in x.get("products", {}) for k in ("ndvi", "ndmi", "mndwi"))
-               for x in landsat.get("results", []))
-    )
+    surface_reflectance_rows = [
+        x.get("surface_reflectance", {}) for x in s2.get("results", [])
+        if x.get("surface_reflectance")
+    ]
+    surface_reflectance_ok = bool(surface_reflectance_rows)
+    for row in surface_reflectance_rows:
+        for key in ("B04_red_cog", "B08_nir_cog"):
+            cog(ROOT / "darvaza/sentinel2" / row[key])
     radar_ok = s1.get("processed_count", 0) > 0 and any(
         bool(x.get("products")) for x in s1.get("results", [])
     )

@@ -50,8 +50,18 @@ def main():
    date=item.datetime.date().isoformat(); stem=item.id.replace("/","_")
    out=OUT/f"{stem}_ndvi.tif"
    write_cog(ndvi,nt,nc,out,{"source":"Sentinel-2 L2A","collection":"sentinel-2-l2a","scene_id":item.id,"acquired":date,"product":"NDVI","units":"unitless","bands":"B08,B04","qa":"SCL classes 4 and 5 only; cloud/shadow/cirrus/snow/water excluded","cloud_cover_pct":str(item.properties.get("eo:cloud_cover")),"scientific_status":"exploratory_not_independently_validated"})
+   # Preserve actual Level-2A surface-reflectance bands, not only derived indices.
+   red_sr=np.full(redv.shape,np.nan,dtype=np.float32)
+   nir_sr=np.full(nirv.shape,np.nan,dtype=np.float32)
+   red_sr[valid]=redv[valid]/10000.0
+   nir_sr[valid]=nirv[valid]/10000.0
+   red_sr_out=OUT/f"{stem}_B04_surface_reflectance.tif"
+   nir_sr_out=OUT/f"{stem}_B08_surface_reflectance.tif"
+   common_tags={"source":"Sentinel-2 L2A","collection":"sentinel-2-l2a","scene_id":item.id,"acquired":date,"units":"surface_reflectance_fraction","scale_factor":"0.0001","qa":"SCL classes 4 and 5 only","scientific_status":"exploratory_not_independently_validated"}
+   write_cog(red_sr,nt,nc,red_sr_out,{**common_tags,"product":"B04_RED_SURFACE_REFLECTANCE"})
+   write_cog(nir_sr,nt,nc,nir_sr_out,{**common_tags,"product":"B08_NIR_SURFACE_REFLECTANCE"})
    v=ndvi[valid]
-   results.append({"scene_id":item.id,"date":date,"platform":item.properties.get("platform"),"cloud_cover_pct":item.properties.get("eo:cloud_cover"),"native_resolution_m":10,"crs":nc.to_string(),"valid_pixels":int(valid.sum()),"valid_fraction":round(float(valid.mean()),4),"median_ndvi":round(float(np.median(v)),4),"p10_ndvi":round(float(np.percentile(v,10)),4),"p90_ndvi":round(float(np.percentile(v,90)),4),"cog":str(out.relative_to(OUT))})
+   results.append({"scene_id":item.id,"date":date,"platform":item.properties.get("platform"),"cloud_cover_pct":item.properties.get("eo:cloud_cover"),"native_resolution_m":10,"crs":nc.to_string(),"valid_pixels":int(valid.sum()),"valid_fraction":round(float(valid.mean()),4),"median_ndvi":round(float(np.median(v)),4),"p10_ndvi":round(float(np.percentile(v,10)),4),"p90_ndvi":round(float(np.percentile(v,90)),4),"cog":str(out.relative_to(OUT)),"surface_reflectance":{"B04_red_cog":str(red_sr_out.relative_to(OUT)),"B08_nir_cog":str(nir_sr_out.relative_to(OUT)),"valid_pixels":int(valid.sum()),"scale_factor":0.0001}})
   except Exception as e:
    failures.append({"scene_id":item.id,"error":f"{type(e).__name__}: {str(e)[:240]}"})
    print(f"SKIP {item.id}: {type(e).__name__}: {e}")
