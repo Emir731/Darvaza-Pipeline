@@ -2,6 +2,17 @@ name: Process and publish climate temperature change and Darvaza backups
 
 on:
   workflow_dispatch:
+    inputs:
+      days_back:
+        description: Historical archive lookback in days
+        required: false
+        type: number
+        default: 20000
+      max_scenes:
+        description: Maximum scenes per source processor
+        required: false
+        type: number
+        default: 1000
   schedule:
     - cron: "17 5 5 * *"
   push:
@@ -183,8 +194,8 @@ jobs:
         if: steps.restore-temperature.outputs.cache-hit != 'true'
         env:
           DATA_REPO: data-source
-          DAYS_BACK: "730"
-          MAX_SCENES_PER_PLATFORM: "12"
+          DAYS_BACK: "${{ (github.event_name == 'workflow_dispatch' && inputs.days_back) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '730' }}"
+          MAX_SCENES_PER_PLATFORM: "${{ inputs.max_scenes || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '1000') || '12' }}"
           TEMPERATURE_OUTPUT: build/module-backups/temperature
         run: python scripts/process_temperature_backups.py
       - name: Save temperature processing checkpoint
@@ -235,7 +246,7 @@ jobs:
         if: steps.restore-sentinel2.outputs.cache-hit != 'true'
         env:
           DAYS_BACK: "730"
-          MAX_SCENES: "20"
+          MAX_SCENES: "${{ inputs.max_scenes || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '1000') || '20' }}"
           S2_OUTPUT: build/module-backups/darvaza/sentinel2
         run: python scripts/process_sentinel2_aoi.py
       - name: Save sentinel2 processing checkpoint
@@ -258,7 +269,7 @@ jobs:
         if: steps.restore-landsat.outputs.cache-hit != 'true'
         env:
           DAYS_BACK: "730"
-          MAX_SCENES: "40"
+          MAX_SCENES: "${{ inputs.max_scenes || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '1000') || '40' }}"
           CLOUD_MAX: "40"
           PROCESSING_OUTPUT: build/module-backups/darvaza/landsat
         run: python scripts/process_landsat.py
