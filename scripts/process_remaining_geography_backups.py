@@ -591,7 +591,7 @@ def process_water_aoi(module_id,aoi,catalog):
     # the independent same-variable backup. Both use a matched December 2024
     # observation window and retain their own COGs and QA masks.
     reference_date=datetime(2024,12,15,tzinfo=timezone.utc).date()
-    start="2024-11-01"; end="2025-02-01"
+    start="2024-11-29"; end="2024-12-31"
     s2items=water_stac_items("sentinel-2-l2a",aoi,start,end,limit=500,query={"eo:cloud_cover":{"lt":70}})
     s1items=stac_items(catalog,"sentinel-1-rtc",aoi,start,end,limit=100)
     s2_candidates=[x for x in s2items if x.datetime and abs((x.datetime.date()-reference_date).days)<=16]
@@ -611,6 +611,10 @@ def process_water_aoi(module_id,aoi,catalog):
             fill=valid&~np.isfinite(s2_ndwi)
             s2_ndwi[fill]=values[fill]
             s2_rows.append({"item_id":item.id,"date":item.datetime.isoformat(),"valid_pixels":int(valid.sum()),"mosaic_pixels_added":int(fill.sum()),"cloud_cover_pct":item.properties.get("eo:cloud_cover")})
+            coverage=float(np.count_nonzero(inside & np.isfinite(s2_ndwi)) / max(1, int(inside.sum())))
+            if coverage >= 0.985:
+                print(f"WATER {module_id}: Sentinel-2 mosaic reached {coverage:.2%} valid AOI coverage after {len(s2_rows)} scenes; stopping redundant scene downloads.",flush=True)
+                break
         except Exception as exc:
             s2_failures.append({"item_id":item.id,"error":f"{type(exc).__name__}: {str(exc)[:180]}"})
     s2_valid=inside&np.isfinite(s2_ndwi)
@@ -624,7 +628,7 @@ def process_water_aoi(module_id,aoi,catalog):
             "acquisition_dates":";".join(x["date"] for x in s2_rows[:80]),
             "index":"NDWI=(B03-B08)/(B03+B08)","classification_threshold":"NDWI > 0; exploratory",
             "scl_classes":"4,5,6; cloud/shadow/snow excluded",
-            "mosaic_policy":"nearest-to-2024-12-15 scenes within 16 days; first valid pixel wins",
+            "mosaic_policy":"nearest-to-2024-12-15 scenes within 16 days; first valid pixel wins; stop after >=98.5% AOI coverage",
             "role":"primary_same_variable_optical_water_classification"
         })
 
@@ -645,6 +649,10 @@ def process_water_aoi(module_id,aoi,catalog):
             fill=valid&~np.isfinite(landsat_ndwi_mosaic)
             landsat_ndwi_mosaic[fill]=values[fill]
             landsat_rows.append({"item_id":item.id,"date":item.datetime.isoformat(),"valid_pixels":int(valid.sum()),"mosaic_pixels_added":int(fill.sum()),"cloud_cover_pct":item.properties.get("eo:cloud_cover")})
+            coverage=float(np.count_nonzero(inside & np.isfinite(landsat_ndwi_mosaic)) / max(1, int(inside.sum())))
+            if coverage >= 0.985:
+                print(f"WATER {module_id}: Landsat mosaic reached {coverage:.2%} valid AOI coverage after {len(landsat_rows)} scenes; stopping redundant scene downloads.",flush=True)
+                break
         except Exception as exc:
             landsat_failures.append({"item_id":item.id,"error":f"{type(exc).__name__}: {str(exc)[:180]}"})
     landsat_valid=inside&np.isfinite(landsat_ndwi_mosaic)
@@ -662,7 +670,7 @@ def process_water_aoi(module_id,aoi,catalog):
             "reflectance_scale":"DN * 0.0000275 - 0.2",
             "qa":"QA_PIXEL bits 0-5 masked",
             "classification_threshold":"NDWI > 0; exploratory",
-            "mosaic_policy":"nearest-to-2024-12-15 scenes within 16 days; first valid pixel wins",
+            "mosaic_policy":"nearest-to-2024-12-15 scenes within 16 days; first valid pixel wins; stop after >=98.5% AOI coverage",
             "role":"independent_same_variable_backup"
         })
         backup_rows.append({
@@ -710,7 +718,7 @@ def process_water_aoi(module_id,aoi,catalog):
     report={
         "schema_version":"1.1.0","module_id":module_id,"generated_at":NOW.isoformat(),
         "aoi_bounds":[west,south,east,north],
-        "primary":{"id":"SENTINEL2_L2A_NDWI","period":"2024-11-01/2025-02-01",
+        "primary":{"id":"SENTINEL2_L2A_NDWI","period":"2024-11-29/2024-12-31",
             "reference_date":"2024-12-15","valid_pixels":int(s2_valid.sum()),
             "water_pixels":int(np.nansum(s2_class==1)),"scene_count":len(s2_rows),
             "scene_ids":[x["item_id"] for x in s2_rows],"acquisition_dates":[x["date"] for x in s2_rows],
