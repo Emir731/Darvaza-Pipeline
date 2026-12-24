@@ -3,6 +3,9 @@
 This stage performs catalogue discovery only. It deliberately does not claim that scenes
 were downloaded, calibrated, co-registered, or analysed. Those stages remain pending until
 a separately validated raster-processing implementation is added.
+
+A commit containing [full-archive] triggers the configured historical backfill window
+(20,000 days) for supported optical, SAR, and Sentinel-2 candidate products.
 """
 from __future__ import annotations
 
