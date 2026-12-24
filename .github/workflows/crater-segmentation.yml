@@ -11,12 +11,14 @@ on:
         description: Maximum scenes for candidate segmentation
         required: false
         default: "1000"
+  schedule:
+    - cron: "23 7 * * *"
 
 permissions:
   contents: read
 
 concurrency:
-  group: darvaza-crater-segmentation-${{ github.ref }}
+  group: darvaza-hf-dataset-publish
   cancel-in-progress: false
 
 jobs:
