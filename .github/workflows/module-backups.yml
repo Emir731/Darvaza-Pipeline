@@ -195,7 +195,7 @@ jobs:
         env:
           DATA_REPO: data-source
           DAYS_BACK: "${{ (github.event_name == 'workflow_dispatch' && inputs.days_back) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '730' }}"
-          MAX_SCENES_PER_PLATFORM: "${{ inputs.max_scenes || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '1000') || '12' }}"
+          MAX_SCENES_PER_PLATFORM: "${{ inputs.max_scenes || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '1000') || '40' }}"
           TEMPERATURE_OUTPUT: build/module-backups/temperature
         run: python scripts/process_temperature_backups.py
       - name: Save temperature processing checkpoint
@@ -220,7 +220,7 @@ jobs:
         if: steps.restore-change.outputs.cache-hit != 'true'
         env:
           DATA_REPO: data-source
-          DAYS_BACK: "730"
+          DAYS_BACK: "${{ (github.event_name == 'workflow_dispatch' && inputs.days_back) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '730' }}"
           CHANGE_OUTPUT: build/module-backups/change-detection
           DESERTIFICATION_OUTPUT: build/module-backups/desertification
         run: python scripts/process_change_backups.py
@@ -245,7 +245,7 @@ jobs:
         id: process-sentinel2
         if: steps.restore-sentinel2.outputs.cache-hit != 'true'
         env:
-          DAYS_BACK: "730"
+          DAYS_BACK: "${{ (github.event_name == 'workflow_dispatch' && inputs.days_back) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '730' }}"
           MAX_SCENES: "${{ inputs.max_scenes || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '1000') || '20' }}"
           S2_OUTPUT: build/module-backups/darvaza/sentinel2
         run: python scripts/process_sentinel2_aoi.py
@@ -268,7 +268,7 @@ jobs:
         id: process-landsat
         if: steps.restore-landsat.outputs.cache-hit != 'true'
         env:
-          DAYS_BACK: "730"
+          DAYS_BACK: "${{ (github.event_name == 'workflow_dispatch' && inputs.days_back) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '730' }}"
           MAX_SCENES: "${{ inputs.max_scenes || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '1000') || '40' }}"
           CLOUD_MAX: "40"
           PROCESSING_OUTPUT: build/module-backups/darvaza/landsat
@@ -292,8 +292,8 @@ jobs:
         id: process-sentinel1
         if: steps.restore-sentinel1.outputs.cache-hit != 'true'
         env:
-          DAYS_BACK: "730"
-          MAX_SCENES: "40"
+          DAYS_BACK: "${{ (github.event_name == 'workflow_dispatch' && inputs.days_back) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '20000') || '730' }}"
+          MAX_SCENES: "${{ inputs.max_scenes || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]') && '1000') || '40' }}"
           RTC_OUTPUT: build/module-backups/darvaza/sentinel1
         run: python scripts/process_sentinel1_rtc.py
       - name: Save sentinel1 processing checkpoint
