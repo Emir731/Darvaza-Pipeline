@@ -84,7 +84,7 @@ def main() -> None:
     data_path.write_text(json.dumps({
         "source": "Open-Meteo Historical Weather API",
         "underlying_dataset": "ECMWF ERA5-Land",
-        "model": payload.get("generationtime_ms"),
+        "model": "era5_land",
         "latitude": payload.get("latitude"),
         "longitude": payload.get("longitude"),
         "elevation_m": payload.get("elevation"),
