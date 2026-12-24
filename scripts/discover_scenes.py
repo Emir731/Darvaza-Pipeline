@@ -5,7 +5,8 @@ were downloaded, calibrated, co-registered, or analysed. Those stages remain pen
 a separately validated raster-processing implementation is added.
 
 A commit containing [full-archive] triggers the configured historical backfill window
-(20,000 days) for supported optical, SAR, and Sentinel-2 candidate products.
+(up to 20,000 days) for supported optical, SAR, and Sentinel-2 candidate products.
+The scheduled run repeats discovery so newly available scenes enter the rolling feed.
 """
 from __future__ import annotations
 
