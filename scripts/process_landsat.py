@@ -141,31 +141,27 @@ def read_clip(asset, geom_wgs84):
 
 
 def select_date_spread(items):
-    """Select a temporally stratified archive sample, not just the newest scenes.
-
-    The previous newest-first cap could fill all 1,000 slots with recent scenes,
-    leaving early Landsat years invisible to the comparison engine. Keep the
-    clearest scene from each available year/month first, then use remaining
-    capacity for additional distinct acquisitions.
-    """
+    """Preserve all scenes when they fit; otherwise stratify across archive months."""
     from collections import defaultdict
 
     ordered = sorted(
-        (item for item in items if item.datetime is not None),
+        (item for item in items if getattr(item, "datetime", None) is not None),
         key=lambda item: item.datetime,
     )
+    if len(ordered) <= MAX_SCENES:
+        return list(reversed(ordered))
+
     buckets = defaultdict(list)
     for item in ordered:
         buckets[(item.datetime.year, item.datetime.month)].append(item)
 
-    # One best-QA scene per calendar month preserves long-term seasonal coverage.
     chosen = []
     selected_ids = set()
     for key in sorted(buckets):
         candidates = sorted(
             buckets[key],
             key=lambda item: (
-                float(item.properties.get("eo:cloud_cover", 100.0) or 100.0),
+                float((getattr(item, "properties", {}) or {}).get("eo:cloud_cover", 100.0) or 100.0),
                 item.datetime,
                 item.id,
             ),
@@ -176,7 +172,6 @@ def select_date_spread(items):
         if len(chosen) >= MAX_SCENES:
             break
 
-    # Fill remaining slots with evenly distributed unused acquisitions.
     remaining = [
         item for item in ordered
         if (item.id, item.datetime.isoformat()) not in selected_ids
@@ -190,8 +185,6 @@ def select_date_spread(items):
             chosen.extend(remaining[i] for i in indexes)
 
     return sorted(chosen, key=lambda item: item.datetime, reverse=True)
-
-
 def write_cog(values, valid, transform, crs, output_path: Path, scene_id: str, product: str, units: str):
     """Write a tiled Cloud Optimized GeoTIFF and verify GDAL reports COG layout."""
     raw_path = output_path.with_name(output_path.stem + "_temporary.tif")
