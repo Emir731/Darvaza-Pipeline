@@ -88,6 +88,27 @@ def entries():
             out.append({"sensor":"sentinel-1-rtc","scene_id":row["scene_id"],"acquired_at":row["acquired_at"],"group":orbit+"_"+direction,"products":products})
     return sorted(out,key=lambda x:x["acquired_at"])
 
+def matched_date_pairs(scenes):
+    from collections import defaultdict
+    buckets=defaultdict(list)
+    for row in scenes:
+        dt=datetime.fromisoformat(row["acquired_at"].replace("Z","+00:00"))
+        key=(dt.month,dt.day,dt.hour)
+        buckets[("year",*key)].append(row)
+        key=(dt.year,dt.day,dt.hour)
+        buckets[("month",*key)].append(row)
+        key=(dt.year,dt.month,dt.hour)
+        buckets[("day",*key)].append(row)
+        key=(dt.year,dt.month,dt.day)
+        buckets[("hour",*key)].append(row)
+    selected={}
+    for rows in buckets.values():
+        rows.sort(key=lambda x:x["acquired_at"])
+        for before,after in zip(rows,rows[1:]):
+            key=(before["scene_id"],after["scene_id"])
+            selected[key]=(before,after)
+    return sorted(selected.values(),key=lambda pair:(pair[0]["acquired_at"],pair[1]["acquired_at"]))
+
 def build():
     OUT.mkdir(parents=True,exist_ok=True)
     rows=entries(); grouped={}
@@ -95,11 +116,11 @@ def build():
     pairs=[]; skipped=[]
     for (sensor,group),scenes in grouped.items():
         scenes.sort(key=lambda x:x["acquired_at"])
-        for before,after in zip(scenes,scenes[1:]):
+        for before,after in matched_date_pairs(scenes):
             bd=datetime.fromisoformat(before["acquired_at"].replace("Z","+00:00"))
             ad=datetime.fromisoformat(after["acquired_at"].replace("Z","+00:00"))
             gap=(ad-bd).total_seconds()/86400
-            if gap<MIN_GAP_DAYS: continue
+            if gap<=0: continue
             for product in sorted(set(before["products"]) & set(after["products"])):
                 bp=before["products"][product]["path"]; ap=after["products"][product]["path"]
                 if not bp.is_file() or not ap.is_file():
