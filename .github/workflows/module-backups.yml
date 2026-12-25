@@ -14,7 +14,7 @@ on:
         type: number
         default: 1000
       full_archive:
-        description: Process the full available historical archive (up to 20,000 days)
+        description: Process the full available historical archive (up to 20,000 days); push commits marked [full-archive] also enable this mode
         required: false
         type: boolean
         default: true
