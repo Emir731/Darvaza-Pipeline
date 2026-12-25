@@ -358,20 +358,52 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python - <<'PY'
-          import os, shutil
+          import json, os, shutil, subprocess, sys
           from pathlib import Path
           from huggingface_hub import hf_hub_download
           if not os.environ.get("HF_TOKEN"):
               raise SystemExit("HF_TOKEN is required to verify active-fire and crater-morphology publication.")
+          repo_id = "drake31/darvaza-watch-data"
+          token = os.environ["HF_TOKEN"]
           downloaded = hf_hub_download(
-              repo_id="drake31/darvaza-watch-data",
+              repo_id=repo_id,
               filename="manifest.json",
               repo_type="dataset",
-              token=os.environ["HF_TOKEN"],
+              token=token,
           )
-          Path("build").mkdir(parents=True, exist_ok=True)
-          shutil.copy2(downloaded, "build/manifest.json")
-          print("Canonical Hugging Face manifest downloaded for Darvaza submodule QA.")
+          root = Path("build")
+          root.mkdir(parents=True, exist_ok=True)
+          shutil.copy2(downloaded, root / "manifest.json")
+          manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+          firms_files = []
+          for observation in manifest.get("observations", []):
+              if observation.get("source_id") not in {"viirs-375m", "modis-thermal"}:
+                  continue
+              for asset in observation.get("assets", []):
+                  href = asset.get("href", "")
+                  if asset.get("media_type") != "text/csv" or not href.startswith(("assets/", "satellites/")):
+                      continue
+                  destination = root / href
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  source = hf_hub_download(
+                      repo_id=repo_id,
+                      filename=href,
+                      repo_type="dataset",
+                      token=token,
+                  )
+                  shutil.copy2(source, destination)
+                  firms_files.append(href)
+          if not firms_files:
+              raise SystemExit("Canonical manifest has no published FIRMS CSV assets; active-fire cannot pass source QA.")
+          print(f"Downloaded {len(firms_files)} canonical FIRMS CSV source asset(s) for independent analysis.")
+          subprocess.run([sys.executable, "scripts/analyze_firms.py", str(root)], check=True)
+          analysed = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+          fire = analysed.get("time_series", {}).get("thermal_activity", {})
+          if fire.get("input_csv_files", 0) != len(firms_files):
+              raise SystemExit("FIRMS analysis did not consume every downloaded canonical CSV asset.")
+          if fire.get("status") not in {"no_detections_in_queried_period", "detections_available_exploratory"}:
+              raise SystemExit("FIRMS analysis did not produce a valid evidence-backed status.")
+          print("Canonical FIRMS assets re-analysed; thermal_activity evidence is ready for strict module QA.")
           PY
       - name: Validate every output COG and module-level QA report
         continue-on-error: true
