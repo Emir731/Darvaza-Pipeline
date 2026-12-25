@@ -558,7 +558,7 @@ jobs:
                   failures["landcover_history:report"] = f"unreadable: {type(exc).__name__}: {exc}"
           else:
               failures["landcover_history:report"] = "annual land-cover history report was not produced"
-           remaining_path = Path("build/module-backups/remaining-modules-summary.json")
+          remaining_path = Path("build/module-backups/remaining-modules-summary.json")
           if remaining_path.is_file():
               try:
                   remaining = json.loads(remaining_path.read_text(encoding="utf-8"))
