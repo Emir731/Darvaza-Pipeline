@@ -415,10 +415,10 @@ jobs:
         run: |
           python scripts/process_darvaza_raster_pairs.py
           python scripts/publish_darvaza_raster_pairs.py --manifest build/manifest.json
-      - name: Publish Darvaza comparison assets and updated manifest
+      - name: Publish Darvaza and FIRMS comparison assets independently
         id: publish-darvaza-comparison-assets
         continue-on-error: true
-        if: steps.darvaza-raster-pairs.outcome == 'success'
+        if: always() && steps.fetch-canonical-manifest.outcome == 'success'
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
