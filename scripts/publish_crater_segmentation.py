@@ -3,6 +3,13 @@ from __future__ import annotations
 import argparse,json,shutil
 from pathlib import Path
 from datetime import datetime,timezone
+import numpy as np
+import rasterio
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from rasterio.shutil import copy as rio_copy
+from pyproj import Transformer
 p=argparse.ArgumentParser()
 p.add_argument("--manifest",type=Path,required=True)
 p.add_argument("--report",type=Path,required=True)
@@ -62,6 +69,97 @@ manifest.setdefault("time_series",{})["crater_segmentation"]={
   "area_interpretation":"Candidate mask area sensitivity only; not a validated crater area.",
   "independent_validation":validation,
   "limitations":report["limitations"]}
+def matched_pairs(scenes):
+    from collections import defaultdict
+    buckets=defaultdict(list)
+    for row in scenes:
+        dt=datetime.fromisoformat(str(row["acquired_at"]).replace("Z","+00:00"))
+        for key in (("year",dt.month,dt.day,dt.hour),("month",dt.year,dt.day,dt.hour),
+                    ("day",dt.year,dt.month,dt.hour),("hour",dt.year,dt.month,dt.day)):
+            buckets[key].append(row)
+    found={}
+    for group in buckets.values():
+        group.sort(key=lambda x:x["acquired_at"])
+        for before,after in zip(group,group[1:]):
+            found[(before["scene_id"],after["scene_id"])]=(before,after)
+    return sorted(found.values(),key=lambda pair:(pair[0]["acquired_at"],pair[1]["acquired_at"]))
+
+def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
+    pairs=[]; change_dir=asset_dir/"change";change_dir.mkdir(parents=True,exist_ok=True)
+    for before,after in matched_pairs(scenes):
+        before_path=source_dir/before["scene_id"]/Path(before["assets"]["consensus"]).name
+        after_path=source_dir/after["scene_id"]/Path(after["assets"]["consensus"]).name
+        if not before_path.is_file() or not after_path.is_file(): continue
+        with rasterio.open(before_path) as bds:
+            b=bds.read(1).astype(np.float32);bt=bds.transform;bc=bds.crs;bn=bds.nodata
+        with rasterio.open(after_path) as ads:
+            a=ads.read(1).astype(np.float32);at=ads.transform;ac=ads.crs;an=ads.nodata
+        if b.shape!=a.shape or bt!=at or bc!=ac: continue
+        valid=np.isfinite(a)&np.isfinite(b)
+        if bn is not None: valid &= b!=bn
+        if an is not None: valid &= a!=an
+        if valid.mean()*100<20: continue
+        delta=a-b
+        # Focus the map preview on a 3 km square around the documented crater reference point.
+        cfg=json.loads((Path(__file__).resolve().parents[1]/"config/darvaza-aoi.json").read_text())
+        center=cfg["center"]
+        x,y=Transformer.from_crs("EPSG:4326",bc,always_xy=True).transform(58.43933,40.25258)
+        col=int((x-bt.c)/bt.a);row=int((y-bt.f)/bt.e)
+        radius=max(1,int(1500/abs(bt.a)))
+        c0=max(0,col-radius);c1=min(b.shape[1],col+radius)
+        r0=max(0,row-radius);r1=min(b.shape[0],row+radius)
+        dv=delta[r0:r1,c0:c1];vm=valid[r0:r1,c0:c1]
+        if not vm.any(): continue
+        stamp_b=datetime.fromisoformat(before["acquired_at"].replace("Z","+00:00"))
+        stamp_a=datetime.fromisoformat(after["acquired_at"].replace("Z","+00:00"))
+        stem=f"crater_candidate_{stamp_b.strftime('%Y%m%dT%H%M%S')}_{stamp_a.strftime('%Y%m%dT%H%M%S')}"
+        cog=change_dir/(stem+"_delta.tif");raw=cog.with_name(cog.stem+"_raw.tif")
+        profile={"driver":"GTiff","height":delta.shape[0],"width":delta.shape[1],"count":1,
+                 "dtype":"float32","crs":bc,"transform":bt,"nodata":-9999.0,
+                 "compress":"deflate","tiled":True}
+        try:
+            with rasterio.open(raw,"w",**profile) as ds:
+                ds.write(np.where(valid,delta,-9999.0).astype("float32"),1)
+                ds.update_tags(product="CRATER_CANDIDATE_CONSENSUS_DIFFERENCE",
+                    scientific_status="exploratory_candidates_not_verified",
+                    interpretation="Algorithmic consensus-mask difference; not measured crater-rim displacement.")
+            rio_copy(raw,cog,driver="COG",compress="DEFLATE",blocksize=256,overview_resampling="NEAREST")
+        finally: raw.unlink(missing_ok=True)
+        png=change_dir/(stem+"_delta.png")
+        fig,ax=plt.subplots(figsize=(6,5),dpi=140)
+        im=ax.imshow(np.ma.masked_where(~vm,dv),cmap="RdBu_r",vmin=-1,vmax=1)
+        ax.scatter([col-c0],[row-r0],marker="+",s=70,color="black")
+        ax.set_title("Experimental crater-candidate consensus difference")
+        ax.set_axis_off();fig.colorbar(im,ax=ax,label="after − before · consensus score")
+        fig.tight_layout();fig.savefig(png,bbox_inches="tight");plt.close(fig)
+        rel_cog=cog.relative_to(manifest_path_root(manifest,asset_dir)) if False else None
+        delta_mean=float(np.mean(dv[vm]))
+        pair={"id":stem,"product":"crater_morphology","label":"Experimental candidate-consensus difference",
+          "before_scene_id":before["scene_id"],"after_scene_id":after["scene_id"],
+          "before_date":stamp_b.date().isoformat(),"after_date":stamp_a.date().isoformat(),
+          "before_acquired_at":before["acquired_at"],"after_acquired_at":after["acquired_at"],
+          "resolution_m":abs(float(bt.a)),"common_valid_pixel_pct":round(float(valid.mean()*100),2),
+          "mean_delta":round(delta_mean,5),"units":"candidate consensus score",
+          "positive_change_pct":round(float((dv[vm]>0.05).mean()*100),2),
+          "negative_change_pct":round(float((dv[vm]<-0.05).mean()*100),2),
+          "change_method":"experimental_candidate_consensus_difference",
+          "scientific_status":"exploratory_candidates_not_verified",
+          "spatial_extent":"3 km x 3 km preview around Darvaza reference point",
+          "spatial_change_summary":{"units":"candidate consensus score","spatial_extent":"3 km x 3 km preview",
+            "interpretation":"Change in algorithmic candidate consensus only; not physical crater growth or boundary displacement."},
+          "assets":{"delta":(cog.relative_to(manifest_path_root(manifest,asset_dir)).as_posix() if False else "assets/crater-segmentation/change/"+cog.name),
+                    "delta_preview":"assets/crater-segmentation/change/"+png.name},
+          "preview":"assets/crater-segmentation/change/"+png.name}
+        pairs.append(pair)
+        if len(pairs)>=250: break
+    manifest.setdefault("change_products",[])
+    manifest.setdefault("before_after_pairs",[])
+    for pair in pairs:
+        manifest["change_products"]=[x for x in manifest["change_products"] if x.get("id")!=pair["id"]]+[pair]
+        manifest["before_after_pairs"]=[x for x in manifest["before_after_pairs"] if x.get("id")!=pair["id"]]+[pair]
+    return pairs
+
+pairs=publish_candidate_differences(candidate_scenes,manifest,a.source_dir,a.asset_dir)
 manifest["generated_at"]=datetime.now(timezone.utc).isoformat().replace("+00:00","Z")
 a.manifest.write_text(json.dumps(manifest,indent=2,ensure_ascii=False)+"\n")
-print(f"Published {len(published)} candidate scenes; validated boundary remains unavailable")
+print(f"Published {len(published)} candidate scenes and {len(pairs)} experimental candidate-difference pairs; validated boundary remains unavailable")
