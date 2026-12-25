@@ -66,10 +66,12 @@ def _make_fire_pairs(rows,covered_dates,manifest,build_root):
         windows=[]
         # Same calendar month in different years: annual comparison.
         month_keys=sorted(by_month)
-        for (y1,m1),(y2,m2) in zip(month_keys,month_keys[1:]):
-            if m1==m2 and y1!=y2 and _covered_month(covered_set,y1,m1) and _covered_month(covered_set,y2,m2):
-                windows.append((date(y1,m1,1),date(y1,m1,calendar.monthrange(y1,m1)[1]),
-                                date(y2,m2,1),date(y2,m2,calendar.monthrange(y2,m2)[1]),"month_same_month_across_years"))
+        for month in range(1,13):
+            years=sorted(year for year,month_value in month_keys if month_value==month)
+            for y1,y2 in zip(years,years[1:]):
+                if _covered_month(covered_set,y1,month) and _covered_month(covered_set,y2,month):
+                    windows.append((date(y1,month,1),date(y1,month,calendar.monthrange(y1,month)[1]),
+                                    date(y2,month,1),date(y2,month,calendar.monthrange(y2,month)[1]),"month_same_month_across_years"))
         # Same year, adjacent calendar months.
         for (y1,m1),(y2,m2) in zip(month_keys,month_keys[1:]):
             if y1==y2 and (y2*12+m2)-(y1*12+m1)==1 and _covered_month(covered_set,y1,m1) and _covered_month(covered_set,y2,m2):
