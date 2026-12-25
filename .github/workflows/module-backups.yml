@@ -374,6 +374,9 @@ jobs:
           root = Path("build")
           root.mkdir(parents=True, exist_ok=True)
           shutil.copy2(downloaded, root / "manifest.json")
+          # Hugging Face's local cache may mark downloaded files read-only.
+          # The FIRMS analyzer updates this working copy with derived evidence.
+          os.chmod(root / "manifest.json", 0o644)
           manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
           firms_files = []
           for observation in manifest.get("observations", []):
