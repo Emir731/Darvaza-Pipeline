@@ -1,9 +1,14 @@
 """Analyse NASA FIRMS CSV detections without turning hotspots into crater temperatures."""
 from __future__ import annotations
-import csv,json,math
+import csv,json,math,calendar
 from collections import Counter,defaultdict
+from datetime import date,datetime,timedelta,timezone
 from pathlib import Path
 import sys
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
 
 def haversine_km(lat1,lon1,lat2,lon2):
     r=6371.0088
@@ -23,10 +28,116 @@ def confidence_class(value):
     except ValueError:
         return "unknown"
 
+def _covered_month(covered,year,month):
+    days=calendar.monthrange(year,month)[1]
+    return all(date(year,month,day).isoformat() in covered for day in range(1,days+1))
+
+def _fire_grid(rows,source,center,resolution_m):
+    size=max(1,int(math.ceil(3000.0/resolution_m)))
+    grid=np.zeros((size,size),dtype=np.float32)
+    lat0=float(center["lat"]); lon0=float(center["lon"])
+    xscale=111320.0*math.cos(math.radians(lat0)); yscale=111320.0
+    for row in rows:
+        if row["source_id"]!=source: continue
+        x=(row["longitude"]-lon0)*xscale
+        y=(row["latitude"]-lat0)*yscale
+        col=int(math.floor((x+1500.0)/resolution_m))
+        rr=int(math.floor((1500.0-y)/resolution_m))
+        if 0<=rr<size and 0<=col<size: grid[rr,col]+=1
+    return grid
+
+def _make_fire_pairs(rows,covered_dates,manifest,build_root):
+    center=manifest["aoi"]["center"]
+    out_dir=Path(build_root)/"assets"/"firms-change"
+    out_dir.mkdir(parents=True,exist_ok=True)
+    pairs=[]
+    for source,resolution in (("viirs-375m",375),("modis-thermal",1000)):
+        covered=sorted(covered_dates.get(source,set()))
+        covered_set=set(covered)
+        by_month=defaultdict(list); by_day=defaultdict(list); by_hour=defaultdict(list)
+        for row in rows:
+            if row["source_id"]!=source: continue
+            stamp=row["date"]
+            if stamp not in covered_set: continue
+            dt=datetime.fromisoformat(stamp+"T"+str(int(row.get("time") or 0)//100).zfill(2)+":00:00+00:00")
+            by_month[(dt.year,dt.month)].append(row)
+            by_day[stamp].append(row)
+            by_hour[(stamp,dt.hour)].append(row)
+        windows=[]
+        # Same calendar month in different years: annual comparison.
+        month_keys=sorted(by_month)
+        for (y1,m1),(y2,m2) in zip(month_keys,month_keys[1:]):
+            if m1==m2 and y1!=y2 and _covered_month(covered_set,y1,m1) and _covered_month(covered_set,y2,m2):
+                windows.append((date(y1,m1,1),date(y1,m1,calendar.monthrange(y1,m1)[1]),
+                                date(y2,m2,1),date(y2,m2,calendar.monthrange(y2,m2)[1]),"month_same_month_across_years"))
+        # Same year, adjacent calendar months.
+        for (y1,m1),(y2,m2) in zip(month_keys,month_keys[1:]):
+            if y1==y2 and (y2*12+m2)-(y1*12+m1)==1 and _covered_month(covered_set,y1,m1) and _covered_month(covered_set,y2,m2):
+                windows.append((date(y1,m1,1),date(y1,m1,calendar.monthrange(y1,m1)[1]),
+                                date(y2,m2,1),date(y2,m2,calendar.monthrange(y2,m2)[1]),"month_to_month"))
+        # Same month, adjacent fully observed days.
+        for (d1,d2) in zip(covered,covered[1:]):
+            a=date.fromisoformat(d1); b=date.fromisoformat(d2)
+            if a.year==b.year and a.month==b.month and (b-a).days==1:
+                windows.append((a,a,b,b,"day_to_day"))
+        # Same date, adjacent hours; only retain windows with at least one detection.
+        for stamp in sorted(by_day):
+            hours=sorted(h for (d,h) in by_hour if d==stamp)
+            if not hours: continue
+            for h1,h2 in zip(range(23),range(1,24)):
+                before=by_hour.get((stamp,h1),[]); after=by_hour.get((stamp,h2),[])
+                if not before and not after: continue
+                windows.append((date.fromisoformat(stamp),date.fromisoformat(stamp),
+                                date.fromisoformat(stamp),date.fromisoformat(stamp),
+                                f"hour_to_hour:{h1:02d}:{h2:02d}"))
+        for start_a,end_a,start_b,end_b,kind in windows:
+            if len(pairs)>=240: break
+            if kind.startswith("hour_to_hour"):
+                h1,h2=map(int,kind.split(":")[1:])
+                a_rows=by_hour.get((start_a.isoformat(),h1),[])
+                b_rows=by_hour.get((start_b.isoformat(),h2),[])
+                before_stamp=start_a.isoformat()+f"T{h1:02d}:00:00Z"
+                after_stamp=start_b.isoformat()+f"T{h2:02d}:00:00Z"
+            else:
+                a_rows=[r for r in rows if r["source_id"]==source and start_a.isoformat()<=r["date"]<=end_a.isoformat()]
+                b_rows=[r for r in rows if r["source_id"]==source and start_b.isoformat()<=r["date"]<=end_b.isoformat()]
+                before_stamp=start_a.isoformat()+"T00:00:00Z"
+                after_stamp=start_b.isoformat()+"T00:00:00Z"
+            ga=_fire_grid(a_rows,source,center,resolution); gb=_fire_grid(b_rows,source,center,resolution)
+            delta=gb-ga
+            if not np.any(ga) and not np.any(gb): continue
+            stem=f"{source}_{kind}_{before_stamp[:16]}_{after_stamp[:16]}".replace(":","").replace("-","").replace("T","_")
+            stem="".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in stem)
+            png=out_dir/(stem+"_delta.png")
+            fig,ax=plt.subplots(figsize=(6,5),dpi=140)
+            im=ax.imshow(delta,cmap="RdBu_r",interpolation="nearest",extent=(-1.5,1.5,-1.5,1.5),origin="upper")
+            ax.scatter([0],[0],marker="+",s=70,color="black")
+            ax.set_title(f"{source} hotspot count difference · after − before")
+            ax.set_xlabel("km east/west from crater centre");ax.set_ylabel("km north/south")
+            fig.colorbar(im,ax=ax,label="detection-count difference per source-sized cell")
+            fig.tight_layout();fig.savefig(png,bbox_inches="tight");plt.close(fig)
+            before_date=start_a.isoformat();after_date=start_b.isoformat()
+            pair={"id":stem,"product":"fire","label":f"{source} hotspot-count difference",
+              "source_id":source,"before_scene_id":f"FIRMS-{source}-{before_date}",
+              "after_scene_id":f"FIRMS-{source}-{after_date}",
+              "before_date":before_date,"after_date":after_date,
+              "before_acquired_at":before_stamp,"after_acquired_at":after_stamp,
+              "resolution_m":resolution,"common_valid_pixel_pct":100.0,
+              "mean_delta":round(float(delta.mean()),4),"units":"detections per source-sized cell",
+              "change_method":"point_count_grid","preview":str(png.relative_to(build_root)),
+              "assets":{"delta_preview":str(png.relative_to(build_root))},
+              "before_detection_count":int(ga.sum()),"after_detection_count":int(gb.sum()),
+              "net_detection_change":int(gb.sum()-ga.sum()),
+              "scientific_status":"exploratory_not_independently_validated",
+              "spatial_extent":"3 km x 3 km around Darvaza reference point",
+              "comparison_window":kind}
+            pairs.append(pair)
+    return pairs
+
 def analyse(manifest, build_root):
     aoi=manifest["aoi"]; center=aoi["center"]; bbox=aoi["bbox"]
     west,south,east,north=bbox
-    rows=[]; files_seen=0
+    rows=[]; files_seen=0; covered_dates=defaultdict(set)
     for obs in manifest["observations"]:
         if obs["source_id"] not in {"viirs-375m","modis-thermal"}: continue
         for asset in obs["assets"]:
@@ -34,6 +145,8 @@ def analyse(manifest, build_root):
             path=build_root/asset["href"]
             if not path.is_file(): continue
             files_seen+=1
+            obs_date=str(obs.get("acquired_at") or "")[:10]
+            if obs_date: covered_dates[obs["source_id"]].add(obs_date)
             with path.open(newline="",encoding="utf-8") as f:
                 for row in csv.DictReader(f):
                     try:
@@ -76,6 +189,19 @@ def analyse(manifest, build_root):
         "No detection does not demonstrate that the crater was inactive; overpass timing, cloud, pixel size and detection thresholds limit observation.",
         "NRT and standard-processing products can differ; platform, product family and query dates must be retained.",
         "Spatial distance from the crater centre is descriptive and is not a crater-footprint boundary."]}
+    fire_pairs=_make_fire_pairs(rows,covered_dates,manifest,build_root)
+    result["daily_detection_counts"]={}
+    daily=defaultdict(int)
+    for row in rows: daily[(row["source_id"],row["date"])]+=1
+    for (source,stamp),count in sorted(daily.items()):
+        result["daily_detection_counts"].setdefault(source,[]).append({"date":stamp,"detections":count})
+    result["covered_daily_files"]={source:len(days) for source,days in covered_dates.items()}
+    result["comparison_pair_count"]=len(fire_pairs)
+    manifest.setdefault("change_products",[])
+    manifest.setdefault("before_after_pairs",[])
+    for pair in fire_pairs:
+        manifest["change_products"]=[x for x in manifest["change_products"] if x.get("id")!=pair["id"]]+[pair]
+        manifest["before_after_pairs"]=[x for x in manifest["before_after_pairs"] if x.get("id")!=pair["id"]]+[pair]
     manifest.setdefault("time_series",{})["thermal_activity"]=result
     return result
 
