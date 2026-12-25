@@ -538,7 +538,7 @@ jobs:
           keys = ["PIPELINE_CHECKOUT","BOUNDARY_CHECKOUT","PYTHON_SETUP","DEPENDENCIES","CHECKPOINT_DATE","CREDENTIALS","COMPILE","ACTIONLINT","UNIT_TESTS","ELEVATION","CLIMATE","TEMPERATURE","CHANGE","SENTINEL2","LANDSAT","SENTINEL1","REMAINING","MOISTURE","LANDCOVER_HISTORY","RASTER_PAIRS","PAIR_PUBLISH","CANONICAL_MANIFEST","MODULE_QA","PUBLISH"]
           rows = {key.lower(): os.environ.get(key, "not-run") for key in keys}
           failures = {k:v for k,v in rows.items() if v not in ("success", "skipped")}
-          pair_report = Path("build/module-backups/darvaza/change/raster-pairs-report.json")
+           pair_report = Path("build/module-backups/darvaza/change/raster-pairs-report.json")
            if pair_report.is_file():
                try:
                    pair_data = json.loads(pair_report.read_text(encoding="utf-8"))
