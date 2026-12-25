@@ -259,6 +259,9 @@ def build():
             if len(pairs)>=MAX_PAIRS: break
         if len(pairs)>=MAX_PAIRS: break
     pairs.extend(build_moisture_pairs())
+    landcover_report=OUT/"landcover-history-report.json"
+    if landcover_report.is_file():
+        pairs.extend(json.loads(landcover_report.read_text()).get("pairs",[]))
     report={"generated_at":datetime.now().astimezone().isoformat(),"stage":"darvaza_same_sensor_temporal_change",
             "pair_count":len(pairs),"pairs":pairs,"skipped":skipped,
             "limitations":["Only same-sensor, same-variable products are paired. Sentinel-1 pairs are additionally matched by relative orbit and orbit direction.",
