@@ -9,7 +9,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import rasterio
-from rasterio.warp import reproject, Resampling
+from rasterio.warp import reproject, Resampling, transform_bounds
+from rasterio.transform import array_bounds
 from rasterio.shutil import copy as rio_copy
 from pyproj import Transformer
 
@@ -55,20 +56,20 @@ def write_cog(values,valid,transform,crs,path,tags):
         if ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT")!="COG": raise RuntimeError(f"Not COG: {path}")
 
 def preview(delta,valid,path,title,units,transform,crs):
-    # The browser places previews over a 3 km square centred on Darvaza.
-    # Crop the preview to that exact extent; retain the full-AOI COG separately.
-    x,y=Transformer.from_crs("EPSG:4326",crs,always_xy=True).transform(58.43933,40.25258)
-    col=int((x-transform.c)/transform.a); row=int((y-transform.f)/transform.e)
-    radius=max(1,int(np.ceil(1500.0/abs(transform.a))))
-    c0=max(0,col-radius);c1=min(delta.shape[1],col+radius)
-    r0=max(0,row-radius);r1=min(delta.shape[0],row+radius)
-    view=delta[r0:r1,c0:c1];mask=valid[r0:r1,c0:c1]
-    if not mask.any(): view=delta;mask=valid
-    fig,ax=plt.subplots(figsize=(6,5),dpi=140)
-    image=ax.imshow(np.ma.masked_where(~mask,view),cmap="RdBu_r")
-    ax.set_title(title); ax.set_axis_off()
-    fig.colorbar(image,ax=ax,fraction=.046,pad=.03,label=units)
-    fig.tight_layout(); fig.savefig(path,bbox_inches="tight"); plt.close(fig)
+    # Save a data-only transparent PNG. Titles and colour bars belong in the
+    # UI, not inside a georeferenced image overlay.
+    if not valid.any():
+        raise ValueError("Cannot render a comparison preview with no valid pixels")
+    limit=float(np.nanpercentile(np.abs(delta[valid]),98))
+    if not np.isfinite(limit) or limit<=0:
+        limit=1.0
+    norm=matplotlib.colors.Normalize(vmin=-limit,vmax=limit,clip=True)
+    rgba=matplotlib.colormaps["RdBu_r"](norm(np.nan_to_num(delta,nan=0.0)))
+    rgba[...,3]=np.where(valid,0.92,0.0)
+    plt.imsave(path,rgba)
+    west,south,east,north=array_bounds(delta.shape[0],delta.shape[1],transform)
+    bounds=transform_bounds(crs,"EPSG:4326",west,south,east,north,densify_pts=21)
+    return [float(bounds[0]),float(bounds[1]),float(bounds[2]),float(bounds[3])]
 
 def entries():
     out=[]
@@ -241,13 +242,14 @@ def build():
                           "scientific_status":"exploratory_not_independently_validated",
                           "interpretation":"Same-variable, co-registered pixel difference; not independent ground truth."}
                     write_cog(d,valid,tr,crs,cog,tags)
-                    preview(d,valid,png,f"{before['products'][product]['label']} · after − before",before["products"][product]["units"],tr,crs)
+                    preview_bounds=preview(d,valid,png,f"{before['products'][product]['label']} · after − before",before["products"][product]["units"],tr,crs)
                     pairs.append({"id":stem,"product":product,"label":before["products"][product]["label"],
                       "source_id":sensor,"before_scene_id":before["scene_id"],"after_scene_id":after["scene_id"],
                       "before_date":bd.date().isoformat(),"after_date":ad.date().isoformat(),
                       "before_acquired_at":before["acquired_at"],"after_acquired_at":after["acquired_at"],
                       "temporal_gap_days":round(gap,3),"crs":crs.to_string(),"resolution_m":float(max(res)),"units":before["products"][product]["units"],
                       "common_valid_pixel_pct":round(float(valid.mean()*100),2),
+                      "preview_bounds_wgs84":preview_bounds,
                       "mean_delta":round(float(np.nanmean(d[valid])),6),
                       "median_delta":round(float(np.nanmedian(d[valid])),6),
                       "positive_change_pct":round(float((d[valid]>0).mean()*100),2),
