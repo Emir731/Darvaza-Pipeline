@@ -51,6 +51,12 @@ jobs:
           SEGMENTATION_OUTPUT: build/crater-segmentation
           EXISTING_MANIFEST: central-data/manifest.json
         run: python scripts/segment_crater_candidates.py
+      - name: Restore published historical candidate rasters
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MANIFEST_PATH: central-data/manifest.json
+          CRATER_ASSET_DIR: central-data/assets/crater-segmentation
+        run: python scripts/download_crater_candidate_history.py
       - name: Validate candidate masks and sensitivity report
         run: |
           python - <<'PY'
@@ -59,8 +65,13 @@ jobs:
           import rasterio
           root=Path("build/crater-segmentation")
           report=json.loads((root/"segmentation-report.json").read_text())
-          assert report["processed_count"] > 0
+          manifest=json.loads(Path("central-data/manifest.json").read_text())
+          series=(manifest.get("time_series") or {}).get("crater_segmentation") or {}
+          historical=series.get("candidate_scenes") or []
           assert report["scientific_status"] == "exploratory_candidates_not_verified"
+          # A zero-new-scene run is valid only when the canonical archive already
+          # contains historical candidate scenes; never mistake idempotency for failure.
+          assert report["processed_count"] > 0 or len(historical) > 0
           for row in report["results"]:
               assert row["candidate_count"] > 0
               assert row["reference_validation_status"] == "pending_external_independent_reference"
