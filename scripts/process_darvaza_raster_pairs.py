@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build co-registered, same-variable temporal change products for Darvaza S2/S1 archives."""
 from __future__ import annotations
-import json, os, re
-from datetime import datetime
+import json, os, re, calendar
+from datetime import datetime, date, timezone
 from pathlib import Path
 import numpy as np
 import matplotlib
@@ -131,6 +131,88 @@ def matched_date_pairs(scenes):
             selected[key]=(before,after)
     return sorted(selected.values(),key=lambda pair:(pair[0]["acquired_at"],pair[1]["acquired_at"]))
 
+def build_moisture_pairs():
+    source=ROOT/"surface-moisture/era5-land-soil-moisture-hourly.json"
+    if not source.is_file(): return []
+    payload=json.loads(source.read_text())
+    hourly=payload.get("hourly") or {}
+    stamps=hourly.get("time") or []
+    variables=("soil_moisture_0_to_7cm","soil_moisture_7_to_28cm",
+               "soil_moisture_28_to_100cm","soil_moisture_100_to_255cm")
+    lat=float(payload.get("latitude"));lon=float(payload.get("longitude"))
+    bounds=[lon-0.05,lat-0.05,lon+0.05,lat+0.05]
+    parsed=[datetime.fromisoformat(x.replace("Z","+00:00")) for x in stamps]
+    month_values={};day_values={};hour_values={}
+    for variable in variables:
+        vals=hourly.get(variable) or []
+        if len(vals)!=len(parsed): continue
+        months={};days={};hours={}
+        for dt,value in zip(parsed,vals):
+            if value is None: continue
+            value=float(value)
+            months.setdefault((dt.year,dt.month),[]).append(value)
+            days.setdefault(dt.date().isoformat(),[]).append(value)
+            hours[(dt.date().isoformat(),dt.hour)]=value
+        month_values[variable]=months;day_values[variable]=days;hour_values[variable]=hours
+    pairs=[]
+    def add(variable,before_key,after_key,before_values,after_values,level,before_stamp,after_stamp):
+        if len(pairs)>=120:return
+        av=float(np.mean(before_values));bv=float(np.mean(after_values));delta=bv-av
+        if not np.isfinite(delta):return
+        stem=re.sub(r"[^A-Za-z0-9._-]+","_",f"era5land_{variable}_{level}_{before_stamp}_{after_stamp}")
+        png=OUT/f"{stem}_delta.png"
+        fig,ax=plt.subplots(figsize=(5,4),dpi=130)
+        im=ax.imshow([[delta]],cmap="RdBu_r",vmin=-0.15,vmax=0.15,
+                     extent=(bounds[0],bounds[2],bounds[1],bounds[3]),origin="upper")
+        ax.set_title(f"ERA5-Land {variable} · after − before")
+        ax.set_xlabel("Approximate grid-cell longitude");ax.set_ylabel("Latitude")
+        fig.colorbar(im,ax=ax,label="m³/m³");fig.tight_layout();fig.savefig(png,bbox_inches="tight");plt.close(fig)
+        before_dt=datetime.fromisoformat(before_stamp.replace("Z","+00:00"))
+        after_dt=datetime.fromisoformat(after_stamp.replace("Z","+00:00"))
+        pairs.append({"id":stem,"product":"soil_moisture","label":variable.replace("_"," "),
+          "source_id":"era5-land","before_scene_id":"ERA5-Land-"+before_stamp,
+          "after_scene_id":"ERA5-Land-"+after_stamp,
+          "before_date":before_dt.date().isoformat(),"after_date":after_dt.date().isoformat(),
+          "before_acquired_at":before_stamp,"after_acquired_at":after_stamp,
+          "resolution_m":9000,"common_valid_pixel_pct":100.0,
+          "mean_delta":round(delta,6),"units":"m³/m³",
+          "change_method":"same_era5_land_grid_cell_temporal_difference",
+          "spatial_extent":"Approximate 0.1° ERA5-Land grid cell (~9 km); regional context, not crater-scale",
+          "preview_bounds_wgs84":bounds,"preview":png.name,
+          "scientific_status":"regional_reanalysis_context_not_crater_scale"})
+    for variable,months in month_values.items():
+        keys=sorted(months)
+        for month in range(1,13):
+            years=sorted(y for y,m in keys if m==month)
+            for y1,y2 in zip(years,years[1:]):
+                k1=(y1,month);k2=(y2,month)
+                e1=calendar.monthrange(y1,month)[1]*24;e2=calendar.monthrange(y2,month)[1]*24
+                if len(months[k1])>=e1*.9 and len(months[k2])>=e2*.9:
+                    a=datetime(y1,month,1,tzinfo=timezone.utc).isoformat().replace("+00:00","Z")
+                    b=datetime(y2,month,1,tzinfo=timezone.utc).isoformat().replace("+00:00","Z")
+                    add(variable,k1,k2,months[k1],months[k2],"year",a,b)
+        for k1,k2 in zip(keys,keys[1:]):
+            y1,m1=k1;y2,m2=k2
+            if y1==y2 and (y2*12+m2)-(y1*12+m1)==1:
+                e1=calendar.monthrange(y1,m1)[1]*24;e2=calendar.monthrange(y2,m2)[1]*24
+                if len(months[k1])>=e1*.9 and len(months[k2])>=e2*.9:
+                    a=datetime(y1,m1,1,tzinfo=timezone.utc).isoformat().replace("+00:00","Z")
+                    b=datetime(y2,m2,1,tzinfo=timezone.utc).isoformat().replace("+00:00","Z")
+                    add(variable,k1,k2,months[k1],months[k2],"month",a,b)
+        days=day_values.get(variable,{})
+        day_keys=sorted(k for k,v in days.items() if len(v)>=20)
+        for d1,d2 in zip(day_keys[-61:],day_keys[-60:]):
+            a_date=date.fromisoformat(d1);b_date=date.fromisoformat(d2)
+            if a_date.year==b_date.year and a_date.month==b_date.month and (b_date-a_date).days==1:
+                add(variable,d1,d2,days[d1],days[d2],"day",d1+"T00:00:00Z",d2+"T00:00:00Z")
+        hours=hour_values.get(variable,{})
+        for stamp in sorted({d for d,h in hours})[-3:]:
+            for hour in range(23):
+                if (stamp,hour) in hours and (stamp,hour+1) in hours:
+                    add(variable,(stamp,hour),(stamp,hour+1),[hours[(stamp,hour)]],[hours[(stamp,hour+1)]],
+                        "hour",f"{stamp}T{hour:02d}:00:00Z",f"{stamp}T{hour+1:02d}:00:00Z")
+    return pairs
+
 def build():
     OUT.mkdir(parents=True,exist_ok=True)
     rows=entries(); grouped={}
@@ -176,11 +258,13 @@ def build():
                 if len(pairs)>=MAX_PAIRS: break
             if len(pairs)>=MAX_PAIRS: break
         if len(pairs)>=MAX_PAIRS: break
+    pairs.extend(build_moisture_pairs())
     report={"generated_at":datetime.now().astimezone().isoformat(),"stage":"darvaza_same_sensor_temporal_change",
             "pair_count":len(pairs),"pairs":pairs,"skipped":skipped,
             "limitations":["Only same-sensor, same-variable products are paired. Sentinel-1 pairs are additionally matched by relative orbit and orbit direction.",
               "Common valid pixels only; no-data is not interpreted as no change.",
               "Differences are exploratory screening signals, not proof of crater growth, damage or environmental cause.",
+              "ERA5-Land moisture comparisons use one approximate ~9 km grid cell and are regional context, not crater-scale spatial measurements.",
               "Season, incidence angle, atmosphere, surface moisture and residual registration differences can affect values."]}
     (OUT/"raster-pairs-report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
     print(json.dumps({"pair_count":len(pairs),"skipped":len(skipped),"products":sorted(set(x["product"] for x in pairs))},indent=2))
