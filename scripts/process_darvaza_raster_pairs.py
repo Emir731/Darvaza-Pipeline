@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import rasterio
 from rasterio.warp import reproject, Resampling
 from rasterio.shutil import copy as rio_copy
+from pyproj import Transformer
 
 ROOT=Path("build/module-backups/darvaza")
 OUT=ROOT/"change"
@@ -53,9 +54,18 @@ def write_cog(values,valid,transform,crs,path,tags):
     with rasterio.open(path) as ds:
         if ds.tags(ns="IMAGE_STRUCTURE").get("LAYOUT")!="COG": raise RuntimeError(f"Not COG: {path}")
 
-def preview(delta,valid,path,title,units):
+def preview(delta,valid,path,title,units,transform,crs):
+    # The browser places previews over a 3 km square centred on Darvaza.
+    # Crop the preview to that exact extent; retain the full-AOI COG separately.
+    x,y=Transformer.from_crs("EPSG:4326",crs,always_xy=True).transform(58.43933,40.25258)
+    col=int((x-transform.c)/transform.a); row=int((y-transform.f)/transform.e)
+    radius=max(1,int(np.ceil(1500.0/abs(transform.a))))
+    c0=max(0,col-radius);c1=min(delta.shape[1],col+radius)
+    r0=max(0,row-radius);r1=min(delta.shape[0],row+radius)
+    view=delta[r0:r1,c0:c1];mask=valid[r0:r1,c0:c1]
+    if not mask.any(): view=delta;mask=valid
     fig,ax=plt.subplots(figsize=(6,5),dpi=140)
-    image=ax.imshow(np.ma.masked_where(~valid,delta),cmap="RdBu_r")
+    image=ax.imshow(np.ma.masked_where(~mask,view),cmap="RdBu_r")
     ax.set_title(title); ax.set_axis_off()
     fig.colorbar(image,ax=ax,fraction=.046,pad=.03,label=units)
     fig.tight_layout(); fig.savefig(path,bbox_inches="tight"); plt.close(fig)
@@ -148,7 +158,7 @@ def build():
                           "scientific_status":"exploratory_not_independently_validated",
                           "interpretation":"Same-variable, co-registered pixel difference; not independent ground truth."}
                     write_cog(d,valid,tr,crs,cog,tags)
-                    preview(d,valid,png,f"{before['products'][product]['label']} · after − before",before["products"][product]["units"])
+                    preview(d,valid,png,f"{before['products'][product]['label']} · after − before",before["products"][product]["units"],tr,crs)
                     pairs.append({"id":stem,"product":product,"label":before["products"][product]["label"],
                       "source_id":sensor,"before_scene_id":before["scene_id"],"after_scene_id":after["scene_id"],
                       "before_date":bd.date().isoformat(),"after_date":ad.date().isoformat(),
