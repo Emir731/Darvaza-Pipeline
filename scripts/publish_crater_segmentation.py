@@ -89,8 +89,18 @@ def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
     for before,after in matched_pairs(scenes):
         # asset_dir contains the previously published archive plus this run's new scenes.
         # Use it so comparisons span multiple workflow runs, not only scenes processed today.
-        before_path=asset_dir/before["scene_id"]/Path(before["assets"]["consensus"]).name
-        after_path=asset_dir/after["scene_id"]/Path(after["assets"]["consensus"]).name
+        def consensus_name(row):
+            assets=row.get("assets") or {}
+            if isinstance(assets,dict):
+                value=assets.get("consensus")
+                if value: return Path(value).name
+            if isinstance(assets,list):
+                for asset in assets:
+                    if str(asset.get("title") or asset.get("href") or "").endswith("candidate-consensus.tif"):
+                        return Path(asset.get("href") or asset.get("title")).name
+            return "candidate-consensus.tif"
+        before_path=asset_dir/before["scene_id"]/consensus_name(before)
+        after_path=asset_dir/after["scene_id"]/consensus_name(after)
         if not before_path.is_file() or not after_path.is_file(): continue
         with rasterio.open(before_path) as bds:
             b=bds.read(1).astype(np.float32);bt=bds.transform;bc=bds.crs;bn=bds.nodata
@@ -128,12 +138,17 @@ def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
             rio_copy(raw,cog,driver="COG",compress="DEFLATE",blocksize=256,overview_resampling="NEAREST")
         finally: raw.unlink(missing_ok=True)
         png=change_dir/(stem+"_delta.png")
-        fig,ax=plt.subplots(figsize=(6,5),dpi=140)
-        im=ax.imshow(np.ma.masked_where(~vm,dv),cmap="RdBu_r",vmin=-1,vmax=1)
-        ax.scatter([col-c0],[row-r0],marker="+",s=70,color="black")
-        ax.set_title("Experimental crater-candidate consensus difference")
-        ax.set_axis_off();fig.colorbar(im,ax=ax,label="after − before · consensus score")
-        fig.tight_layout();fig.savefig(png,bbox_inches="tight");plt.close(fig)
+        # Transparent data-only preview: map labels, legends and attribution belong
+        # to the UI. Preserve the exact crop bounds for georeferenced display.
+        rgba=matplotlib.colormaps["RdBu_r"]((np.clip(dv,-1,1)+1.0)/2.0)
+        rgba[...,3]=np.where(vm,0.92,0.0)
+        plt.imsave(png,rgba)
+        from rasterio.windows import Window, transform as window_transform
+        from rasterio.transform import array_bounds
+        from rasterio.warp import transform_bounds
+        crop_transform=window_transform(Window(c0,r0,c1-c0,r1-r0),bt)
+        west,south,east,north=array_bounds(dv.shape[0],dv.shape[1],crop_transform)
+        preview_bounds=transform_bounds(bc,"EPSG:4326",west,south,east,north,densify_pts=21)
         delta_mean=float(np.mean(dv[vm]))
         pair={"id":stem,"product":"crater_morphology","label":"Experimental candidate-consensus difference",
           "before_scene_id":before["scene_id"],"after_scene_id":after["scene_id"],
@@ -148,6 +163,7 @@ def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
           "spatial_extent":"3 km x 3 km preview around Darvaza reference point",
           "spatial_change_summary":{"units":"candidate consensus score","spatial_extent":"3 km x 3 km preview",
             "interpretation":"Change in algorithmic candidate consensus only; not physical crater growth or boundary displacement."},
+          "preview_bounds_wgs84":[float(v) for v in preview_bounds],
           "assets":{"delta":"assets/crater-segmentation/change/"+cog.name,
                     "delta_preview":"assets/crater-segmentation/change/"+png.name},
           "preview":"assets/crater-segmentation/change/"+png.name}
