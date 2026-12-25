@@ -22,7 +22,7 @@ CFG=json.loads((ROOT/"config/darvaza-aoi.json").read_text())
 BBOX=CFG["bbox_wgs84"];AOI=box(*BBOX)
 CATALOG="https://planetarycomputer.microsoft.com/api/stac/v1"
 OUT=Path(os.getenv("LANDCOVER_HISTORY_OUTPUT","build/module-backups/darvaza/change"))
-YEARS=range(2017,2024)
+YEARS=range(2017,2023)
 CRS="EPSG:32640";RES=10.0
 PC=Transformer.from_crs("EPSG:4326",CRS,always_xy=True)
 left,bottom=PC.transform(BBOX[0],BBOX[1]);right,top=PC.transform(BBOX[2],BBOX[3])
