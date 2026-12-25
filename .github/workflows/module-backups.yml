@@ -426,41 +426,47 @@ jobs:
           import os
           from pathlib import Path
           from huggingface_hub import HfApi
-          folder = Path("build/assets/darvaza-change")
           api = HfApi(token=os.environ["HF_TOKEN"])
-          published = 0
-          if folder.is_dir() and any(folder.iterdir()):
-              api.upload_folder(
-                  folder_path=str(folder),
-                  path_in_repo="assets/darvaza-change",
-                  repo_id="drake31/darvaza-watch-data",
-                  repo_type="dataset",
-                  commit_message="data: publish historical Darvaza satellite comparison layers",
-              )
-              published += sum(1 for p in folder.iterdir() if p.is_file())
-          else:
-              print("No Darvaza raster comparison assets passed source and common-pixel checks.")
+          repo_id = "drake31/darvaza-watch-data"
+          published = {"darvaza": 0, "firms": 0}
+          folder = Path("build/assets/darvaza-change")
+          if folder.is_dir():
+              files = [p for p in folder.rglob("*") if p.is_file() and p.stat().st_size > 0]
+              if files:
+                  api.upload_folder(
+                      folder_path=str(folder),
+                      path_in_repo="assets/darvaza-change",
+                      repo_id=repo_id,
+                      repo_type="dataset",
+                      commit_message="data: publish historical Darvaza satellite comparison layers",
+                  )
+                  published["darvaza"] = len(files)
           fire_folder = Path("build/assets/firms-change")
-          if fire_folder.is_dir() and any(fire_folder.iterdir()):
-              api.upload_folder(
-                  folder_path=str(fire_folder),
-                  path_in_repo="assets/firms-change",
-                  repo_id="drake31/darvaza-watch-data",
-                  repo_type="dataset",
-                  commit_message="data: publish FIRMS comparison map overlays",
-              )
-              published += sum(1 for p in fire_folder.iterdir() if p.is_file())
+          if fire_folder.is_dir():
+              files = [p for p in fire_folder.rglob("*") if p.is_file() and p.stat().st_size > 0]
+              if files:
+                  api.upload_folder(
+                      folder_path=str(fire_folder),
+                      path_in_repo="assets/firms-change",
+                      repo_id=repo_id,
+                      repo_type="dataset",
+                      commit_message="data: publish FIRMS comparison map overlays",
+                  )
+                  published["firms"] = len(files)
+          if sum(published.values()) == 0:
+              print("No new comparison overlays passed source and common-pixel QA; existing canonical data is preserved.")
           else:
-              print("No FIRMS comparison overlays were generated.")
-          if published:
+              manifest = Path("build/manifest.json")
+              if not manifest.is_file() or manifest.stat().st_size == 0:
+                  raise SystemExit("Comparison overlays exist, but the updated manifest is missing or empty.")
               api.upload_file(
-                  path_or_fileobj="build/manifest.json",
+                  path_or_fileobj=str(manifest),
                   path_in_repo="manifest.json",
-                  repo_id="drake31/darvaza-watch-data",
+                  repo_id=repo_id,
                   repo_type="dataset",
-                  commit_message="data: publish historical Darvaza comparison manifest",
+                  commit_message="data: publish historical comparison manifest",
               )
-          print(f"Published {published} comparison assets.")
+          print(f"Published comparison assets: Darvaza={published['darvaza']}, FIRMS={published['firms']}.")
           PY
       - name: Validate every output COG and module-level QA report
         continue-on-error: true
