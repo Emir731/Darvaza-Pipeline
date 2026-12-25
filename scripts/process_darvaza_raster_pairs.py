@@ -74,6 +74,18 @@ def entries():
             for key,label in (("B04_red_cog","Red-band reflectance"),("B08_nir_cog","NIR-band reflectance")):
                 if sr.get(key): products["reflectance_"+("red" if key.startswith("B04") else "nir")]={"path":ROOT/"sentinel2"/sr[key],"units":"reflectance fraction","label":label}
             out.append({"sensor":"sentinel-2-l2a","scene_id":row["scene_id"],"acquired_at":stamp,"group":"same_s2_archive","products":products})
+    landsat=ROOT/"landsat/processing-report.json"
+    if landsat.is_file():
+        report=json.loads(landsat.read_text())
+        for row in report.get("results",[]):
+            products={}
+            for key,p in (row.get("products") or {}).items():
+                if p.get("cog") and key in {"ndvi","ndmi","mndwi","lst"}:
+                    products[key]={"path":ROOT/"landsat"/p["cog"],"units":p.get("units","index" if key!="lst" else "°C"),
+                                   "label":p.get("label",key.upper())}
+            if products:
+                out.append({"sensor":"landsat-c2-l2","scene_id":row["scene_id"],"acquired_at":row["acquired_at"],
+                            "group":"same_landsat_aoi","products":products})
     s1=ROOT/"sentinel1/sentinel1-rtc-report.json"
     if s1.is_file():
         report=json.loads(s1.read_text())
