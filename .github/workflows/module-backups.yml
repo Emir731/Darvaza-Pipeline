@@ -408,6 +408,45 @@ jobs:
               raise SystemExit("FIRMS analysis did not produce a valid evidence-backed status.")
           print("Canonical FIRMS assets re-analysed; thermal_activity evidence is ready for strict module QA.")
           PY
+      - name: Build and publish historical Sentinel-1 and Sentinel-2 comparison layers
+        continue-on-error: true
+        id: darvaza-raster-pairs
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python scripts/process_darvaza_raster_pairs.py
+          python scripts/publish_darvaza_raster_pairs.py --manifest build/manifest.json
+      - name: Publish Darvaza comparison assets and updated manifest
+        continue-on-error: true
+        if: steps.darvaza-raster-pairs.outcome == 'success'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from huggingface_hub import HfApi
+          folder = Path("build/assets/darvaza-change")
+          if not folder.is_dir() or not any(folder.iterdir()):
+              print("No new raster comparison assets passed source and common-pixel checks; canonical data is preserved.")
+              raise SystemExit(0)
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          api.upload_folder(
+              folder_path=str(folder),
+              path_in_repo="assets/darvaza-change",
+              repo_id="drake31/darvaza-watch-data",
+              repo_type="dataset",
+              commit_message="data: publish historical Darvaza Sentinel comparison layers",
+          )
+          api.upload_file(
+              path_or_fileobj="build/manifest.json",
+              path_in_repo="manifest.json",
+              repo_id="drake31/darvaza-watch-data",
+              repo_type="dataset",
+              commit_message="data: publish historical Darvaza comparison manifest",
+          )
+          print(f"Published {sum(1 for p in folder.iterdir() if p.is_file())} Darvaza comparison assets and updated manifest.")
+          PY
       - name: Validate every output COG and module-level QA report
         continue-on-error: true
         id: validate-modules
