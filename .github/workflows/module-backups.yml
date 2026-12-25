@@ -403,6 +403,10 @@ jobs:
               raise SystemExit("FIRMS analysis did not produce a valid evidence-backed status.")
           print("Canonical FIRMS assets re-analysed; thermal_activity evidence is ready for strict module QA.")
           PY
+      - name: Acquire annual 10 m land-cover history for Darvaza
+        continue-on-error: true
+        id: darvaza-landcover-history
+        run: python scripts/process_darvaza_landcover_history.py
       - name: Build and publish historical Sentinel-1 and Sentinel-2 comparison layers
         continue-on-error: true
         id: darvaza-raster-pairs
