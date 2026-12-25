@@ -65,7 +65,7 @@ def _make_fire_pairs(rows,covered_dates,manifest,build_root):
             by_hour[(stamp,dt.hour)].append(row)
         windows=[]
         # Same calendar month in different years: annual comparison.
-        month_keys=sorted(by_month)
+        month_keys=sorted({(date.fromisoformat(stamp).year,date.fromisoformat(stamp).month) for stamp in covered})
         for month in range(1,13):
             years=sorted(year for year,month_value in month_keys if month_value==month)
             for y1,y2 in zip(years,years[1:]):
@@ -78,12 +78,13 @@ def _make_fire_pairs(rows,covered_dates,manifest,build_root):
                 windows.append((date(y1,m1,1),date(y1,m1,calendar.monthrange(y1,m1)[1]),
                                 date(y2,m2,1),date(y2,m2,calendar.monthrange(y2,m2)[1]),"month_to_month"))
         # Same month, adjacent fully observed days.
-        for (d1,d2) in zip(covered,covered[1:]):
+        for (d1,d2) in zip(covered[-61:],covered[-60:]):
             a=date.fromisoformat(d1); b=date.fromisoformat(d2)
             if a.year==b.year and a.month==b.month and (b-a).days==1:
                 windows.append((a,a,b,b,"day_to_day"))
         # Same date, adjacent hours; only retain windows with at least one detection.
-        for stamp in sorted(by_day):
+        hour_windows=0
+        for stamp in sorted(by_day)[-5:]:
             hours=sorted(h for (d,h) in by_hour if d==stamp)
             if not hours: continue
             for h1,h2 in zip(range(23),range(1,24)):
@@ -92,6 +93,9 @@ def _make_fire_pairs(rows,covered_dates,manifest,build_root):
                 windows.append((date.fromisoformat(stamp),date.fromisoformat(stamp),
                                 date.fromisoformat(stamp),date.fromisoformat(stamp),
                                 f"hour_to_hour:{h1:02d}:{h2:02d}"))
+                hour_windows+=1
+                if hour_windows>=60: break
+            if hour_windows>=60: break
         for start_a,end_a,start_b,end_b,kind in windows:
             if len(pairs)>=240: break
             if kind.startswith("hour_to_hour"):
