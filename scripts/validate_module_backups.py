@@ -144,6 +144,8 @@ def main():
     radar_ok = s1.get("processed_count", 0) > 0 and any(
         bool(x.get("products")) for x in s1.get("results", [])
     )
+    land = load(ROOT / "land-cover/report.json")
+    land_sources = land.get("sources", [])
     land_cover_ok = (
         any(x.get("role") == "primary" and x.get("status") == "downloaded_processed" for x in land_sources)
         and any(x.get("role") == "backup" and x.get("status") == "downloaded_processed" for x in land_sources)
@@ -200,8 +202,6 @@ def main():
                for x in topography.get("comparison", {}).get("pairwise_comparisons", [])):
         unresolved.append("topography: no pairwise DEM comparison passed the overlap gate")
 
-    land = load(ROOT / "land-cover/report.json")
-    land_sources = land.get("sources", [])
     if not any(x.get("role") == "primary" and x.get("status") == "downloaded_processed" for x in land_sources):
         unresolved.append("land-cover: ESA WorldCover primary missing")
     if not any(x.get("role") == "backup" and x.get("status") == "downloaded_processed"
