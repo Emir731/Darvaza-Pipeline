@@ -141,24 +141,55 @@ def read_clip(asset, geom_wgs84):
 
 
 def select_date_spread(items):
+    """Select a temporally stratified archive sample, not just the newest scenes.
+
+    The previous newest-first cap could fill all 1,000 slots with recent scenes,
+    leaving early Landsat years invisible to the comparison engine. Keep the
+    clearest scene from each available year/month first, then use remaining
+    capacity for additional distinct acquisitions.
+    """
+    from collections import defaultdict
+
     ordered = sorted(
         (item for item in items if item.datetime is not None),
         key=lambda item: item.datetime,
-        reverse=True,
     )
-    # Keep every distinct catalogue scene; historical backfills must not silently
-    # collapse multiple acquisitions from the same month into one representative.
-    seen = set()
-    chosen = []
+    buckets = defaultdict(list)
     for item in ordered:
-        key = (item.id, item.datetime.isoformat())
-        if key in seen:
-            continue
-        seen.add(key)
+        buckets[(item.datetime.year, item.datetime.month)].append(item)
+
+    # One best-QA scene per calendar month preserves long-term seasonal coverage.
+    chosen = []
+    selected_ids = set()
+    for key in sorted(buckets):
+        candidates = sorted(
+            buckets[key],
+            key=lambda item: (
+                float(item.properties.get("eo:cloud_cover", 100.0) or 100.0),
+                item.datetime,
+                item.id,
+            ),
+        )
+        item = candidates[0]
         chosen.append(item)
+        selected_ids.add((item.id, item.datetime.isoformat()))
         if len(chosen) >= MAX_SCENES:
             break
-    return chosen
+
+    # Fill remaining slots with evenly distributed unused acquisitions.
+    remaining = [
+        item for item in ordered
+        if (item.id, item.datetime.isoformat()) not in selected_ids
+    ]
+    capacity = max(0, MAX_SCENES - len(chosen))
+    if capacity and remaining:
+        if len(remaining) <= capacity:
+            chosen.extend(remaining)
+        else:
+            indexes = np.linspace(0, len(remaining) - 1, capacity, dtype=int)
+            chosen.extend(remaining[i] for i in indexes)
+
+    return sorted(chosen, key=lambda item: item.datetime, reverse=True)
 
 
 def write_cog(values, valid, transform, crs, output_path: Path, scene_id: str, product: str, units: str):
@@ -234,6 +265,13 @@ def process_scene(original):
         "ndmi": normalized_difference(clipped["nir08"], clipped["swir16"], clipped["qa_pixel"]),
         "mndwi": normalized_difference(clipped["green"], clipped["swir16"], clipped["qa_pixel"]),
     }
+    # Publish calibrated surface reflectance bands as their own temporal products.
+    reflectance_products = {}
+    clear = qa_clear_mask(clipped["qa_pixel"])
+    for key, band in (("reflectance_red", clipped["red"]), ("reflectance_nir", clipped["nir08"])):
+        values, masked = scaled_reflectance(band)
+        valid = clear & ~masked & np.isfinite(values)
+        reflectance_products[key] = (values, valid)
     acquired = original.datetime
     date = acquired.date().isoformat()
     stem = f"{date}_{original.id}".replace("/", "_")
@@ -244,8 +282,10 @@ def process_scene(original):
         "ndvi": ("NDVI", "index", -1.0, 1.0, "RdYlGn"),
         "ndmi": ("NDMI", "index", -1.0, 1.0, "BrBG"),
         "mndwi": ("MNDWI", "index", -1.0, 1.0, "BrBG"),
+        "reflectance_red": ("Red surface reflectance", "reflectance fraction", -0.2, 1.0, "magma"),
+        "reflectance_nir": ("NIR surface reflectance", "reflectance fraction", -0.2, 1.0, "viridis"),
     }
-    for key, (values, valid) in indices.items():
+    for key, (values, valid) in {**indices, **reflectance_products}.items():
         valid_pct = float(valid.mean() * 100.0)
         if not np.isfinite(valid_pct) or valid_pct < 20.0:
             product_failures.append({"product": key, "error": f"Insufficient valid pixels: {valid_pct:.2f}%"})
@@ -262,7 +302,9 @@ def process_scene(original):
                 "ndvi": "(NIR - Red) / (NIR + Red)",
                 "ndmi": "(NIR - SWIR1) / (NIR + SWIR1)",
                 "mndwi": "(Green - SWIR1) / (Green + SWIR1)",
-            }[key],
+            }[key] if key in {"ndvi", "ndmi", "mndwi"} else (
+                "Landsat Collection 2 Level-2 scaled surface reflectance; QA_PIXEL bits 0-5 masked"
+            ),
         }
 
     # Planetary Computer uses lwir11 for Landsat 8/9 ST_B10 and lwir for
