@@ -13,7 +13,9 @@ import rasterio
 from pystac_client import Client
 from rasterio.warp import reproject,Resampling
 from rasterio.shutil import copy as rio_copy
-from rasterio.transform import from_origin
+from rasterio.transform import from_origin, array_bounds
+from rasterio.windows import Window, transform as window_transform
+from rasterio.warp import transform_bounds
 from pyproj import Transformer
 from shapely.geometry import box,mapping
 
@@ -81,12 +83,15 @@ def preview_change(delta,valid,path,before_year,after_year):
     radius=int(1500/RES);col=int((CENTER_X-TRANSFORM.c)/TRANSFORM.a);row=int((CENTER_Y-TRANSFORM.f)/TRANSFORM.e)
     c0=max(0,col-radius);c1=min(width,col+radius);r0=max(0,row-radius);r1=min(height,row+radius)
     view=delta[r0:r1,c0:c1];mask=valid[r0:r1,c0:c1]
-    fig,ax=plt.subplots(figsize=(6,5),dpi=140)
-    image=ax.imshow(np.ma.masked_where(~mask,view),cmap="magma",vmin=0,vmax=1)
-    ax.scatter([col-c0],[row-r0],marker="+",s=70,color="cyan")
-    ax.set_title(f"IO LULC class transitions · {before_year} → {after_year}")
-    ax.set_axis_off();fig.colorbar(image,ax=ax,label="1 = class changed · 0 = unchanged")
-    fig.tight_layout();fig.savefig(path,bbox_inches="tight");plt.close(fig)
+    if not mask.any(): raise RuntimeError("No valid pixels for land-cover comparison preview")
+    rgba=np.zeros((*view.shape,4),dtype=np.uint8)
+    rgba[mask & (view==1)]=[225,75,45,230]
+    rgba[mask & (view==0)]=[40,115,190,45]
+    plt.imsave(path,rgba)
+    cropped_transform=window_transform(Window(c0,r0,c1-c0,r1-r0),TRANSFORM)
+    west,south,east,north=array_bounds(view.shape[0],view.shape[1],cropped_transform)
+    bounds=transform_bounds(CRS,"EPSG:4326",west,south,east,north,densify_pts=21)
+    return [float(bounds[0]),float(bounds[1]),float(bounds[2]),float(bounds[3])]
 
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
@@ -110,7 +115,7 @@ def main():
         write_cog(delta,cog,{"product":"LAND_COVER_CLASS_TRANSITION","before_year":before["year"],
           "after_year":after["year"],"units":"binary_class_change","valid_pixel_pct":round(float(valid.mean()*100),2),
           "scientific_status":"exploratory_classification_change_not_ground_truth"})
-        preview_change(delta,valid,png,before["year"],after["year"])
+        preview_bounds=preview_change(delta,valid,png,before["year"],after["year"])
         vals=before["array"][valid].astype(int);next_vals=after["array"][valid].astype(int)
         transitions={}
         for a,b in zip(vals.tolist(),next_vals.tolist()):
@@ -124,6 +129,7 @@ def main():
           "before_acquired_at":f"{before['year']}-01-01T00:00:00Z",
           "after_acquired_at":f"{after['year']}-01-01T00:00:00Z",
           "resolution_m":RES,"crs":CRS,"common_valid_pixel_pct":round(float(valid.mean()*100),2),
+          "preview_bounds_wgs84":preview_bounds,
           "mean_delta":round(changed_count/max(1,valid_count)*100,3),"units":"% of common valid pixels changed",
           "changed_pixels":changed_count,"common_valid_pixels":valid_count,
           "changed_area_km2":round(changed_count*RES*RES/1e6,4),
