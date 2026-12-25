@@ -115,13 +115,11 @@ def _make_fire_pairs(rows,covered_dates,manifest,build_root):
             stem=f"{source}_{kind}_{before_stamp[:16]}_{after_stamp[:16]}".replace(":","").replace("-","").replace("T","_")
             stem="".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in stem)
             png=out_dir/(stem+"_delta.png")
-            fig,ax=plt.subplots(figsize=(6,5),dpi=140)
-            im=ax.imshow(delta,cmap="RdBu_r",interpolation="nearest",extent=(-1.5,1.5,-1.5,1.5),origin="upper")
-            ax.scatter([0],[0],marker="+",s=70,color="black")
-            ax.set_title(f"{source} hotspot count difference · after − before")
-            ax.set_xlabel("km east/west from crater centre");ax.set_ylabel("km north/south")
-            fig.colorbar(im,ax=ax,label="detection-count difference per source-sized cell")
-            fig.tight_layout();fig.savefig(png,bbox_inches="tight");plt.close(fig)
+            limit=max(1.0,float(np.nanpercentile(np.abs(delta),98)))
+            norm=plt.Normalize(vmin=-limit,vmax=limit,clip=True)
+            rgba=plt.get_cmap("RdBu_r")(norm(delta.astype(np.float32)))
+            rgba[...,3]=0.82
+            plt.imsave(png,rgba)
             before_date=start_a.isoformat();after_date=start_b.isoformat()
             pair={"id":stem,"product":"fire","label":f"{source} hotspot-count difference",
               "source_id":source,"before_scene_id":f"FIRMS-{source}-{before_date}",
