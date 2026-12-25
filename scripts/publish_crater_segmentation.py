@@ -87,8 +87,10 @@ def matched_pairs(scenes):
 def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
     pairs=[]; change_dir=asset_dir/"change";change_dir.mkdir(parents=True,exist_ok=True)
     for before,after in matched_pairs(scenes):
-        before_path=source_dir/before["scene_id"]/Path(before["assets"]["consensus"]).name
-        after_path=source_dir/after["scene_id"]/Path(after["assets"]["consensus"]).name
+        # asset_dir contains the previously published archive plus this run's new scenes.
+        # Use it so comparisons span multiple workflow runs, not only scenes processed today.
+        before_path=asset_dir/before["scene_id"]/Path(before["assets"]["consensus"]).name
+        after_path=asset_dir/after["scene_id"]/Path(after["assets"]["consensus"]).name
         if not before_path.is_file() or not after_path.is_file(): continue
         with rasterio.open(before_path) as bds:
             b=bds.read(1).astype(np.float32);bt=bds.transform;bc=bds.crs;bn=bds.nodata
