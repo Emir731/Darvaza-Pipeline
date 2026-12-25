@@ -13,7 +13,7 @@ on:
   # Run after the satellite publisher finishes so both workflows never race
   # while writing the shared Hugging Face dataset.
   workflow_run:
-    workflows: ["Discover and publish satellite observations", "Process and publish climate temperature change and Darvaza backups"]
+    workflows: ["Discover and publish satellite observations", "Process and publish climate temperature change and Darvaza backups", "Crater segmentation and independent validation"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
