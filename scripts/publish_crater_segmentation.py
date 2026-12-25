@@ -132,7 +132,6 @@ def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
         ax.set_title("Experimental crater-candidate consensus difference")
         ax.set_axis_off();fig.colorbar(im,ax=ax,label="after − before · consensus score")
         fig.tight_layout();fig.savefig(png,bbox_inches="tight");plt.close(fig)
-        rel_cog=cog.relative_to(manifest_path_root(manifest,asset_dir)) if False else None
         delta_mean=float(np.mean(dv[vm]))
         pair={"id":stem,"product":"crater_morphology","label":"Experimental candidate-consensus difference",
           "before_scene_id":before["scene_id"],"after_scene_id":after["scene_id"],
@@ -147,7 +146,7 @@ def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
           "spatial_extent":"3 km x 3 km preview around Darvaza reference point",
           "spatial_change_summary":{"units":"candidate consensus score","spatial_extent":"3 km x 3 km preview",
             "interpretation":"Change in algorithmic candidate consensus only; not physical crater growth or boundary displacement."},
-          "assets":{"delta":(cog.relative_to(manifest_path_root(manifest,asset_dir)).as_posix() if False else "assets/crater-segmentation/change/"+cog.name),
+          "assets":{"delta":"assets/crater-segmentation/change/"+cog.name,
                     "delta_preview":"assets/crater-segmentation/change/"+png.name},
           "preview":"assets/crater-segmentation/change/"+png.name}
         pairs.append(pair)
