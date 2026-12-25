@@ -91,8 +91,8 @@ def entries():
         for row in report.get("results",[]):
             products={}
             for key,p in (row.get("products") or {}).items():
-                if p.get("cog") and key in {"ndvi","ndmi","mndwi","lst"}:
-                    products[key]={"path":ROOT/"landsat"/p["cog"],"units":p.get("units","index" if key!="lst" else "°C"),
+                if p.get("cog") and key in {"ndvi","ndmi","mndwi","lst","reflectance_red","reflectance_nir"}:
+                    products[key]={"path":ROOT/"landsat"/p["cog"],"units":p.get("units","index" if key not in {"lst","reflectance_red","reflectance_nir"} else ("°C" if key=="lst" else "reflectance fraction")),
                                    "label":p.get("label",key.upper())}
             if products:
                 out.append({"sensor":"landsat-c2-l2","scene_id":row["scene_id"],"acquired_at":row["acquired_at"],
