@@ -178,6 +178,7 @@ def build_moisture_pairs():
           "mean_delta":round(delta,6),"units":"m³/m³",
           "change_method":"same_era5_land_grid_cell_temporal_difference",
           "spatial_extent":"Approximate 0.1° ERA5-Land grid cell (~9 km); regional context, not crater-scale",
+          "spatial_change_summary":{"units":"m³/m³","spatial_extent":"Approximate 0.1° ERA5-Land grid cell (~9 km); regional context, not crater-scale"},
           "preview_bounds_wgs84":bounds,"preview":png.name,
           "scientific_status":"regional_reanalysis_context_not_crater_scale"})
     for variable,months in month_values.items():
