@@ -61,7 +61,7 @@ def main():
    write_cog(red_sr,nt,nc,red_sr_out,{**common_tags,"product":"B04_RED_SURFACE_REFLECTANCE"})
    write_cog(nir_sr,nt,nc,nir_sr_out,{**common_tags,"product":"B08_NIR_SURFACE_REFLECTANCE"})
    v=ndvi[valid]
-   results.append({"scene_id":item.id,"date":date,"platform":item.properties.get("platform"),"cloud_cover_pct":item.properties.get("eo:cloud_cover"),"native_resolution_m":10,"crs":nc.to_string(),"valid_pixels":int(valid.sum()),"valid_fraction":round(float(valid.mean()),4),"median_ndvi":round(float(np.median(v)),4),"p10_ndvi":round(float(np.percentile(v,10)),4),"p90_ndvi":round(float(np.percentile(v,90)),4),"cog":str(out.relative_to(OUT)),"surface_reflectance":{"B04_red_cog":str(red_sr_out.relative_to(OUT)),"B08_nir_cog":str(nir_sr_out.relative_to(OUT)),"valid_pixels":int(valid.sum()),"scale_factor":0.0001}})
+   results.append({"scene_id":item.id,"date":date,"acquired_at":item.datetime.isoformat().replace("+00:00","Z") if item.datetime else date,"platform":item.properties.get("platform"),"cloud_cover_pct":item.properties.get("eo:cloud_cover"),"native_resolution_m":10,"crs":nc.to_string(),"valid_pixels":int(valid.sum()),"valid_fraction":round(float(valid.mean()),4),"median_ndvi":round(float(np.median(v)),4),"p10_ndvi":round(float(np.percentile(v,10)),4),"p90_ndvi":round(float(np.percentile(v,90)),4),"cog":str(out.relative_to(OUT)),"surface_reflectance":{"B04_red_cog":str(red_sr_out.relative_to(OUT)),"B08_nir_cog":str(nir_sr_out.relative_to(OUT)),"valid_pixels":int(valid.sum()),"scale_factor":0.0001}})
   except Exception as e:
    failures.append({"scene_id":item.id,"error":f"{type(e).__name__}: {str(e)[:240]}"})
    print(f"SKIP {item.id}: {type(e).__name__}: {e}")
