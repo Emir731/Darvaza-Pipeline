@@ -256,3 +256,5 @@ jobs:
           else
             echo "No new Sentinel-2 scenes or suitability rejections; keeping the existing candidate products."
           fi
+
+# Re-run full historical discovery after the Landsat sampling test fix.
