@@ -199,8 +199,11 @@ def analyse(manifest, build_root):
     result["daily_detection_counts"]={}
     daily=defaultdict(int)
     for row in rows: daily[(row["source_id"],row["date"])]+=1
-    for (source,stamp),count in sorted(daily.items()):
-        result["daily_detection_counts"].setdefault(source,[]).append({"date":stamp,"detections":count})
+    for source,dates in covered_dates.items():
+        result["daily_detection_counts"][source]=[
+            {"date":stamp,"detections":daily.get((source,stamp),0)}
+            for stamp in sorted(dates)
+        ]
     result["covered_daily_files"]={source:len(days) for source,days in covered_dates.items()}
     result["comparison_pair_count"]=len(fire_pairs)
     manifest.setdefault("change_products",[])
