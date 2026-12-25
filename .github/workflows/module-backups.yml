@@ -436,8 +436,17 @@ jobs:
               path_in_repo="assets/darvaza-change",
               repo_id="drake31/darvaza-watch-data",
               repo_type="dataset",
-              commit_message="data: publish historical Darvaza Sentinel comparison layers",
+              commit_message="data: publish historical Darvaza satellite comparison layers",
           )
+          fire_folder = Path("build/assets/firms-change")
+          if fire_folder.is_dir() and any(fire_folder.iterdir()):
+              api.upload_folder(
+                  folder_path=str(fire_folder),
+                  path_in_repo="assets/firms-change",
+                  repo_id="drake31/darvaza-watch-data",
+                  repo_type="dataset",
+                  commit_message="data: publish FIRMS comparison map overlays",
+              )
           api.upload_file(
               path_or_fileobj="build/manifest.json",
               path_in_repo="manifest.json",
