@@ -24,7 +24,7 @@ on:
         type: number
         default: 180
       full_archive:
-        description: Include up to 90 days of historical NASA FIRMS Standard Processing detections
+        description: Process the available historical satellite archive and FIRMS detections; push commits marked [full-archive] also enable this mode
         required: false
         type: boolean
         default: true
