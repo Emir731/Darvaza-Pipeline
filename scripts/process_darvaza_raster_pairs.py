@@ -141,7 +141,7 @@ def build():
                       "source_id":sensor,"before_scene_id":before["scene_id"],"after_scene_id":after["scene_id"],
                       "before_date":bd.date().isoformat(),"after_date":ad.date().isoformat(),
                       "before_acquired_at":before["acquired_at"],"after_acquired_at":after["acquired_at"],
-                      "temporal_gap_days":round(gap,3),"crs":crs.to_string(),"resolution_m":float(max(res)),
+                      "temporal_gap_days":round(gap,3),"crs":crs.to_string(),"resolution_m":float(max(res)),"units":before["products"][product]["units"],
                       "common_valid_pixel_pct":round(float(valid.mean()*100),2),
                       "mean_delta":round(float(np.nanmean(d[valid])),6),
                       "median_delta":round(float(np.nanmedian(d[valid])),6),
