@@ -416,6 +416,7 @@ jobs:
           python scripts/process_darvaza_raster_pairs.py
           python scripts/publish_darvaza_raster_pairs.py --manifest build/manifest.json
       - name: Publish Darvaza comparison assets and updated manifest
+        id: publish-darvaza-comparison-assets
         continue-on-error: true
         if: steps.darvaza-raster-pairs.outcome == 'success'
         env:
@@ -524,6 +525,9 @@ jobs:
           SENTINEL1: ${{ steps.process-sentinel1.outcome || 'not-run' }}
           REMAINING: ${{ steps.process-remaining.outcome || 'not-run' }}
           MOISTURE: ${{ steps.process-moisture.outcome || 'not-run' }}
+          LANDCOVER_HISTORY: ${{ steps.darvaza-landcover-history.outcome || 'not-run' }}
+          RASTER_PAIRS: ${{ steps.darvaza-raster-pairs.outcome || 'not-run' }}
+          PAIR_PUBLISH: ${{ steps.publish-darvaza-comparison-assets.outcome || 'not-run' }}
           CANONICAL_MANIFEST: ${{ steps.fetch-canonical-manifest.outcome || 'not-run' }}
           MODULE_QA: ${{ steps.validate-modules.outcome || 'not-run' }}
           PUBLISH: ${{ steps.publish-modules.outcome || 'not-run' }}
@@ -531,10 +535,30 @@ jobs:
           python - <<'PY'
           import json, os
           from pathlib import Path
-          keys = ["PIPELINE_CHECKOUT","BOUNDARY_CHECKOUT","PYTHON_SETUP","DEPENDENCIES","CHECKPOINT_DATE","CREDENTIALS","COMPILE","ACTIONLINT","UNIT_TESTS","ELEVATION","CLIMATE","TEMPERATURE","CHANGE","SENTINEL2","LANDSAT","SENTINEL1","REMAINING","MOISTURE","CANONICAL_MANIFEST","MODULE_QA","PUBLISH"]
+          keys = ["PIPELINE_CHECKOUT","BOUNDARY_CHECKOUT","PYTHON_SETUP","DEPENDENCIES","CHECKPOINT_DATE","CREDENTIALS","COMPILE","ACTIONLINT","UNIT_TESTS","ELEVATION","CLIMATE","TEMPERATURE","CHANGE","SENTINEL2","LANDSAT","SENTINEL1","REMAINING","MOISTURE","LANDCOVER_HISTORY","RASTER_PAIRS","PAIR_PUBLISH","CANONICAL_MANIFEST","MODULE_QA","PUBLISH"]
           rows = {key.lower(): os.environ.get(key, "not-run") for key in keys}
           failures = {k:v for k,v in rows.items() if v not in ("success", "skipped")}
-          remaining_path = Path("build/module-backups/remaining-modules-summary.json")
+          pair_report = Path("build/module-backups/darvaza/change/raster-pairs-report.json")
+           if pair_report.is_file():
+               try:
+                   pair_data = json.loads(pair_report.read_text(encoding="utf-8"))
+                   if pair_data.get("pair_count", 0) <= 0:
+                       failures["raster_pairs:no_comparable_products"] = "No same-variable temporal comparison passed common-data QA."
+               except Exception as exc:
+                   failures["raster_pairs:report"] = f"unreadable: {type(exc).__name__}: {exc}"
+           else:
+               failures["raster_pairs:report"] = "comparison report was not produced"
+           landcover_report = Path("build/module-backups/darvaza/change/landcover-history-report.json")
+           if landcover_report.is_file():
+               try:
+                   landcover_data = json.loads(landcover_report.read_text(encoding="utf-8"))
+                   if landcover_data.get("pair_count", 0) <= 0:
+                       failures["landcover_history:no_year_pairs"] = "Annual 10 m land-cover maps did not yield a valid same-product year pair."
+               except Exception as exc:
+                   failures["landcover_history:report"] = f"unreadable: {type(exc).__name__}: {exc}"
+           else:
+               failures["landcover_history:report"] = "annual land-cover history report was not produced"
+           remaining_path = Path("build/module-backups/remaining-modules-summary.json")
           if remaining_path.is_file():
               try:
                   remaining = json.loads(remaining_path.read_text(encoding="utf-8"))
