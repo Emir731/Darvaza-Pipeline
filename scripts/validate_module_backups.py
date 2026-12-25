@@ -119,13 +119,29 @@ def main():
         canonical_manifest = load(canonical_manifest_path)
     else:
         unresolved.append("darvaza: canonical Hugging Face manifest unavailable for active-fire and crater-morphology QA")
+    # The canonical satellite manifest stores FIRMS evidence in observations
+    # (source_id + dated CSV asset + provenance), not in time_series.thermal_activity.
+    # Count only explicit FIRMS CSV assets with a real source observation and provenance.
+    observations = canonical_manifest.get("observations", [])
+    fire_sources = {"viirs-375m", "modis-thermal"}
+    fire_csv_observations = []
+    for observation in observations:
+        if observation.get("source_id") not in fire_sources:
+            continue
+        assets = observation.get("assets", [])
+        csv_assets = [
+            asset for asset in assets
+            if str(asset.get("href", "")).lower().endswith(".csv")
+            and asset.get("media_type") == "text/csv"
+        ]
+        provenance = observation.get("provenance", {})
+        if csv_assets and provenance.get("run_id") and provenance.get("processing_version", "").startswith("firms"):
+            fire_csv_observations.append((observation, csv_assets))
+    fire_csv_count = sum(len(assets) for _, assets in fire_csv_observations)
+    fire_ok = fire_csv_count > 0
+    # Keep crater morphology tied to its own canonical manifest contract.
     time_series = canonical_manifest.get("time_series", {})
-    fire = time_series.get("thermal_activity", {})
     crater_morphology = time_series.get("crater_segmentation", {})
-    fire_ok = (
-        fire.get("status") in {"no_detections_in_queried_period", "detections_available_exploratory"}
-        and fire.get("input_csv_files", 0) > 0
-    )
     morphology_ok = (
         crater_morphology.get("status") == "exploratory_candidates_not_verified"
         and crater_morphology.get("scenes_processed", 0) > 0
@@ -155,7 +171,7 @@ def main():
     )
     darvaza_submodules = {
         "surface-temperature": {"status": "processed_review_pending" if surface_temperature_ok else "unresolved", "source": "MODIS Terra/Aqua LST", "report": "temperature/report.json"},
-        "active-fire": {"status": "processed_review_pending" if fire_ok else "unresolved", "source": "NASA FIRMS VIIRS/MODIS", "manifest_field": "time_series.thermal_activity"},
+        "active-fire": {"status": "processed_review_pending" if fire_ok else "unresolved", "source": "NASA FIRMS VIIRS/MODIS", "manifest_field": "observations[source_id=viirs-375m|modis-thermal].assets[*.csv]"},
         "vegetation-ndvi": {"status": "processed_review_pending" if vegetation_ndvi_ok else "unresolved", "source": "Sentinel-2 L2A or MODIS Terra/Aqua", "report": "darvaza/sentinel2/sentinel2-report.json"},
         "surface-moisture": {"status": "processed_review_pending" if moisture_ok else "unresolved", "source": "ECMWF ERA5-Land via Open-Meteo", "report": "darvaza/surface-moisture/report.json"},
         "surface-reflectance": {"status": "processed_review_pending" if surface_reflectance_ok else "unresolved", "source": "Sentinel-2 L2A / Landsat C2 L2", "report": "darvaza/landsat/processing-report.json"},
