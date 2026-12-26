@@ -191,6 +191,8 @@ jobs:
           mkdir -p central-data/assets
           if [ -d build/assets ]; then cp -R build/assets/. central-data/assets/; fi
           cp build/manifest.json central-data/manifest.json
+          # Keep previously published date-pair metadata when discovery refreshes the catalogue.
+          python scripts/merge_change_products.py central-data/manifest.json
           if [ -f central-data/geography/catalog.json ]; then
             python scripts/validate_geography_catalog.py central-data/geography/catalog.json
           fi
