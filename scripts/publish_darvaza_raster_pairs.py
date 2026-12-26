@@ -1,3 +1,4 @@
+# Full-archive backfill publishes before, after and delta previews for every supported raster pair.
 #!/usr/bin/env python3
 """Publish same-sensor Darvaza change rasters into the canonical manifest."""
 from __future__ import annotations
