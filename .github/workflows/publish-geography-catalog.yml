@@ -66,7 +66,6 @@ jobs:
       - name: Restore last published geography assets
         run: |
           mkdir -p central-data/geography/assets
-          base="https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/assets"
           # The GitHub checkout contains a lightweight 182-row site snapshot.
           # The canonical dataset manifest is much larger and must never be replaced
           # by that snapshot during a geography-only publication.
