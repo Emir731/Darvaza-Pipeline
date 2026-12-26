@@ -177,6 +177,15 @@ def build_moisture_pairs():
         if not np.isfinite(delta):return
         stem=re.sub(r"[^A-Za-z0-9._-]+","_",f"era5land_{variable}_{level}_{before_stamp}_{after_stamp}")
         png=OUT/f"{stem}_delta.png"
+        before_png=OUT/f"{stem}_before.png"; after_png=OUT/f"{stem}_after.png"
+        vmin=min(av,bv); vmax=max(av,bv)
+        if vmax<=vmin: vmax=vmin+1.0
+        source_norm=matplotlib.colors.Normalize(vmin=vmin,vmax=vmax,clip=True)
+        for value,path in ((av,before_png),(bv,after_png)):
+            image_values=np.full((64,64),value,dtype=np.float32)
+            source_rgba=matplotlib.colormaps["viridis"](source_norm(image_values))
+            source_rgba[...,3]=0.92
+            plt.imsave(path,source_rgba)
         fig,ax=plt.subplots(figsize=(5,4),dpi=130)
         im=ax.imshow([[delta]],cmap="RdBu_r",vmin=-0.15,vmax=0.15,
                      extent=(bounds[0],bounds[2],bounds[1],bounds[3]),origin="upper")
@@ -196,6 +205,7 @@ def build_moisture_pairs():
           "spatial_extent":"Approximate 0.1° ERA5-Land grid cell (~9 km); regional context, not crater-scale",
           "spatial_change_summary":{"units":"m³/m³","spatial_extent":"Approximate 0.1° ERA5-Land grid cell (~9 km); regional context, not crater-scale"},
           "preview_bounds_wgs84":bounds,"preview":png.name,
+          "before_preview":before_png.name,"after_preview":after_png.name,
           "scientific_status":"regional_reanalysis_context_not_crater_scale"})
     for variable,months in month_values.items():
         keys=sorted(months)
