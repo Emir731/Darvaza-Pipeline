@@ -9,6 +9,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from rasterio.shutil import copy as rio_copy
+from rasterio.warp import reproject, Resampling
 from pyproj import Transformer
 p=argparse.ArgumentParser()
 p.add_argument("--manifest",type=Path,required=True)
@@ -106,12 +107,24 @@ def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
             b=bds.read(1).astype(np.float32);bt=bds.transform;bc=bds.crs;bn=bds.nodata
         with rasterio.open(after_path) as ads:
             a=ads.read(1).astype(np.float32);at=ads.transform;ac=ads.crs;an=ads.nodata
-        if b.shape!=a.shape or bt!=at or bc!=ac: continue
-        valid=np.isfinite(a)&np.isfinite(b)
-        if bn is not None: valid &= b!=bn
-        if an is not None: valid &= a!=an
-        if valid.mean()*100<20: continue
-        delta=a-b
+        # Scene rasters can have different crops or grids. Reproject the later
+        # candidate score onto the earlier scene's grid before comparing.
+        aligned=np.full(b.shape,np.nan,dtype=np.float32)
+        reproject(
+            source=a,destination=aligned,
+            src_transform=at,src_crs=ac,src_nodata=an,
+            dst_transform=bt,dst_crs=bc,dst_nodata=np.nan,
+            resampling=Resampling.nearest,
+        )
+        before_valid=np.isfinite(b)
+        if bn is not None: before_valid &= b!=bn
+        after_valid=np.isfinite(aligned)
+        valid=before_valid&after_valid
+        overlap_pixels=int(valid.sum())
+        smaller_footprint=max(1,min(int(before_valid.sum()),int(after_valid.sum())))
+        overlap_pct=overlap_pixels/smaller_footprint*100.0
+        if overlap_pixels<100 or overlap_pct<20: continue
+        delta=aligned-b
         # Focus the map preview on a 3 km square around the documented crater reference point.
         cfg=json.loads((Path(__file__).resolve().parents[1]/"config/darvaza-aoi.json").read_text())
         center=cfg["center"]
@@ -154,7 +167,7 @@ def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
           "before_scene_id":before["scene_id"],"after_scene_id":after["scene_id"],
           "before_date":stamp_b.date().isoformat(),"after_date":stamp_a.date().isoformat(),
           "before_acquired_at":before["acquired_at"],"after_acquired_at":after["acquired_at"],
-          "resolution_m":abs(float(bt.a)),"common_valid_pixel_pct":round(float(valid.mean()*100),2),
+          "resolution_m":abs(float(bt.a)),"common_valid_pixel_pct":round(float(overlap_pct),2),
           "mean_delta":round(delta_mean,5),"units":"candidate consensus score",
           "positive_change_pct":round(float((dv[vm]>0.05).mean()*100),2),
           "negative_change_pct":round(float((dv[vm]<-0.05).mean()*100),2),
