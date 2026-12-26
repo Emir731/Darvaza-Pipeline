@@ -1,3 +1,4 @@
+# Full historical backfill trigger: commits marked [full-archive] process the full available catalogue and FIRMS archive.
 name: Discover and publish satellite observations
 # [full-archive] Historical archive rebuild trigger; downstream backup workflow reads the commit marker.
 # Backfill run: include the expanded historical Landsat sampling and reflectance-pair processor.
