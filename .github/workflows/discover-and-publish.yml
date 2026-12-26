@@ -258,3 +258,5 @@ jobs:
           fi
 
 # Re-run full historical discovery after the Landsat sampling test fix.
+
+# Retry the historical archive from the Landsat scene-level recovery checkpoint.
