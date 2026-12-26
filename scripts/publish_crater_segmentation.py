@@ -81,9 +81,8 @@ def matched_pairs(scenes):
             dt=datetime.fromisoformat(str(row["acquired_at"]).replace("Z","+00:00"))
         except (KeyError,TypeError,ValueError):
             continue
-        import re
-        match=re.search(r"_T(\\d{2}[A-Z]{3})_",str(row.get("scene_id") or ""))
-        tile=match.group(1) if match else "unknown"
+        from crater_temporal_pairs import sentinel2_tile
+        tile=sentinel2_tile(str(row.get("scene_id") or ""))
         buckets[(tile,dt.month)][dt.year].append(row)
     found=[]
     for (tile,month),year_groups in buckets.items():

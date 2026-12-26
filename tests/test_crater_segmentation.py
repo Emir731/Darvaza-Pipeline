@@ -7,6 +7,15 @@ from segment_crater_candidates import otsu_threshold,assess_area_sensitivity,is_
 from validate_crater_reference import overlap_metrics,boundary_f1,validate_reference_metadata
 
 class SegmentationTests(unittest.TestCase):
+
+    def test_sentinel2_tile_extraction_is_exact(self):
+        from crater_temporal_pairs import sentinel2_tile
+        self.assertEqual(
+            sentinel2_tile("S2A_MSIL2A_20210528T013546_N0300_R063_T40TFK_20210528T013546"),
+            "40TFK",
+        )
+        self.assertEqual(sentinel2_tile("scene_without_mgrs_tile"), "unknown")
+
     def test_area_sensitivity_is_withheld_for_unstable_candidates(self):
         quality,summary,diagnostics,status=assess_area_sensitivity(100,[400,3550,32400])
         self.assertEqual(quality,"unstable_segmentation_sensitivity_do_not_use_area")
