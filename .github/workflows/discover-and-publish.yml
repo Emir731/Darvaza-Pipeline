@@ -5,23 +5,13 @@ name: Discover and publish satellite observations
 on:
   push:
     branches: [main, feature/sentinel1-rtc-and-firms-analysis, feature/crater-segmentation-validation]
+    # Only catalogue/discovery changes should auto-start this publisher.
+    # Processor, QA, and workflow edits are run manually after code changes settle;
+    # otherwise every rapid fix commit fans out duplicate workflow_run publishers.
     paths:
       - "config/**"
       - "scripts/discover_scenes.py"
       - "scripts/analyze_firms.py"
-      - "scripts/process_landsat.py"
-      - "scripts/process_landsat_pairs.py"
-      - "scripts/process_sentinel1_rtc.py"
-      - "scripts/segment_crater_candidates.py"
-      - "scripts/publish_*.py"
-      - "scripts/merge_processing.py"
-      - "scripts/sync_huggingface_dataset.py"
-      - "scripts/process_change_backups.py"
-      - "requirements.txt"
-      - ".github/workflows/discover-and-publish.yml"
-      - ".github/workflows/module-backups.yml"
-      - ".github/workflows/crater-segmentation.yml"
-      - ".github/workflows/publish-geography-catalog.yml"
   workflow_dispatch:
     inputs:
       days_back:
