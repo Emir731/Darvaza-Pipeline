@@ -22,10 +22,21 @@ def publish(manifest_path:Path,report_path:Path,source_dir:Path,asset_dir:Path,a
             shutil.copy2(src,asset_dir/name)
             copied[role]=f"{asset_prefix}/{name}"
         preview_src=source_dir/pair["preview"]
-        if not preview_src.is_file(): raise FileNotFoundError(preview_src)
-        preview_name=f"{pair_id}_preview.png"
+        before_src=source_dir/pair.get("before_preview","")
+        after_src=source_dir/pair.get("after_preview","")
+        for required in (preview_src,before_src,after_src):
+            if not required or not required.is_file():
+                raise FileNotFoundError(required or "Missing before/after preview reference")
+        preview_name=f"{pair_id}_delta_preview.png"
+        before_name=f"{pair_id}_before_preview.png"
+        after_name=f"{pair_id}_after_preview.png"
         shutil.copy2(preview_src,asset_dir/preview_name)
-        record={**pair,"assets":{**copied,"delta_preview":f"{asset_prefix}/{preview_name}"},
+        shutil.copy2(before_src,asset_dir/before_name)
+        shutil.copy2(after_src,asset_dir/after_name)
+        record={**pair,"assets":{**copied,
+          "before_preview":f"{asset_prefix}/{before_name}",
+          "after_preview":f"{asset_prefix}/{after_name}",
+          "delta_preview":f"{asset_prefix}/{preview_name}"},
           "pipeline_repository":"https://github.com/Emir731/Darvaza-Pipeline",
           "processing_version":"darvaza-same-sensor-change/0.1",
           "published_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z")}
