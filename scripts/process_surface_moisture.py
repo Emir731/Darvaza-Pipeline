@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -75,8 +76,63 @@ def main() -> None:
         "models": "era5_land",
         "timezone": "UTC",
     }
-    response = requests.get(BASE_URL, params=params, timeout=TIMEOUT)
-    response.raise_for_status()
+    # Open-Meteo may temporarily rate-limit archive requests. Retry 429 and
+    # transient 5xx responses with bounded exponential backoff; never fabricate
+    # a fallback series or silently mark an unavailable source as processed.
+    response = None
+    last_error = None
+    for attempt in range(5):
+        try:
+            response = requests.get(BASE_URL, params=params, timeout=TIMEOUT)
+            if response.status_code == 429 or response.status_code in {500, 502, 503, 504}:
+                retry_after = response.headers.get("Retry-After")
+                try:
+                    wait_seconds = min(600, max(30, int(float(retry_after)))) if retry_after else min(480, 60 * (2 ** attempt))
+                except (TypeError, ValueError):
+                    wait_seconds = min(480, 60 * (2 ** attempt))
+                if attempt == 4:
+                    response.raise_for_status()
+                print(f"ERA5-Land returned HTTP {response.status_code}; retry {attempt + 1}/4 in {wait_seconds}s.", flush=True)
+                time.sleep(wait_seconds)
+                continue
+            response.raise_for_status()
+            break
+        except requests.RequestException as exc:
+            last_error = exc
+            if attempt == 4:
+                break
+            wait_seconds = min(480, 60 * (2 ** attempt))
+            print(f"ERA5-Land request error ({type(exc).__name__}); retry {attempt + 1}/4 in {wait_seconds}s.", flush=True)
+            time.sleep(wait_seconds)
+    if response is None or response.status_code != 200:
+        OUT.mkdir(parents=True, exist_ok=True)
+        error_text = str(last_error or (response.text[:1000] if response is not None else "No HTTP response"))
+        failure_report = {
+            "schema_version": "1.0.0",
+            "module_id": "darvaza-surface-moisture",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "status": "source_request_failed_retryable",
+            "source": {
+                "provider": "ECMWF",
+                "dataset": "ERA5-Land hourly reanalysis",
+                "delivery": "Open-Meteo Historical Weather API",
+                "url": BASE_URL,
+                "model": "era5_land",
+                "requested_start": start.isoformat(),
+                "requested_end": end.isoformat(),
+            },
+            "location": {"requested_latitude": LAT, "requested_longitude": LON},
+            "coverage": {"hour_count": 0, "variables": {}},
+            "outputs": [],
+            "retryable": True,
+            "error": {"type": type(last_error).__name__ if last_error else "HTTPError", "message": error_text},
+            "limitations": [
+                "No ERA5-Land values were published because the provider request did not succeed.",
+                "This failure report is diagnostic only and is not a processed soil-moisture product.",
+            ],
+        }
+        (OUT / "report.json").write_text(json.dumps(failure_report, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+        raise RuntimeError(f"ERA5-Land request failed after bounded retries: {error_text}") from last_error
     payload = response.json()
     checked = validate_payload(payload)
     OUT.mkdir(parents=True, exist_ok=True)
