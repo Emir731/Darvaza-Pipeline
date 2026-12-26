@@ -157,7 +157,7 @@ jobs:
                   "inputs": inputs,
                   "generated_at": report.get("generated_at"),
                   "status": "source_ingestion_verified"
-              }, indent=2) + "\\n", encoding="utf-8")
+              }, indent=2) + "\n", encoding="utf-8")
           PY
       - name: Restore climate processing checkpoint
         continue-on-error: true
