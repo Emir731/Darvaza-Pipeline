@@ -1,3 +1,4 @@
+# Full-archive trigger: historical FIRMS detections are backfilled when the commit message includes [full-archive].
 """Analyse NASA FIRMS CSV detections without turning hotspots into crater temperatures."""
 from __future__ import annotations
 import csv,json,math,calendar
