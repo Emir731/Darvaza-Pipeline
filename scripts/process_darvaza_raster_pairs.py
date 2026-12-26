@@ -71,6 +71,21 @@ def preview(delta,valid,path,title,units,transform,crs):
     bounds=transform_bounds(crs,"EPSG:4326",west,south,east,north,densify_pts=21)
     return [float(bounds[0]),float(bounds[1]),float(bounds[2]),float(bounds[3])]
 
+def scalar_preview(values, valid, path, vmin, vmax, cmap):
+    """Render a co-registered before/after source image on a shared colour scale."""
+    if not valid.any():
+        raise ValueError("Cannot render a source preview with no common valid pixels")
+    if not np.isfinite(vmin) or not np.isfinite(vmax):
+        raise ValueError("Source preview colour limits are not finite")
+    if vmax <= vmin:
+        vmax = vmin + 1.0
+    norm = matplotlib.colors.Normalize(vmin=vmin, vmax=vmax, clip=True)
+    rgba = matplotlib.colormaps[cmap](norm(np.nan_to_num(values, nan=vmin)))
+    rgba[..., 3] = np.where(valid, 0.92, 0.0)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    plt.imsave(path, rgba)
+
+
 def entries():
     out=[]
     s2=ROOT/"sentinel2/sentinel2-report.json"
@@ -235,6 +250,7 @@ def build():
                     b,a,d,valid,tr,crs,res=align_pair(bp,ap)
                     stem=re.sub(r"[^A-Za-z0-9._-]+","_",f"{sensor}_{product}_{bd.strftime('%Y%m%dT%H%M%S')}_{ad.strftime('%Y%m%dT%H%M%S')}")
                     cog=OUT/f"{stem}_delta.tif"; png=OUT/f"{stem}_delta.png"
+                    before_png=OUT/f"{stem}_before.png"; after_png=OUT/f"{stem}_after.png"
                     tags={"product":product,"sensor":sensor,"units":before["products"][product]["units"],
                           "before_scene_id":before["scene_id"],"after_scene_id":after["scene_id"],
                           "before_acquired_at":before["acquired_at"],"after_acquired_at":after["acquired_at"],
@@ -242,6 +258,11 @@ def build():
                           "scientific_status":"exploratory_not_independently_validated",
                           "interpretation":"Same-variable, co-registered pixel difference; not independent ground truth."}
                     write_cog(d,valid,tr,crs,cog,tags)
+                    joint=np.concatenate([b[valid],a[valid]])
+                    vmin=float(np.nanpercentile(joint,2)); vmax=float(np.nanpercentile(joint,98))
+                    cmap="magma" if product=="lst" else "viridis"
+                    scalar_preview(b,valid,before_png,vmin,vmax,cmap)
+                    scalar_preview(a,valid,after_png,vmin,vmax,cmap)
                     preview_bounds=preview(d,valid,png,f"{before['products'][product]['label']} · after − before",before["products"][product]["units"],tr,crs)
                     pairs.append({"id":stem,"product":product,"label":before["products"][product]["label"],
                       "source_id":sensor,"before_scene_id":before["scene_id"],"after_scene_id":after["scene_id"],
@@ -255,6 +276,7 @@ def build():
                       "positive_change_pct":round(float((d[valid]>0).mean()*100),2),
                       "negative_change_pct":round(float((d[valid]<0).mean()*100),2),
                       "files":{"delta":cog.name},"preview":png.name,
+                      "before_preview":before_png.name,"after_preview":after_png.name,
                       "assets":{},"scientific_status":"exploratory_not_independently_validated"})
                 except Exception as exc:
                     skipped.append({"sensor":sensor,"product":product,"before":before["scene_id"],"after":after["scene_id"],"reason":f"{type(exc).__name__}: {str(exc)[:200]}"})
