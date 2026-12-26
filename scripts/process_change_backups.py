@@ -37,6 +37,20 @@ def write_cog(a,t,crs,path,tags):
   rio_copy(tmp,path,driver="COG",compress="DEFLATE",blocksize=256,overview_resampling="AVERAGE")
  finally: tmp.unlink(missing_ok=True)
  with rasterio.open(path) as d: assert d.tags(ns="IMAGE_STRUCTURE").get("LAYOUT")=="COG"
+def read_cached_scene(path):
+ sidecar=path.with_suffix(".json")
+ if not path.is_file() or not sidecar.is_file(): return None
+ try:
+  with rasterio.open(path) as src:
+   if src.tags(ns="IMAGE_STRUCTURE").get("LAYOUT")!="COG": return None
+   values=src.read(1).astype(np.float32)
+   if src.nodata is not None: values[values==src.nodata]=np.nan
+   row=json.loads(sidecar.read_text(encoding="utf-8"))
+   if row.get("output") is None or row.get("scene_id") is None: return None
+   return values,src.transform,src.crs,row
+ except Exception:
+  return None
+
 def main():
  p=json.loads(BOUNDARY.read_text()); geom=unary_union([shape(f["geometry"]) for f in (p.get("features") or [p]) if f.get("geometry")])
  now=datetime.now(timezone.utc); start=now-timedelta(days=int(os.getenv("DAYS_BACK","120")))
@@ -56,6 +70,17 @@ def main():
   if sum(k=="terra" for _,k in selected)>=MAX_SCENES_PER_PLATFORM and sum(k=="aqua" for _,k in selected)>=MAX_SCENES_PER_PLATFORM: break
  results=[]; arrays={}
  for item,kind in selected:
+  stem=item.id.replace("/","_"); out=OUT/f"{kind}/{stem}_ndvi.tif"
+  cached=read_cached_scene(out)
+  if cached is not None:
+   values,transform,crs,row=cached
+   results.append(row)
+   tile_match=re.search(r"\.A\d{7}\.(h\d{2}v\d{2})\.",item.id)
+   tile_key=tile_match.group(1) if tile_match else item.id
+   arrays.setdefault(kind,[]).append((tile_key,item_date(item),values,transform,crs,row))
+   print(f"RESUME {item.id}: verified COG and per-scene checkpoint")
+   continue
+  out.unlink(missing_ok=True); out.with_suffix(".json").unlink(missing_ok=True)
   try:
    si=planetary_computer.sign(item); ndvi,transform,crs=clip(si.assets["250m_16_days_NDVI"],mapping(geom)); qa,qt,qc=clip(si.assets["250m_16_days_pixel_reliability"],mapping(geom))
    if ndvi.shape!=qa.shape or transform!=qt or crs!=qc: raise ValueError("NDVI/QA grids differ")
@@ -66,9 +91,9 @@ def main():
    country_pixels=int((~mask).sum())
    reliable_fraction=float(good.sum()/country_pixels) if country_pixels else 0.0
    if reliable_fraction<0.03: raise ValueError(f"Only {reliable_fraction:.1%} reliable pixels inside country geometry")
-   stem=item.id.replace("/","_"); out=OUT/f"{kind}/{stem}_ndvi.tif"
    write_cog(values,transform,crs,out,{"source":"MODIS/061","platform":kind,"product":"16_day_NDVI","units":"unitless","scale":"DN*0.0001","qa":"pixel_reliability == 0 (good data)","scene_id":item.id,"composite_date":item_date(item).date().isoformat()})
    row={"scene_id":item.id,"platform":kind,"date":item_date(item).date().isoformat(),"collection":"modis-13Q1-061","native_resolution_m":250,"output":str(out.relative_to(OUT)),"valid_pixels":int(good.sum()),"valid_fraction":round(reliable_fraction,4),"median_ndvi":round(float(np.nanmedian(values)),4),"crs":crs.to_string()}
+   out.with_suffix(".json").write_text(json.dumps(row,ensure_ascii=False)+"\n",encoding="utf-8")
    results.append(row); tile_match=re.search(r"\.A\d{7}\.(h\d{2}v\d{2})\.",item.id)
    tile_key=tile_match.group(1) if tile_match else item.id
    arrays.setdefault(kind,[]).append((tile_key,item_date(item),values,transform,crs,row))
