@@ -21,22 +21,22 @@ def publish(manifest_path:Path,report_path:Path,source_dir:Path,asset_dir:Path,a
             name=f"{pair_id}_{role}.tif"
             shutil.copy2(src,asset_dir/name)
             copied[role]=f"{asset_prefix}/{name}"
-        preview_src=source_dir/pair["preview"]
-        before_src=source_dir/pair.get("before_preview","")
-        after_src=source_dir/pair.get("after_preview","")
-        for required in (preview_src,before_src,after_src):
-            if not required or not required.is_file():
-                raise FileNotFoundError(required or "Missing before/after preview reference")
+        assets={**(pair.get("assets") or {}),**copied}
         preview_name=f"{pair_id}_delta_preview.png"
-        before_name=f"{pair_id}_before_preview.png"
-        after_name=f"{pair_id}_after_preview.png"
-        shutil.copy2(preview_src,asset_dir/preview_name)
-        shutil.copy2(before_src,asset_dir/before_name)
-        shutil.copy2(after_src,asset_dir/after_name)
-        record={**pair,"assets":{**copied,
-          "before_preview":f"{asset_prefix}/{before_name}",
-          "after_preview":f"{asset_prefix}/{after_name}",
-          "delta_preview":f"{asset_prefix}/{preview_name}"},
+        if pair.get("preview"):
+            preview_src=source_dir/pair["preview"]
+            if not preview_src.is_file(): raise FileNotFoundError(preview_src)
+            shutil.copy2(preview_src,asset_dir/preview_name)
+            assets["delta_preview"]=f"{asset_prefix}/{preview_name}"
+        for field,suffix in (("before_preview","before"),("after_preview","after")):
+            source_name=pair.get(field)
+            if source_name:
+                source_preview=source_dir/source_name
+                if not source_preview.is_file(): raise FileNotFoundError(source_preview)
+                target_name=f"{pair_id}_{suffix}_preview.png"
+                shutil.copy2(source_preview,asset_dir/target_name)
+                assets[field]=f"{asset_prefix}/{target_name}"
+        record={**pair,"assets":assets,
           "pipeline_repository":"https://github.com/Emir731/Darvaza-Pipeline",
           "processing_version":"darvaza-same-sensor-change/0.1",
           "published_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z")}
