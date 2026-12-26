@@ -28,11 +28,12 @@ on:
     - cron: "17 5 * * *"
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
-  # Serialize all publishers that write the shared Hugging Face dataset.
-  group: darvaza-hf-dataset-publish
+  # Discovery waits for canonical publishers before reading or writing the shared dataset.
+  group: darvaza-hf-discovery
   cancel-in-progress: false
 
 jobs:
@@ -143,6 +144,28 @@ jobs:
           PY
           fi
 
+      - name: Wait for canonical dataset publishers before reading the live manifest
+        timeout-minutes: 350
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          quiet_checks=0
+          for attempt in $(seq 1 175); do
+            active="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100" --jq '.workflow_runs[] | select((.name == "Process and publish climate temperature change and Darvaza backups" or .name == "Crater segmentation and independent validation" or .name == "Publish national geography catalogue") and .status != "completed") | "\(.name) #\(.run_number) [\(.status)]"' || true)"
+            if [ -z "$active" ]; then
+              quiet_checks=$((quiet_checks + 1))
+              if [ "$quiet_checks" -ge 2 ]; then
+                echo "All other canonical dataset publishers are idle."
+                exit 0
+              fi
+            else
+              quiet_checks=0
+              printf "Waiting for canonical dataset publishers:\\n%s\\n" "$active"
+            fi
+            sleep 120
+          done
+          echo "Timed out waiting for canonical dataset publishers." >&2
+          exit 1
       - name: Download canonical Hugging Face dataset
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
