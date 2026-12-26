@@ -441,14 +441,26 @@ def main():
     product_total = sum(len(row["products"]) for row in results)
     print(f"REPORT: {len(results)} scenes, {product_total} products, {len(failures)} failed scenes")
     if not results and failures:
-        raise RuntimeError(
-            f"No Landsat scene produced a valid raster and {len(failures)} scene(s) had processing errors; "
-            "see processing-report.json. Quality-only rejections are recorded separately."
+        # A small number of transient signed-URL/provider failures must not abort
+        # the entire multi-sensor archive when the remaining candidates were
+        # explicitly screened and rejected by QA. Keep the per-scene failures in
+        # the report and let Sentinel/MODIS plus previously published Landsat
+        # products continue through pair generation.
+        failure_ratio = len(failures) / max(1, len(chosen))
+        if not rejected_scenes or failure_ratio >= 0.25:
+            raise RuntimeError(
+                f"No new Landsat scene produced a valid raster; {len(failures)} scene(s) "
+                f"had processing errors out of {len(chosen)} selected. See processing-report.json."
+            )
+        print(
+            f"LANDSAT PARTIAL: {len(failures)} transient scene error(s), "
+            f"{len(rejected_scenes)} QA rejections, no new publishable scenes. "
+            "Continuing with other sensors and previously published Landsat products."
         )
     if not results and rejected_scenes:
         print(
-            f"NO PUBLISHABLE LANDSAT PRODUCTS: {len(rejected_scenes)} scene(s) failed documented QA thresholds; "
-            "details are recorded in processing-report.json. Downstream sensors may continue."
+            f"NO NEW PUBLISHABLE LANDSAT PRODUCTS: {len(rejected_scenes)} scene(s) failed documented QA thresholds; "
+            "details are recorded in processing-report.json. Existing archive products remain available."
         )
 
 
