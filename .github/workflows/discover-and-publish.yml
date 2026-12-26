@@ -12,8 +12,10 @@ on:
     # otherwise every rapid fix commit fans out duplicate workflow_run publishers.
     paths:
       - "config/**"
-      - "scripts/discover_scenes.py"
-      - "scripts/analyze_firms.py"
+      - "scripts/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/**"
   workflow_dispatch:
     inputs:
       days_back:
