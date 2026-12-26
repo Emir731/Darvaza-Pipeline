@@ -240,7 +240,7 @@ jobs:
           path: |
             build/module-backups/change-detection
             build/module-backups/desertification
-          key: darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}
+          key: darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-${{ github.run_id }}
       - name: Restore sentinel2 processing checkpoint
         continue-on-error: true
         id: restore-sentinel2
