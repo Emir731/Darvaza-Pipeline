@@ -83,6 +83,8 @@ jobs:
           fi
           python scripts/validate_manifest.py central-data/manifest.json
           python -c 'import json; n=len(json.load(open("central-data/manifest.json", encoding="utf-8"))["observations"]); assert n >= 1000, f"Refusing to publish truncated canonical manifest: {n} observations"; print(f"Canonical manifest preserved: {n} observations")'
+      - name: Preserve canonical before/after comparison products
+        run: python scripts/merge_change_products.py central-data/manifest.json --require-pairs
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-adm0.geojson?download=true" -o central-data/geography/assets/turkmenistan-adm0.geojson
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-waterways.geojson?download=true" -o central-data/geography/assets/turkmenistan-waterways.geojson
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/modis-vegetation-samples.json?download=true" -o central-data/geography/assets/modis-vegetation-samples.json

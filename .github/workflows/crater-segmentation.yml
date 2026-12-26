@@ -94,6 +94,7 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python scripts/publish_crater_segmentation.py --manifest central-data/manifest.json --report build/crater-segmentation/segmentation-report.json --validation build/crater-segmentation/independent-validation-report.json --source-dir build/crater-segmentation --asset-dir central-data/assets/crater-segmentation
+          python scripts/merge_change_products.py central-data/manifest.json --require-pairs
           python scripts/build_validation_matrix.py central-data/manifest.json
           python scripts/validate_manifest.py central-data/manifest.json
           python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish Sentinel-2 crater candidate products"
