@@ -1,11 +1,6 @@
 name: Crater segmentation and independent validation
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - scripts/publish_crater_segmentation.py
-      - .github/workflows/crater-segmentation.yml
   workflow_dispatch:
     inputs:
       days_back:

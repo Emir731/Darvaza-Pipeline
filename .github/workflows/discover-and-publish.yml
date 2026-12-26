@@ -16,8 +16,12 @@ on:
       - "scripts/publish_*.py"
       - "scripts/merge_processing.py"
       - "scripts/sync_huggingface_dataset.py"
+      - "scripts/process_change_backups.py"
       - "requirements.txt"
       - ".github/workflows/discover-and-publish.yml"
+      - ".github/workflows/module-backups.yml"
+      - ".github/workflows/crater-segmentation.yml"
+      - ".github/workflows/publish-geography-catalog.yml"
   workflow_dispatch:
     inputs:
       days_back:
