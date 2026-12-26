@@ -1,3 +1,4 @@
+# Full-archive marker commit: rebuild historical Darvaza products from the oldest available source records.
 # Full-archive backfill publishes before, after and delta previews for every supported raster pair.
 #!/usr/bin/env python3
 """Publish same-sensor Darvaza change rasters into the canonical manifest."""
