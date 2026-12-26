@@ -173,6 +173,18 @@ def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
         rgba=matplotlib.colormaps["RdBu_r"]((np.clip(dv,-1,1)+1.0)/2.0)
         rgba[...,3]=np.where(vm,0.92,0.0)
         plt.imsave(png,rgba)
+        before_png=change_dir/(stem+"_before.png")
+        after_png=change_dir/(stem+"_after.png")
+        joint=np.concatenate([b[valid],aligned[valid]])
+        vmin=float(np.nanpercentile(joint,2));vmax=float(np.nanpercentile(joint,98))
+        if vmax<=vmin: vmax=vmin+1.0
+        source_norm=matplotlib.colors.Normalize(vmin=vmin,vmax=vmax,clip=True)
+        source_cmap=matplotlib.colormaps["viridis"]
+        for values,path in ((b,before_png),(aligned,after_png)):
+            view=values[r0:r1,c0:c1]
+            source_rgba=source_cmap(source_norm(np.nan_to_num(view,nan=vmin)))
+            source_rgba[...,3]=np.where(vm,0.92,0.0)
+            plt.imsave(path,source_rgba)
         from rasterio.windows import Window, transform as window_transform
         from rasterio.transform import array_bounds
         from rasterio.warp import transform_bounds
@@ -196,6 +208,8 @@ def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
             "interpretation":"Change in algorithmic candidate consensus only; not physical crater growth or boundary displacement."},
           "preview_bounds_wgs84":[float(v) for v in preview_bounds],
           "assets":{"delta":"assets/crater-segmentation/change/"+cog.name,
+                    "before_preview":"assets/crater-segmentation/change/"+before_png.name,
+                    "after_preview":"assets/crater-segmentation/change/"+after_png.name,
                     "delta_preview":"assets/crater-segmentation/change/"+png.name},
           "preview":"assets/crater-segmentation/change/"+png.name}
         pairs.append(pair)

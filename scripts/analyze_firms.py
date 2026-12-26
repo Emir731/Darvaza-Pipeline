@@ -116,9 +116,19 @@ def _make_fire_pairs(rows,covered_dates,manifest,build_root):
             stem=f"{source}_{kind}_{before_stamp[:16]}_{after_stamp[:16]}".replace(":","").replace("-","").replace("T","_")
             stem="".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in stem)
             png=out_dir/(stem+"_delta.png")
-            limit=max(1.0,float(np.nanpercentile(np.abs(delta),98)))
-            norm=plt.Normalize(vmin=-limit,vmax=limit,clip=True)
-            rgba=plt.get_cmap("RdBu_r")(norm(delta.astype(np.float32)))
+            before_png=out_dir/(stem+"_before.png")
+            after_png=out_dir/(stem+"_after.png")
+            joint=np.concatenate([ga.ravel(),gb.ravel()])
+            source_limit=max(1.0,float(np.nanpercentile(joint,98)))
+            source_norm=plt.Normalize(vmin=0.0,vmax=source_limit,clip=True)
+            source_cmap=plt.get_cmap("inferno")
+            for grid,path in ((ga,before_png),(gb,after_png)):
+                source_rgba=source_cmap(source_norm(grid.astype(np.float32)))
+                source_rgba[...,3]=np.where(grid>0,0.88,0.0)
+                plt.imsave(path,source_rgba)
+            delta_limit=max(1.0,float(np.nanpercentile(np.abs(delta),98)))
+            delta_norm=plt.Normalize(vmin=-delta_limit,vmax=delta_limit,clip=True)
+            rgba=plt.get_cmap("RdBu_r")(delta_norm(delta.astype(np.float32)))
             rgba[...,3]=0.82
             plt.imsave(png,rgba)
             before_date=start_a.isoformat();after_date=start_b.isoformat()
@@ -130,7 +140,11 @@ def _make_fire_pairs(rows,covered_dates,manifest,build_root):
               "resolution_m":resolution,"common_valid_pixel_pct":100.0,
               "mean_delta":round(float(delta.mean()),4),"units":"detections per source-sized cell",
               "change_method":"point_count_grid","preview":str(png.relative_to(build_root)),
-              "assets":{"delta_preview":str(png.relative_to(build_root))},
+              "before_preview":str(before_png.relative_to(build_root)),
+              "after_preview":str(after_png.relative_to(build_root)),
+              "assets":{"before_preview":str(before_png.relative_to(build_root)),
+                        "after_preview":str(after_png.relative_to(build_root)),
+                        "delta_preview":str(png.relative_to(build_root))},
               "before_detection_count":int(ga.sum()),"after_detection_count":int(gb.sum()),
               "net_detection_change":int(gb.sum()-ga.sum()),
               "scientific_status":"exploratory_not_independently_validated",
@@ -219,6 +233,6 @@ def main():
     manifest=json.loads(path.read_text(encoding="utf-8"))
     report=analyse(manifest,root)
     path.write_text(json.dumps(manifest,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
-    (root/"firms-analysis.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
+    (root/"firms-analysis.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
     print(f"FIRMS analysis: {report['total_detections']} detections from {report['input_csv_files']} CSV files")
 if __name__=="__main__": main()

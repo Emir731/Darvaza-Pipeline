@@ -93,6 +93,20 @@ def preview_change(delta,valid,path,before_year,after_year):
     bounds=transform_bounds(CRS,"EPSG:4326",west,south,east,north,densify_pts=21)
     return [float(bounds[0]),float(bounds[1]),float(bounds[2]),float(bounds[3])]
 
+
+def preview_classes(values,valid,path):
+    radius=int(1500/RES)
+    col=int((CENTER_X-TRANSFORM.c)/TRANSFORM.a)
+    row=int((CENTER_Y-TRANSFORM.f)/TRANSFORM.e)
+    c0=max(0,col-radius);c1=min(width,col+radius)
+    r0=max(0,row-radius);r1=min(height,row+radius)
+    view=values[r0:r1,c0:c1]
+    mask=valid[r0:r1,c0:c1]
+    if not mask.any(): raise RuntimeError("No common valid pixels for annual land-cover source preview")
+    rgba=matplotlib.colormaps["tab20"](np.clip(view.astype(np.float32)/11.0,0.0,1.0))
+    rgba[...,3]=np.where(mask,0.92,0.0)
+    plt.imsave(path,rgba)
+
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
     catalog=Client.open(CATALOG,modifier=planetary_computer.sign_inplace)
@@ -116,6 +130,9 @@ def main():
           "after_year":after["year"],"units":"binary_class_change","valid_pixel_pct":round(float(valid.mean()*100),2),
           "scientific_status":"exploratory_classification_change_not_ground_truth"})
         preview_bounds=preview_change(delta,valid,png,before["year"],after["year"])
+        before_png=OUT/(stem+"_before.png");after_png=OUT/(stem+"_after.png")
+        preview_classes(before["array"],valid,before_png)
+        preview_classes(after["array"],valid,after_png)
         vals=before["array"][valid].astype(int);next_vals=after["array"][valid].astype(int)
         transitions={}
         for a,b in zip(vals.tolist(),next_vals.tolist()):
@@ -135,6 +152,7 @@ def main():
           "changed_area_km2":round(changed_count*RES*RES/1e6,4),
           "class_transitions":dict(sorted(transitions.items(),key=lambda x:-x[1])[:30]),
           "files":{"delta":cog.name},"preview":png.name,
+          "before_preview":before_png.name,"after_preview":after_png.name,
           "scientific_status":"exploratory_classification_change_not_ground_truth",
           "spatial_extent":"Darvaza AOI; 10 m IO LULC annual classification"})
     report={"generated_at":datetime.now(timezone.utc).isoformat(),"collection":"io-lulc-annual-v02",
