@@ -221,6 +221,7 @@ jobs:
           key: darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-${{ github.run_id }}
           restore-keys: |
             darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
+      # Full archive mode is enabled by the [full-archive] commit marker.
       - name: Process MODIS Terra/Aqua 16-day NDVI backups
         continue-on-error: true
         id: process-change
