@@ -1,6 +1,11 @@
 name: Process and publish climate temperature change and Darvaza backups
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/process_change_backups.py
+      - .github/workflows/module-backups.yml
   workflow_dispatch:
     inputs:
       days_back:
