@@ -71,23 +71,41 @@ manifest.setdefault("time_series",{})["crater_segmentation"]={
   "independent_validation":validation,
   "limitations":report["limitations"]}
 def matched_pairs(scenes):
+    # Compare one best-quality scene per tile, calendar month and year.
+    # Exact day/hour matching is too strict for a 5-day Sentinel-2 revisit and
+    # incorrectly produced zero historical pairs for otherwise usable archives.
     from collections import defaultdict
-    buckets=defaultdict(list)
+    buckets=defaultdict(lambda: defaultdict(list))
     for row in scenes:
-        dt=datetime.fromisoformat(str(row["acquired_at"]).replace("Z","+00:00"))
-        for key in (("year",dt.month,dt.day,dt.hour),("month",dt.year,dt.day,dt.hour),
-                    ("day",dt.year,dt.month,dt.hour),("hour",dt.year,dt.month,dt.day)):
-            buckets[key].append(row)
-    found={}
-    for group in buckets.values():
-        group.sort(key=lambda x:x["acquired_at"])
-        for before,after in zip(group,group[1:]):
-            found[(before["scene_id"],after["scene_id"])]=(before,after)
-    return sorted(found.values(),key=lambda pair:(pair[0]["acquired_at"],pair[1]["acquired_at"]))
+        try:
+            dt=datetime.fromisoformat(str(row["acquired_at"]).replace("Z","+00:00"))
+        except (KeyError,TypeError,ValueError):
+            continue
+        import re
+        match=re.search(r"_T(\\d{2}[A-Z]{3})_",str(row.get("scene_id") or ""))
+        tile=match.group(1) if match else "unknown"
+        buckets[(tile,dt.month)][dt.year].append(row)
+    found=[]
+    for (tile,month),year_groups in buckets.items():
+        annual=[]
+        for year,rows in year_groups.items():
+            def quality_key(row):
+                status=row.get("candidate_quality_status")
+                try: cloud=float(row.get("cloud_cover_pct"))
+                except (TypeError,ValueError): cloud=100.0
+                try: valid=float(row.get("valid_pixel_pct") or 0)
+                except (TypeError,ValueError): valid=0.0
+                return (status!="usable_for_exploratory_comparison",cloud,-valid,str(row.get("acquired_at") or ""))
+            annual.append((year,min(rows,key=quality_key)))
+        annual.sort(key=lambda item:item[0])
+        for (year_a,before),(year_b,after) in zip(annual,annual[1:]):
+            if year_a==year_b: continue
+            found.append((before,after,"same_calendar_month_across_years",month,year_b-year_a,tile))
+    return sorted(found,key=lambda pair:(pair[0]["acquired_at"],pair[1]["acquired_at"]))
 
 def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
     pairs=[]; change_dir=asset_dir/"change";change_dir.mkdir(parents=True,exist_ok=True)
-    for before,after in matched_pairs(scenes):
+    for before,after,basis,month,year_gap,tile in matched_pairs(scenes):
         # asset_dir contains the previously published archive plus this run's new scenes.
         # Use it so comparisons span multiple workflow runs, not only scenes processed today.
         def consensus_name(row):
@@ -172,6 +190,7 @@ def publish_candidate_differences(scenes,manifest,source_dir,asset_dir):
           "positive_change_pct":round(float((dv[vm]>0.05).mean()*100),2),
           "negative_change_pct":round(float((dv[vm]<-0.05).mean()*100),2),
           "change_method":"experimental_candidate_consensus_difference",
+          "comparison_basis":basis,"comparison_month":month,"year_gap":year_gap,"tile":tile,
           "scientific_status":"exploratory_candidates_not_verified",
           "spatial_extent":"3 km x 3 km preview around Darvaza reference point",
           "spatial_change_summary":{"units":"candidate consensus score","spatial_extent":"3 km x 3 km preview",
