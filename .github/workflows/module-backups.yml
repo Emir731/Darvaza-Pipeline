@@ -187,15 +187,15 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/module-backups/temperature
-          key: darvaza-temperature-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_temperature_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}
+          key: darvaza-temperature-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_temperature_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}
       - name: Process MODIS Terra/Aqua daily LST backups
         continue-on-error: true
         id: process-temperature
         if: steps.restore-temperature.outputs.cache-hit != 'true'
         env:
           DATA_REPO: data-source
-          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
-          MAX_SCENES_PER_PLATFORM: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]'))) && '1000') || '40' }}"
+          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
+          MAX_SCENES_PER_PLATFORM: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run')) && '1000') || '40' }}"
           TEMPERATURE_OUTPUT: build/module-backups/temperature
         run: python scripts/process_temperature_backups.py
       - name: Save temperature processing checkpoint
@@ -204,7 +204,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build/module-backups/temperature
-          key: darvaza-temperature-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_temperature_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}
+          key: darvaza-temperature-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_temperature_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}
       - name: Restore change processing checkpoint
         continue-on-error: true
         id: restore-change
@@ -213,9 +213,9 @@ jobs:
           path: |
             build/module-backups/change-detection
             build/module-backups/desertification
-          key: darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-${{ github.run_id }}
+          key: darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-${{ github.run_id }}
           restore-keys: |
-            darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
+            darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
       # Full archive mode is enabled by the [full-archive] commit marker.
       - name: Process MODIS Terra/Aqua 16-day NDVI backups
         continue-on-error: true
@@ -223,8 +223,8 @@ jobs:
         timeout-minutes: 300
         env:
           DATA_REPO: data-source
-          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
-          MAX_SCENES_PER_PLATFORM: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]'))) && '1000') || '16' }}"
+          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
+          MAX_SCENES_PER_PLATFORM: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run')) && '1000') || '16' }}"
           CHANGE_OUTPUT: build/module-backups/change-detection
           DESERTIFICATION_OUTPUT: build/module-backups/desertification
         run: python scripts/process_change_backups.py
@@ -236,21 +236,21 @@ jobs:
           path: |
             build/module-backups/change-detection
             build/module-backups/desertification
-          key: darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-${{ github.run_id }}
+          key: darvaza-change-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_change_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-${{ github.run_id }}
       - name: Restore sentinel2 processing checkpoint
         continue-on-error: true
         id: restore-sentinel2
         uses: actions/cache/restore@v4
         with:
           path: build/module-backups/darvaza/sentinel2
-          key: darvaza-sentinel2-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_sentinel2_aoi.py', 'requirements.txt') }}
+          key: darvaza-sentinel2-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_sentinel2_aoi.py', 'requirements.txt') }}
       - name: Process Sentinel-2 L2A crater-area optical backup
         continue-on-error: true
         id: process-sentinel2
         if: steps.restore-sentinel2.outputs.cache-hit != 'true'
         env:
-          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
-          MAX_SCENES: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]'))) && '1000') || '20' }}"
+          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
+          MAX_SCENES: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run')) && '1000') || '20' }}"
           S2_OUTPUT: build/module-backups/darvaza/sentinel2
         run: python scripts/process_sentinel2_aoi.py
       - name: Save sentinel2 processing checkpoint
@@ -259,21 +259,21 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build/module-backups/darvaza/sentinel2
-          key: darvaza-sentinel2-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_sentinel2_aoi.py', 'requirements.txt') }}
+          key: darvaza-sentinel2-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_sentinel2_aoi.py', 'requirements.txt') }}
       - name: Restore landsat processing checkpoint
         continue-on-error: true
         id: restore-landsat
         uses: actions/cache/restore@v4
         with:
           path: build/module-backups/darvaza/landsat
-          key: darvaza-landsat-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_landsat.py', 'requirements.txt') }}
+          key: darvaza-landsat-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_landsat.py', 'requirements.txt') }}
       - name: Process Landsat optical and thermal primary scenes
         continue-on-error: true
         id: process-landsat
         if: steps.restore-landsat.outputs.cache-hit != 'true'
         env:
-          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
-          MAX_SCENES: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]'))) && '1000') || '40' }}"
+          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
+          MAX_SCENES: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run')) && '1000') || '40' }}"
           CLOUD_MAX: "40"
           PROCESSING_OUTPUT: build/module-backups/darvaza/landsat
         run: python scripts/process_landsat.py
@@ -283,21 +283,21 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build/module-backups/darvaza/landsat
-          key: darvaza-landsat-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_landsat.py', 'requirements.txt') }}
+          key: darvaza-landsat-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_landsat.py', 'requirements.txt') }}
       - name: Restore sentinel1 processing checkpoint
         continue-on-error: true
         id: restore-sentinel1
         uses: actions/cache/restore@v4
         with:
           path: build/module-backups/darvaza/sentinel1
-          key: darvaza-sentinel1-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_sentinel1_rtc.py', 'requirements.txt') }}
+          key: darvaza-sentinel1-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_sentinel1_rtc.py', 'requirements.txt') }}
       - name: Process Sentinel-1 RTC SAR backup scenes
         continue-on-error: true
         id: process-sentinel1
         if: steps.restore-sentinel1.outputs.cache-hit != 'true'
         env:
-          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
-          MAX_SCENES: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]'))) && '1000') || '40' }}"
+          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
+          MAX_SCENES: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run')) && '1000') || '40' }}"
           RTC_OUTPUT: build/module-backups/darvaza/sentinel1
         run: python scripts/process_sentinel1_rtc.py
       - name: Save sentinel1 processing checkpoint
@@ -306,12 +306,12 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build/module-backups/darvaza/sentinel1
-          key: darvaza-sentinel1-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_sentinel1_rtc.py', 'requirements.txt') }}
+          key: darvaza-sentinel1-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_sentinel1_rtc.py', 'requirements.txt') }}
       - name: Process ERA5-Land Darvaza-area soil moisture context
         continue-on-error: true
         id: process-moisture
         env:
-          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
+          DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
           MOISTURE_OUTPUT: build/module-backups/darvaza/surface-moisture
         run: python scripts/process_surface_moisture.py
       - name: Restore per-module geography checkpoints
@@ -326,9 +326,9 @@ jobs:
             build/module-backups/geology
             build/module-backups/water
             build/module-backups/caspian-coast
-          key: darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
+          key: darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
           restore-keys: |
-            darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
+            darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
       - name: Process topography rivers land-cover geology water and Caspian coast backups
         continue-on-error: true
         id: process-remaining
@@ -348,7 +348,7 @@ jobs:
             build/module-backups/geology
             build/module-backups/water
             build/module-backups/caspian-coast
-          key: darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run' && contains(github.event.workflow_run.head_commit.message, '[full-archive]')))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-${{ github.run_id }}
+          key: darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-${{ github.run_id }}
       - name: Fetch canonical manifest for nine-module Darvaza QA
         continue-on-error: true
         id: fetch-canonical-manifest
