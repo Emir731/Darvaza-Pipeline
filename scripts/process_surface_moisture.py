@@ -131,7 +131,7 @@ def main() -> None:
                 "This failure report is diagnostic only and is not a processed soil-moisture product.",
             ],
         }
-        (OUT / "report.json").write_text(json.dumps(failure_report, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+        (OUT / "report.json").write_text(json.dumps(failure_report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         raise RuntimeError(f"ERA5-Land request failed after bounded retries: {error_text}") from last_error
     payload = response.json()
     checked = validate_payload(payload)
