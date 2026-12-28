@@ -57,17 +57,26 @@ def main():
  cat=Client.open(CATALOG,modifier=planetary_computer.sign_inplace)
  search=cat.search(collections=["modis-13Q1-061"],intersects=mapping(geom),datetime=f"{start.date()}/{now.date()}",limit=600)
  items=list(search.items()); items.sort(key=item_date,reverse=True)
- selected=[]; seen=set()
+ selected=[]; seen=set(); uncached_counts={"terra":0,"aqua":0}
  for it in items:
   iid=it.id; platform=str(it.properties.get("platform","")).lower()
   kind="aqua" if iid.startswith("MYD13Q1") or platform=="aqua" else "terra" if iid.startswith("MOD13Q1") or platform=="terra" else ""
   if not kind or not {"250m_16_days_NDVI","250m_16_days_pixel_reliability"}.issubset(it.assets): continue
-  tile_match=re.search(r"\.A\d{7}\.(h\d{2}v\d{2})\.",iid)
+  tile_match=re.search(r"\\.A\\d{7}\\.(h\\d{2}v\\d{2})\\.",iid)
   tile_key=tile_match.group(1) if tile_match else iid
   key=(kind,item_date(it).strftime("%Y-%m"),tile_key)
   if key in seen: continue
-  seen.add(key); selected.append((it,kind))
-  if sum(k=="terra" for _,k in selected)>=MAX_SCENES_PER_PLATFORM and sum(k=="aqua" for _,k in selected)>=MAX_SCENES_PER_PLATFORM: break
+  seen.add(key)
+  # Keep verified scenes in the report, but cap only new scenes per run.
+  # Subsequent runs therefore advance through the archive instead of selecting
+  # the same cached newest scenes and stalling.
+  stem=iid.replace("/","_"); scene_out=OUT/f"{kind}/{stem}_ndvi.tif"
+  has_checkpoint=scene_out.is_file() and scene_out.with_suffix(".json").is_file()
+  if not has_checkpoint:
+   if uncached_counts[kind]>=MAX_SCENES_PER_PLATFORM: continue
+   uncached_counts[kind]+=1
+  selected.append((it,kind))
+ print("NDVI batch: "+json.dumps({"new_scene_limits":MAX_SCENES_PER_PLATFORM,"new_scenes_selected":uncached_counts,"selected_total":len(selected)},sort_keys=True))
  results=[]; arrays={}
  for item,kind in selected:
   stem=item.id.replace("/","_"); out=OUT/f"{kind}/{stem}_ndvi.tif"
