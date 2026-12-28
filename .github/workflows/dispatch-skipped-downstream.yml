@@ -14,7 +14,7 @@ jobs:
   dispatch-skipped-crater-validation:
     runs-on: ubuntu-latest
     steps:
-      - name: Dispatch only the previously skipped crater validation workflow
+      - name: Dispatch the previously skipped crater validation workflow exactly once
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
