@@ -15,7 +15,8 @@ on:
       - "scripts/**"
       - "tests/**"
       - "requirements.txt"
-      - ".github/workflows/**"
+      # Workflow-only maintenance commits must not launch a new full archive.
+      # Use workflow_dispatch when discovery itself needs an intentional rerun.
   workflow_dispatch:
     inputs:
       days_back:
@@ -164,7 +165,7 @@ jobs:
               fi
             else
               quiet_checks=0
-              printf "Waiting for canonical dataset publishers:\\n%s\\n" "$active"
+              printf "Publisher check %s/175; waiting for canonical dataset publishers:\\n%s\\n" "$attempt" "$active"
             fi
             sleep 120
           done
