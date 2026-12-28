@@ -62,7 +62,7 @@ def main():
   iid=it.id; platform=str(it.properties.get("platform","")).lower()
   kind="aqua" if iid.startswith("MYD13Q1") or platform=="aqua" else "terra" if iid.startswith("MOD13Q1") or platform=="terra" else ""
   if not kind or not {"250m_16_days_NDVI","250m_16_days_pixel_reliability"}.issubset(it.assets): continue
-  tile_match=re.search(r"\\.A\\d{7}\\.(h\\d{2}v\\d{2})\\.",iid)
+  tile_match=re.search(r"\.A\d{7}\.(h\d{2}v\d{2})\.",iid)
   tile_key=tile_match.group(1) if tile_match else iid
   key=(kind,item_date(it).strftime("%Y-%m"),tile_key)
   if key in seen: continue
