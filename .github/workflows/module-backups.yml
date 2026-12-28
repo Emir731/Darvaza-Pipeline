@@ -13,6 +13,11 @@ on:
         required: false
         type: number
         default: 1000
+      change_max_scenes:
+        description: Maximum NEW MODIS NDVI scenes per platform in this run; verified scene checkpoints are reused
+        required: false
+        type: number
+        default: 32
       full_archive:
         description: Process the full available historical archive (up to 20,000 days); push commits marked [full-archive] also enable this mode
         required: false
@@ -224,7 +229,7 @@ jobs:
         env:
           DATA_REPO: data-source
           DAYS_BACK: "${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && (inputs.days_back || '20000')) || (inputs.days_back || '730') }}"
-          MAX_SCENES_PER_PLATFORM: "${{ (inputs.max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run')) && '1000') || '16' }}"
+          MAX_SCENES_PER_PLATFORM: "${{ (inputs.change_max_scenes) || (((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run')) && '32') || '16' }}"
           CHANGE_OUTPUT: build/module-backups/change-detection
           DESERTIFICATION_OUTPUT: build/module-backups/desertification
         run: python scripts/process_change_backups.py
