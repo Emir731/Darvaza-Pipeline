@@ -79,6 +79,11 @@ jobs:
           if not source.is_dir():
               raise SystemExit("Canonical dataset has no geography/backups directory; cannot safely resume without rerunning successful processors.")
           shutil.copytree(source, target, dirs_exist_ok=True)
+          # The publisher stores the verified DEM set under the canonical
+          # HF path elevation-3d; restore it to the processor's local path.
+          elevation_source = source / "elevation-3d"
+          if elevation_source.is_dir():
+              shutil.copytree(elevation_source, target / "topography-dem", dirs_exist_ok=True)
           manifest = Path("central-data/manifest.json")
           if not manifest.is_file() or manifest.stat().st_size < 100:
               raise SystemExit("Canonical manifest is missing or invalid.")
