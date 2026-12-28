@@ -11,14 +11,18 @@ permissions:
   contents: read
 
 jobs:
-  dispatch-skipped-crater-validation:
+  dispatch-skipped-geography-publication:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository for GitHub CLI context
+      - name: Checkout repository
         uses: actions/checkout@v4
-      - name: Dispatch the previously skipped crater validation workflow exactly once
+      - name: Validate workflow definitions
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+      - name: Dispatch the previously skipped geography catalogue publication
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh workflow run crater-segmentation.yml --ref main --field days_back=20000 --field max_scenes=1000
-          echo "Dispatched crater validation; the geography catalogue workflow will follow only if crater validation succeeds."
+          gh workflow run publish-geography-catalog.yml --ref main
+          echo "Dispatched the previously skipped geography catalogue publication after successful crater validation."
