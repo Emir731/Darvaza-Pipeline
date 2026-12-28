@@ -1,0 +1,22 @@
+name: Dispatch skipped downstream Darvaza validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/dispatch-skipped-downstream.yml"
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch-skipped-crater-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch only the previously skipped crater validation workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run crater-segmentation.yml --ref main --field days_back=20000 --field max_scenes=1000
+          echo "Dispatched crater validation; the geography catalogue workflow will follow only if crater validation succeeds."
