@@ -334,6 +334,91 @@ jobs:
           key: darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
           restore-keys: |
             darvaza-remaining-${{ steps.checkpoint-date.outputs.day }}-${{ (((github.event_name == 'workflow_dispatch' && inputs.full_archive) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[full-archive]')) || (github.event_name == 'workflow_run'))) && 'full-archive') || 'rolling' }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}-
+      - name: Restore verified geography products already published to canonical Hugging Face dataset
+        id: restore-published-geography
+        continue-on-error: true
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          REMAINING_OUTPUT: build/module-backups
+        run: |
+          python - <<'PY'
+          import json, os, shutil, tempfile
+          from pathlib import Path
+          from huggingface_hub import hf_hub_download
+
+          root = Path(os.environ.get("REMAINING_OUTPUT", "build/module-backups"))
+          repo = "drake31/darvaza-watch-data"
+          token = os.environ.get("HF_TOKEN")
+          if not token:
+              raise SystemExit("HF_TOKEN is required to restore published geography checkpoints.")
+
+          known = {
+              "geology": ["afead-active-faults-turkmenistan.geojson", "gem-active-faults-turkmenistan.geojson"],
+          }
+
+          def collect_outputs(value, found):
+              if isinstance(value, dict):
+                  for key, child in value.items():
+                      if key == "outputs" and isinstance(child, list):
+                          for item in child:
+                              if isinstance(item, str):
+                                  found.add(item)
+                      elif (key == "cog" or key.endswith("_cog")) and isinstance(child, str) and child.strip():
+                          found.add(child)
+                      else:
+                          collect_outputs(child, found)
+              elif isinstance(value, list):
+                  for child in value:
+                      collect_outputs(child, found)
+
+          for module in ["rivers", "topography", "land-cover", "geology", "water", "caspian-coast"]:
+              target = root / module
+              existing = target / "report.json"
+              if existing.is_file():
+                  try:
+                      prior = json.loads(existing.read_text(encoding="utf-8"))
+                      if prior.get("module_id") == module:
+                          print(f"LOCAL CHECKPOINT PRESENT {module}; leaving local checkpoint untouched.")
+                          continue
+                  except Exception:
+                      pass
+              report_name = f"geography/backups/{module}/report.json"
+              with tempfile.TemporaryDirectory(prefix=f"darvaza-{module}-") as tmp:
+                  staging = Path(tmp)
+                  try:
+                      report_cached = hf_hub_download(
+                          repo_id=repo, filename=report_name, repo_type="dataset", token=token
+                      )
+                      shutil.copy2(report_cached, staging / "report.json")
+                      report = json.loads((staging / "report.json").read_text(encoding="utf-8"))
+                      if report.get("module_id") != module or report.get("status") in {"failed", "processing_failed"}:
+                          raise RuntimeError("canonical report is not a successful report for this module")
+                      outputs = set(known.get(module, []))
+                      collect_outputs(report, outputs)
+                      outputs = {x for x in outputs if x and not Path(x).is_absolute() and ".." not in Path(x).parts}
+                      if not outputs:
+                          raise RuntimeError("report does not enumerate verifiable output files")
+                      for rel in sorted(outputs):
+                          cached = hf_hub_download(
+                              repo_id=repo, filename=f"geography/backups/{module}/{rel}",
+                              repo_type="dataset", token=token
+                          )
+                          dest = staging / rel
+                          dest.parent.mkdir(parents=True, exist_ok=True)
+                          shutil.copy2(cached, dest)
+                          if not dest.is_file() or dest.stat().st_size == 0:
+                              raise RuntimeError(f"downloaded output is empty: {rel}")
+                      target.mkdir(parents=True, exist_ok=True)
+                      for src in staging.rglob("*"):
+                          if src.is_file():
+                              dest = target / src.relative_to(staging)
+                              dest.parent.mkdir(parents=True, exist_ok=True)
+                              shutil.copy2(src, dest)
+                      (target / "failure.json").unlink(missing_ok=True)
+                      print(f"CANONICAL CHECKPOINT RESTORED {module}: report plus {len(outputs)} non-empty products; processing will be skipped.")
+                  except Exception as exc:
+                      print(f"CANONICAL CHECKPOINT NOT REUSED {module}: {type(exc).__name__}: {exc}; normal processing remains enabled.")
+          PY
       - name: Process topography rivers land-cover geology water and Caspian coast backups
         continue-on-error: true
         id: process-remaining
