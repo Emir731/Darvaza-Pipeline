@@ -570,6 +570,11 @@ def water_stac_items(collection,aoi,start,end,limit=500,query=None):
     raise RuntimeError(f"All optical STAC catalogues failed for {collection}: "+" | ".join(errors[-6:]))
 
 def process_water_aoi(module_id,aoi,catalog):
+    # Bound remote COG requests so one stalled range request cannot hold a job indefinitely.
+    os.environ.setdefault("GDAL_HTTP_TIMEOUT", "60")
+    os.environ.setdefault("GDAL_HTTP_MAX_RETRY", "2")
+    os.environ.setdefault("GDAL_HTTP_RETRY_DELAY", "1")
+    os.environ.setdefault("CPL_VSIL_CURL_USE_HEAD", "NO")
     out=OUT/module_id; out.mkdir(parents=True,exist_ok=True)
     west,south,east,north=aoi.bounds; width,height=720,540
     transform=from_origin(west,north,(east-west)/width,(north-south)/height)
@@ -598,7 +603,9 @@ def process_water_aoi(module_id,aoi,catalog):
     s2_ndwi=np.full((height,width),np.nan,dtype=np.float32)
     s2_rows=[]; s2_failures=[]
     s2_candidates.sort(key=lambda x:abs((x.datetime.date()-reference_date).days))
-    for item in s2_candidates[:120]:
+    s2_limit=int(os.getenv("WATER_MAX_SCENES_PER_SENSOR", "120"))
+    print(f"WATER {module_id}: {len(s2items)} Sentinel-2 catalogue items; {len(s2_candidates)} date-matched candidates; processing at most {s2_limit}.",flush=True)
+    for scene_index,item in enumerate(s2_candidates[:s2_limit], start=1):
         try:
             si=item
             green,_,_=raster_to_grid(find_asset(si,["green","B03"]),transform,width,height,apply_scale=True)
@@ -611,12 +618,15 @@ def process_water_aoi(module_id,aoi,catalog):
             fill=valid&~np.isfinite(s2_ndwi)
             s2_ndwi[fill]=values[fill]
             s2_rows.append({"item_id":item.id,"date":item.datetime.isoformat(),"valid_pixels":int(valid.sum()),"mosaic_pixels_added":int(fill.sum()),"cloud_cover_pct":item.properties.get("eo:cloud_cover")})
+            if scene_index == 1 or scene_index % 5 == 0:
+                print(f"WATER {module_id}: Sentinel-2 scene {scene_index}/{min(len(s2_candidates),s2_limit)} complete; {int(fill.sum())} new pixels; {len(s2_failures)} failures.",flush=True)
             coverage=float(np.count_nonzero(inside & np.isfinite(s2_ndwi)) / max(1, int(inside.sum())))
             if coverage >= 0.985:
                 print(f"WATER {module_id}: Sentinel-2 mosaic reached {coverage:.2%} valid AOI coverage after {len(s2_rows)} scenes; stopping redundant scene downloads.",flush=True)
                 break
         except Exception as exc:
             s2_failures.append({"item_id":item.id,"error":f"{type(exc).__name__}: {str(exc)[:180]}"})
+            print(f"WATER {module_id}: Sentinel-2 scene {scene_index} failed ({item.id}): {type(exc).__name__}: {str(exc)[:160]}",flush=True)
     s2_valid=inside&np.isfinite(s2_ndwi)
     s2_class=np.full((height,width),np.nan,dtype=np.float32)
     s2_class[s2_valid]=(s2_ndwi[s2_valid]>0.0).astype(np.float32)
@@ -638,7 +648,9 @@ def process_water_aoi(module_id,aoi,catalog):
     landsat_candidates.sort(key=lambda x:abs((x.datetime.date()-reference_date).days))
     landsat_ndwi_mosaic=np.full((height,width),np.nan,dtype=np.float32)
     landsat_rows=[]; landsat_failures=[]
-    for item in landsat_candidates[:120]:
+    landsat_limit=int(os.getenv("WATER_MAX_SCENES_PER_SENSOR", "120"))
+    print(f"WATER {module_id}: {len(landsat_items)} Landsat catalogue items; {len(landsat_candidates)} date-matched candidates; processing at most {landsat_limit}.",flush=True)
+    for scene_index,item in enumerate(landsat_candidates[:landsat_limit], start=1):
         try:
             si=item
             green,_,_=raster_to_grid(find_asset(si,["green","SR_B3"]),transform,width,height)
@@ -649,12 +661,15 @@ def process_water_aoi(module_id,aoi,catalog):
             fill=valid&~np.isfinite(landsat_ndwi_mosaic)
             landsat_ndwi_mosaic[fill]=values[fill]
             landsat_rows.append({"item_id":item.id,"date":item.datetime.isoformat(),"valid_pixels":int(valid.sum()),"mosaic_pixels_added":int(fill.sum()),"cloud_cover_pct":item.properties.get("eo:cloud_cover")})
+            if scene_index == 1 or scene_index % 5 == 0:
+                print(f"WATER {module_id}: Landsat scene {scene_index}/{min(len(landsat_candidates),landsat_limit)} complete; {int(fill.sum())} new pixels; {len(landsat_failures)} failures.",flush=True)
             coverage=float(np.count_nonzero(inside & np.isfinite(landsat_ndwi_mosaic)) / max(1, int(inside.sum())))
             if coverage >= 0.985:
                 print(f"WATER {module_id}: Landsat mosaic reached {coverage:.2%} valid AOI coverage after {len(landsat_rows)} scenes; stopping redundant scene downloads.",flush=True)
                 break
         except Exception as exc:
             landsat_failures.append({"item_id":item.id,"error":f"{type(exc).__name__}: {str(exc)[:180]}"})
+            print(f"WATER {module_id}: Landsat scene {scene_index} failed ({item.id}): {type(exc).__name__}: {str(exc)[:160]}",flush=True)
     landsat_valid=inside&np.isfinite(landsat_ndwi_mosaic)
     landsat_class=np.full((height,width),np.nan,dtype=np.float32)
     landsat_class[landsat_valid]=(landsat_ndwi_mosaic[landsat_valid]>0.0).astype(np.float32)
@@ -675,7 +690,7 @@ def process_water_aoi(module_id,aoi,catalog):
         })
         backup_rows.append({
             "source_id":"LANDSAT_C2_L2_NDWI","status":"processed",
-            "scene_count":len(landsat_rows),"scene_ids":[x["item_id"] for x in landsat_rows],
+            "scene_count":len(landsat_rows),"catalogue_candidates":len(landsat_candidates),"candidate_limit":landsat_limit,"candidate_limit_reached":len(landsat_candidates)>landsat_limit,"scene_ids":[x["item_id"] for x in landsat_rows],
             "acquisition_dates":[x["date"] for x in landsat_rows],
             "valid_pixels":int(landsat_valid.sum()),
             "valid_fraction":round(float(landsat_valid.sum()/inside.sum()),4),
@@ -722,7 +737,7 @@ def process_water_aoi(module_id,aoi,catalog):
             "reference_date":"2024-12-15","valid_pixels":int(s2_valid.sum()),
             "water_pixels":int(np.nansum(s2_class==1)),"scene_count":len(s2_rows),
             "scene_ids":[x["item_id"] for x in s2_rows],"acquisition_dates":[x["date"] for x in s2_rows],
-            "valid_fraction":round(float(s2_valid.sum()/inside.sum()),4),"cog":s2_name if int(s2_valid.sum())>=100 else None,
+            "valid_fraction":round(float(s2_valid.sum()/inside.sum()),4),"catalogue_candidates":len(s2_candidates),"candidate_limit":s2_limit,"candidate_limit_reached":len(s2_candidates)>s2_limit,"cog":s2_name if int(s2_valid.sum())>=100 else None,
             "failures":s2_failures[:30]},
         "backups":backup_rows,
         "optional_reference":{"id":"JRC_GSW_MONTHLY_V1_5","period":"2024-12",
