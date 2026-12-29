@@ -581,7 +581,7 @@ jobs:
           import shutil
           import time
           from pathlib import Path
-          from huggingface_hub import HfApi, CommitOperationMove
+          from huggingface_hub import HfApi, CommitOperationCopy, CommitOperationDelete
 
           api = HfApi(token=os.environ["HF_TOKEN"])
           repo_id = "drake31/darvaza-watch-data"
@@ -604,20 +604,28 @@ jobs:
                   if not match:
                       continue
                   year, month = match.group(1), match.group(2)
-                  moves.append(CommitOperationMove(
-                      src_path_in_repo=path,
-                      path_in_repo=f"{landsat_prefix}/{year}/{month}/{name}",
+                  moves.append((
+                      path,
+                      f"{landsat_prefix}/{year}/{month}/{name}",
                   ))
               print(f"Found {len(moves)} existing flat Landsat files to classify.")
-              # Small commits keep each transaction safely below Hub limits.
-              for offset in range(0, len(moves), 400):
-                  batch = moves[offset:offset + 400]
+              # Copy and delete pairs are server-side for LFS files and preserve
+              # their exact bytes; 300 pairs stay within the Hub commit operation limit.
+              for offset in range(0, len(moves), 300):
+                  batch_moves = moves[offset:offset + 300]
+                  operations = []
+                  for source_path, destination_path in batch_moves:
+                      operations.append(CommitOperationCopy(
+                          src_path_in_repo=source_path,
+                          path_in_repo=destination_path,
+                      ))
+                      operations.append(CommitOperationDelete(path_in_repo=source_path))
                   api.create_commit(
                       repo_id=repo_id, repo_type="dataset",
-                      operations=batch,
-                      commit_message=f"data: classify existing Landsat archive ({offset + 1}-{offset + len(batch)}) by year/month",
+                      operations=operations,
+                      commit_message=f"data: classify existing Landsat archive ({offset + 1}-{offset + len(batch_moves)}) by year/month",
                   )
-                  print(f"Moved {min(offset + len(batch), len(moves))}/{len(moves)} existing Landsat files.")
+                  print(f"Moved {min(offset + len(batch_moves), len(moves))}/{len(moves)} existing Landsat files.")
 
               # 2) Classify this run's cached local outputs using the same YYYY/MM scheme.
               for item in list(landsat_local.iterdir()):
