@@ -697,8 +697,6 @@ jobs:
                   json.dumps(archive_index, indent=2, ensure_ascii=False), encoding="utf-8"
               )
               print(f"Built Landsat archive index for {sum(len(months) for months in archive_index['years'].values())} year/month groups.")
-                  except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-                      continue
 
           for attempt in range(1, 4):
               try:
