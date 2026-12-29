@@ -683,21 +683,45 @@ jobs:
                   except (json.JSONDecodeError, UnicodeDecodeError, OSError):
                       continue
 
-              # Machine-readable lookup for every Landsat file, organized by year/month.
-              archive_index = {"schema_version": "1.0.0", "base_path": landsat_prefix + "/", "layout": "YYYY/MM/filename", "years": {}}
-              for file_path in sorted(landsat_local.rglob("*")):
-                  if not file_path.is_file():
-                      continue
-                  relative = file_path.relative_to(landsat_local).as_posix()
-                  match = re.match(r"^(\d{4})/(\d{2})/(.+)$", relative)
-                  if not match:
-                      continue
-                  year, month, filename = match.groups()
-                  archive_index["years"].setdefault(year, {}).setdefault(month, []).append(filename)
-              (landsat_local / "archive-index.json").write_text(
-                  json.dumps(archive_index, indent=2, ensure_ascii=False), encoding="utf-8"
-              )
-              print(f"Built Landsat archive index for {sum(len(months) for months in archive_index['years'].values())} year/month groups.")
+              # Build the index from the canonical remote tree, not only the local cache.
+          # Existing YYYY/MM files live on Hugging Face and may not be present in
+          # the runner workspace when the processing checkpoint is restored.
+          archive_index = {"schema_version": "1.0.0", "base_path": landsat_prefix + "/", "layout": "YYYY/MM/filename", "years": {}}
+          remote_files = list(api.list_repo_tree(
+              repo_id=repo_id, repo_type="dataset",
+              path_in_repo=landsat_prefix, recursive=True
+          ))
+          for entry in remote_files:
+              remote_path = getattr(entry, "path", "")
+              relative = remote_path[len(landsat_prefix) + 1:] if remote_path.startswith(landsat_prefix + "/") else ""
+              match = re.match(r"^(\\d{4})/(\\d{2})/(.+)$", relative)
+              if not match:
+                  continue
+              year, month, filename = match.groups()
+              archive_index["years"].setdefault(year, {}).setdefault(month, []).append(filename)
+          # Include any newly produced local files as well, even before upload.
+          for file_path in sorted(landsat_local.rglob("*")):
+              if not file_path.is_file():
+                  continue
+              relative = file_path.relative_to(landsat_local).as_posix()
+              match = re.match(r"^(\\d{4})/(\\d{2})/(.+)$", relative)
+              if not match:
+                  continue
+              year, month, filename = match.groups()
+              names = archive_index["years"].setdefault(year, {}).setdefault(month, [])
+              if filename not in names:
+                  names.append(filename)
+          for months in archive_index["years"].values():
+              for filenames in months.values():
+                  filenames.sort()
+          (landsat_local / "archive-index.json").write_text(
+              json.dumps(archive_index, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
+          group_count = sum(len(months) for months in archive_index["years"].values())
+          file_count = sum(len(files) for months in archive_index["years"].values() for files in months.values())
+          if group_count == 0 or file_count == 0:
+              raise RuntimeError("Canonical Landsat archive contains no indexed YYYY/MM files; refusing to publish an empty archive index.")
+          print(f"Built Landsat archive index from canonical remote files: {file_count} files across {group_count} year/month groups.")
 
           for attempt in range(1, 4):
               try:
