@@ -1,0 +1,187 @@
+name: Recover remaining geography modules independently
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/process_remaining_geography_backups.py"
+      - ".github/workflows/geography-recovery.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darvaza-hf-dataset-publish
+  cancel-in-progress: false
+
+jobs:
+  process:
+    name: Process ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        module:
+          - rivers
+          - topography
+          - land-cover
+          - geology
+          - water
+          - caspian-coast
+    steps:
+      - name: Check out pipeline
+        uses: actions/checkout@v4
+
+      - name: Check out national boundary
+        uses: actions/checkout@v4
+        with:
+          repository: Emir731/Darvaza-Data
+          ref: main
+          path: data-source
+          persist-credentials: false
+          sparse-checkout: |
+            geography/assets/turkmenistan-adm0.geojson
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install processing dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Restore this module checkpoint
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: build/module-backups/${{ matrix.module }}
+          key: darvaza-geography-${{ matrix.module }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}
+
+      - name: Process only this geography module
+        env:
+          DATA_REPO: data-source
+          REMAINING_OUTPUT: build/module-backups
+          MODULES: ${{ matrix.module }}
+        run: python scripts/process_remaining_geography_backups.py
+
+      - name: Verify module output
+        env:
+          MODULE: ${{ matrix.module }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          folder = Path("build/module-backups") / os.environ["MODULE"]
+          failure = folder / "failure.json"
+          report = folder / "report.json"
+          if failure.exists():
+              raise SystemExit(failure.read_text(encoding="utf-8"))
+          if not report.is_file():
+              raise SystemExit(f"Missing module report: {report}")
+          data = json.loads(report.read_text(encoding="utf-8"))
+          if data.get("module_id") != os.environ["MODULE"]:
+              raise SystemExit("Module report ID does not match the requested module")
+          print(json.dumps({"module": data["module_id"], "status": data.get("status"), "report": str(report)}))
+          PY
+
+      - name: Save this module checkpoint
+        if: success() && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/module-backups/${{ matrix.module }}
+          key: darvaza-geography-${{ matrix.module }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}
+
+      - name: Preserve module output for publication
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geography-${{ matrix.module }}
+          path: build/module-backups/${{ matrix.module }}
+          if-no-files-found: warn
+          retention-days: 14
+
+  publish:
+    name: Publish successful geography modules
+    if: always()
+    needs: [process]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pipeline
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Hugging Face publisher
+        run: python -m pip install "huggingface_hub>=0.25"
+
+      - name: Download module artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: geography-*
+          path: build/module-backups
+          merge-multiple: false
+
+      - name: Publish successful modules and recovery summary
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          PROCESS_RESULT: ${{ needs.process.result }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          modules = ["rivers", "topography", "land-cover", "geology", "water", "caspian-coast"]
+          root = Path("build/module-backups")
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          rows = {}
+          for module in modules:
+              folder = root / f"geography-{module}"
+              report = folder / "report.json"
+              failure = folder / "failure.json"
+              if report.is_file() and not failure.exists():
+                  data = json.loads(report.read_text(encoding="utf-8"))
+                  api.upload_folder(
+                      repo_id="drake31/darvaza-watch-data",
+                      repo_type="dataset",
+                      folder_path=str(folder),
+                      path_in_repo=f"geography/backups/{module}",
+                      commit_message=f"data: publish recovered {module} geography products",
+                  )
+                  rows[module] = {"status": "published_review_pending", "report": f"geography/backups/{module}/report.json"}
+              else:
+                  rows[module] = {
+                      "status": "failed_or_missing",
+                      "diagnostic": failure.read_text(encoding="utf-8") if failure.is_file() else "No verified report artifact was produced.",
+                  }
+
+          summary = {
+              "schema_version": "1.0.0",
+              "generated_at": datetime.now(timezone.utc).isoformat(),
+              "workflow": "geography-recovery",
+              "modules": rows,
+              "no_silent_substitution": True,
+              "interpretation": "Published module outputs are review-pending and are not equivalent to nine-module temporal validation.",
+          }
+          summary_path = root / "geography-recovery-summary.json"
+          summary_path.parent.mkdir(parents=True, exist_ok=True)
+          summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          api.upload_file(
+              path_or_fileobj=str(summary_path),
+              path_in_repo="geography/backups/diagnostics/geography-recovery-summary.json",
+              repo_id="drake31/darvaza-watch-data",
+              repo_type="dataset",
+              commit_message="diagnostics: publish independent geography recovery summary",
+          )
+          print(json.dumps(summary, ensure_ascii=False))
+          if any(row["status"] != "published_review_pending" for row in rows.values()):
+              raise SystemExit("One or more geography modules remain incomplete; successful modules were published independently.")
+          PY
