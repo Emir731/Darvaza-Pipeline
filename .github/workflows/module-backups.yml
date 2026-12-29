@@ -639,20 +639,23 @@ jobs:
                   if isinstance(value, list):
                       return [rewrite_paths(item) for item in value]
                   if isinstance(value, str) and old_prefix in value:
-                      def replace_path(match):
-                          name = match.group(1)
+                      def rewrite_name(name):
                           dated = date_pattern.match(name)
                           if not dated:
-                              return old_prefix + name
-                          return old_prefix + dated.group(1) + "/" + dated.group(2) + "/" + name
-                      return re.sub(r"geography/backups/darvaza/landsat/([^/\\s,}]+)", replace_path, value)
+                              return name
+                          return dated.group(1) + "/" + dated.group(2) + "/" + name
+                      return re.sub(
+                          r"""(geography/backups/darvaza/landsat/)([^"' ,}/]+)""",
+                          lambda match: match.group(1) + rewrite_name(match.group(2)),
+                          value,
+                      )
                   return value
               for json_path in Path("build").rglob("*.json"):
                   try:
                       original = json.loads(json_path.read_text(encoding="utf-8"))
                       updated = rewrite_paths(original)
                       if updated != original:
-                          json_path.write_text(json.dumps(updated, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+                          json_path.write_text(json.dumps(updated, indent=2, ensure_ascii=False), encoding="utf-8")
                           print(f"Updated Landsat asset routing in {json_path}.")
                   except (json.JSONDecodeError, UnicodeDecodeError, OSError):
                       continue
