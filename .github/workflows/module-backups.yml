@@ -575,34 +575,111 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python - <<'PY'
+          import json
           import os
-          from huggingface_hub import HfApi
+          import re
+          import shutil
           import time
+          from pathlib import Path
+          from huggingface_hub import HfApi, CommitOperationMove
+
           api = HfApi(token=os.environ["HF_TOKEN"])
+          repo_id = "drake31/darvaza-watch-data"
+          landsat_local = Path("build/module-backups/darvaza/landsat")
+          landsat_prefix = "geography/backups/darvaza/landsat"
+          date_pattern = re.compile(r"^(\\d{4})-(\\d{2})-\\d{2}_.+$")
+
+          # 1) Reorganize the already-published flat archive server-side first.
+          # Move operations preserve file bytes; no satellite scenes are reprocessed.
+          if landsat_local.is_dir():
+              remote_entries = list(api.list_repo_tree(
+                  repo_id=repo_id, repo_type="dataset",
+                  path_in_repo=landsat_prefix, recursive=False
+              ))
+              moves = []
+              for entry in remote_entries:
+                  path = getattr(entry, "path", "")
+                  name = path.rsplit("/", 1)[-1]
+                  match = date_pattern.match(name)
+                  if not match:
+                      continue
+                  year, month = match.group(1), match.group(2)
+                  moves.append(CommitOperationMove(
+                      src_path_in_repo=path,
+                      path_in_repo=f"{landsat_prefix}/{year}/{month}/{name}",
+                  ))
+              print(f"Found {len(moves)} existing flat Landsat files to classify.")
+              # Small commits keep each transaction safely below Hub limits.
+              for offset in range(0, len(moves), 400):
+                  batch = moves[offset:offset + 400]
+                  api.create_commit(
+                      repo_id=repo_id, repo_type="dataset",
+                      operations=batch,
+                      commit_message=f"data: classify existing Landsat archive ({offset + 1}-{offset + len(batch)}) by year/month",
+                  )
+                  print(f"Moved {min(offset + len(batch), len(moves))}/{len(moves)} existing Landsat files.")
+
+              # 2) Classify this run's cached local outputs using the same YYYY/MM scheme.
+              for item in list(landsat_local.iterdir()):
+                  if not item.is_file():
+                      continue
+                  match = date_pattern.match(item.name)
+                  if not match:
+                      continue
+                  year, month = match.group(1), match.group(2)
+                  destination = landsat_local / year / month / item.name
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.move(str(item), str(destination))
+
+              # 3) Update all JSON path references before publishing the catalog/reports.
+              old_prefix = "geography/backups/darvaza/landsat/"
+              for json_path in Path("build").rglob("*.json"):
+                  try:
+                      raw = json_path.read_text(encoding="utf-8")
+                      def rewrite(match):
+                          name = match.group(1)
+                          dated = date_pattern.match(name)
+                          if not dated:
+                              return old_prefix + name
+                          return old_prefix + dated.group(1) + "/" + dated.group(2) + "/" + name
+                      updated = re.sub(
+                          r"geography/backups/darvaza/landsat/([^\\\"\\s,}]+)",
+                          rewrite, raw
+                      )
+                      if updated != raw:
+                          json_path.write_text(updated, encoding="utf-8")
+                          print(f"Updated Landsat asset routing in {json_path}.")
+                  except (UnicodeDecodeError, OSError):
+                      continue
+
           for attempt in range(1, 4):
               try:
-                  # Refresh the canonical elevation-3d folder with the exact
-                  # three COGs and report that passed this run's source QA.
                   api.upload_folder(
                       folder_path="build/module-backups/topography-dem",
                       path_in_repo="geography/backups/elevation-3d",
-                      repo_id="drake31/darvaza-watch-data",
-                      repo_type="dataset",
+                      repo_id=repo_id, repo_type="dataset",
                       commit_message="data: publish source-verified national elevation COGs",
                       allow_patterns=["*.tif", "report.json", "checkpoint.json"],
                   )
-                  # Upload the remaining module outputs without duplicating
-                  # the working elevation input directory.
+                  # Keep each thematic module isolated; Landsat has its own
+                  # year/month archive tree and is uploaded independently.
                   api.upload_folder(
                       folder_path="build/module-backups",
                       path_in_repo="geography/backups",
-                      repo_id="drake31/darvaza-watch-data",
-                      repo_type="dataset",
+                      repo_id=repo_id, repo_type="dataset",
                       commit_message="data: publish validated national geography module backups",
                       allow_patterns=["*.tif", "*.json", "*.png", "*.geojson"],
-                      ignore_patterns=["topography-dem/**"],
+                      ignore_patterns=["topography-dem/**", "darvaza/landsat/**"],
                   )
-                  print("Published validated elevation and national module products.")
+                  if landsat_local.is_dir():
+                      api.upload_folder(
+                          folder_path=str(landsat_local),
+                          path_in_repo=landsat_prefix,
+                          repo_id=repo_id, repo_type="dataset",
+                          commit_message="data: publish Landsat archive classified by year and month",
+                          allow_patterns=["*.tif", "*.json", "*.png"],
+                      )
+                  print("Published validated modules with date-partitioned Landsat archive.")
                   break
               except Exception as exc:
                   if attempt == 3:
