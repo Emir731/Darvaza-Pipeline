@@ -694,7 +694,7 @@ jobs:
           for entry in remote_files:
               remote_path = getattr(entry, "path", "")
               relative = remote_path[len(landsat_prefix) + 1:] if remote_path.startswith(landsat_prefix + "/") else ""
-              match = re.match(r"^(\\d{4})/(\\d{2})/(.+)$", relative)
+              match = re.match(r"^(\d{4})/(\d{2})/(.+)$", relative)
               if not match:
                   continue
               year, month, filename = match.groups()
@@ -704,7 +704,7 @@ jobs:
               if not file_path.is_file():
                   continue
               relative = file_path.relative_to(landsat_local).as_posix()
-              match = re.match(r"^(\\d{4})/(\\d{2})/(.+)$", relative)
+              match = re.match(r"^(\d{4})/(\d{2})/(.+)$", relative)
               if not match:
                   continue
               year, month, filename = match.groups()
