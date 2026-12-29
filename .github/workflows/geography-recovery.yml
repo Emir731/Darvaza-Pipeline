@@ -120,12 +120,18 @@ jobs:
         with:
           path: build/module-backups/${{ matrix.module }}
           key: darvaza-geography-${{ matrix.module }}-${{ hashFiles('scripts/process_remaining_geography_backups.py', 'requirements.txt', 'data-source/geography/assets/turkmenistan-adm0.geojson') }}
+          restore-keys: |
+            darvaza-geography-${{ matrix.module }}-
 
       - name: Process only this geography module
         env:
           DATA_REPO: data-source
           REMAINING_OUTPUT: build/module-backups
           MODULES: ${{ matrix.module }}
+          WATER_MAX_SCENES_PER_SENSOR: "120"
+          GDAL_HTTP_TIMEOUT: "60"
+          GDAL_HTTP_MAX_RETRY: "2"
+          GDAL_HTTP_RETRY_DELAY: "1"
         run: python scripts/process_remaining_geography_backups.py
 
       - name: Verify module output
