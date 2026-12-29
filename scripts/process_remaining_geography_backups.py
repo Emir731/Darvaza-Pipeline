@@ -768,7 +768,7 @@ def process_geology(boundary):
     afe_url="https://datacatalogfiles.worldbank.org/ddh-published/0064168/2/DR0090885/AFEAD_CA_OQ_Format_%5BTYPE%5D.zip"
     afe_zip=download(afe_url,out/"afead-central-asia-openquake.zip",100000)
     afe_dir=extract_zip(afe_zip,out/"afead-source")
-    afe_files=list(Path(afe_dir).rglob("*.geojson"))+list(Path(afe_dir).rglob("*.json"))+list(Path(afe_dir).rglob("*.shp"))+list(Path(afe_dir).rglob("*.gpkg"))
+    afe_files=[p for p in (list(Path(afe_dir).rglob("*.geojson"))+list(Path(afe_dir).rglob("*.json"))+list(Path(afe_dir).rglob("*.shp"))+list(Path(afe_dir).rglob("*.gpkg"))) if not p.name.startswith("._") and "__MACOSX" not in p.parts]
     afe_rows=[]
     for path in afe_files:
         try:
@@ -781,7 +781,7 @@ def process_geology(boundary):
     # GEM is the current primary source; download its current repository snapshot.
     gem_zip=download("https://github.com/GEMScienceTools/gem-global-active-faults/archive/refs/heads/master.zip",out/"gem-global-active-faults-master.zip",100000)
     gem_dir=extract_zip(gem_zip,out/"gem-source")
-    gem_files=list(Path(gem_dir).rglob("*.geojson"))+list(Path(gem_dir).rglob("*.json"))+list(Path(gem_dir).rglob("*.shp"))+list(Path(gem_dir).rglob("*.gpkg"))
+    gem_files=[p for p in (list(Path(gem_dir).rglob("*.geojson"))+list(Path(gem_dir).rglob("*.json"))+list(Path(gem_dir).rglob("*.shp"))+list(Path(gem_dir).rglob("*.gpkg"))) if not p.name.startswith("._") and "__MACOSX" not in p.parts]
     gem_rows=[]
     for path in gem_files:
         try:
@@ -846,7 +846,15 @@ def main():
         ("water",lambda:process_water_aoi("water",boundary,get_catalog())),
         ("caspian-coast",lambda:process_water_aoi("caspian-coast",boundary.intersection(box(52.0,35.0,56.8,42.5)),get_catalog())),
     ]
+    requested = [x.strip() for x in os.getenv("MODULES", "").split(",") if x.strip()]
+    if requested:
+        known = {module_id for module_id, _ in tasks}
+        unknown = sorted(set(requested) - known)
+        if unknown:
+            raise RuntimeError(f"Unknown MODULES entries: {unknown}; valid modules: {sorted(known)}")
+        tasks = [(module_id, task) for module_id, task in tasks if module_id in set(requested)]
     reports={}; failures={}
+    print("GEOGRAPHY MODULE BATCH", json.dumps({"selected": [x for x, _ in tasks]}, ensure_ascii=False), flush=True)
     for module_id,task in tasks:
         folder=OUT/module_id
         cached=cached_module_report(folder,module_id)
