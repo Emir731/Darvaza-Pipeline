@@ -643,7 +643,14 @@ jobs:
               old_prefix = "geography/backups/darvaza/landsat/"
               def rewrite_paths(value):
                   if isinstance(value, dict):
-                      return {key: rewrite_paths(item) for key, item in value.items()}
+                      return {
+                          key: (
+                              date_pattern.sub(lambda m: m.group(1) + "/" + m.group(2) + "/" + item, item)
+                              if isinstance(item, str) and key in {"cog", "preview", "href", "path"}
+                              else rewrite_paths(item)
+                          )
+                          for key, item in value.items()
+                      }
                   if isinstance(value, list):
                       return [rewrite_paths(item) for item in value]
                   if isinstance(value, str) and old_prefix in value:
@@ -662,9 +669,30 @@ jobs:
                   try:
                       original = json.loads(json_path.read_text(encoding="utf-8"))
                       updated = rewrite_paths(original)
+                      if isinstance(updated, dict) and json_path.name in {"processing-report.json", "report.json"}:
+                          updated["archive_root"] = "geography/backups/darvaza/landsat/"
+                          updated["archive_layout"] = "YYYY/MM/filename"
                       if updated != original:
                           json_path.write_text(json.dumps(updated, indent=2, ensure_ascii=False), encoding="utf-8")
                           print(f"Updated Landsat asset routing in {json_path}.")
+                  except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+                      continue
+
+              # Machine-readable lookup for every Landsat file, organized by year/month.
+              archive_index = {"schema_version": "1.0.0", "base_path": landsat_prefix + "/", "layout": "YYYY/MM/filename", "years": {}}
+              for file_path in sorted(landsat_local.rglob("*")):
+                  if not file_path.is_file():
+                      continue
+                  relative = file_path.relative_to(landsat_local).as_posix()
+                  match = re.match(r"^(\\d{4})/(\\d{2})/(.+)$", relative)
+                  if not match:
+                      continue
+                  year, month, filename = match.groups()
+                  archive_index["years"].setdefault(year, {}).setdefault(month, []).append(filename)
+              (landsat_local / "archive-index.json").write_text(
+                  json.dumps(archive_index, indent=2, ensure_ascii=False), encoding="utf-8"
+              )
+              print(f"Built Landsat archive index for {sum(len(months) for months in archive_index['years'].values())} year/month groups.")
                   except (json.JSONDecodeError, UnicodeDecodeError, OSError):
                       continue
 
