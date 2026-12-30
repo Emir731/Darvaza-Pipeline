@@ -3,6 +3,12 @@ name: Publish national geography catalogue
 # Provider legends are built once on push/manual refresh; scheduled and upstream runs reuse the archive.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-geography-catalog.yml"
+      - "scripts/build-elevation-cache.py"
+      - "scripts/elevation-cache-check.py"
   # Run after the satellite publisher finishes so both workflows never race
   # while writing the shared Hugging Face dataset.
   workflow_run:
@@ -36,7 +42,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install publisher dependency
-        run: python -m pip install "huggingface_hub>=0.26" "requests>=2.31" "shapely>=2.0,<3" "Pillow>=10.0"
+        run: python -m pip install "huggingface_hub>=0.26" "requests>=2.31" "shapely>=2.0,<3" "Pillow>=10.0" "numpy>=1.26" "rasterio>=1.3"
       - name: Check out public central data repository
         uses: actions/checkout@v4
         with:
@@ -89,6 +95,32 @@ jobs:
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-adm0.geojson?download=true" -o central-data/geography/assets/turkmenistan-adm0.geojson
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/turkmenistan-waterways.geojson?download=true" -o central-data/geography/assets/turkmenistan-waterways.geojson
           curl --fail --location --retry 3 --retry-delay 2 --retry-all-errors "$base/modis-vegetation-samples.json?download=true" -o central-data/geography/assets/modis-vegetation-samples.json
+      - name: Restore or build the published numeric Copernicus DEM cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p central-data/geography/assets
+          cache_url="https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/geography/assets/elevation-cache.json?download=true"
+          if curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$cache_url" -o central-data/geography/assets/elevation-cache.json; then
+            echo "Restored the previously published Copernicus DEM cache."
+          else
+            echo "No published DEM cache exists; building it from the public Copernicus GLO-30 COG tiles."
+            (cd central-data && python scripts/build-elevation-cache.py)
+          fi
+          (cd central-data && python scripts/elevation-cache-check.py)
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("central-data/geography/assets/elevation-cache.json")
+          d = json.loads(p.read_text(encoding="utf-8"))
+          m = d["mesh"]
+          assert d["schema_version"] == "3.0.0"
+          assert m["width"] == 720 and m["height"] == 540
+          assert m["in_country_sample_count"] >= 5000
+          assert d["source_resolutions_m"] in ([30], [90], [30, 90])
+          assert len(m["elevations"]) == 720 * 540
+          print("Validated numeric DEM:", d["source"], "|", m["in_country_sample_count"], "in-country samples |", m["approx_spacing_km"], "km grid spacing")
+          PY
       - name: Check registered source provider endpoints
         continue-on-error: true
         run: |
