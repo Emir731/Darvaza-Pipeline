@@ -69,15 +69,21 @@ class MergeProcessingTests(unittest.TestCase):
             "processing_version": "darvaza-s1-rtc/0.1",
             "assets": [{"id": "rtc-cog", "role": "cog", "href": "rtc.tif", "media_type": "image/tiff"}],
         })
-        previous["sources"] = [{
-            "id": "sentinel-1-rtc", "status": "healthy", "scene_count": 1,
+        previous["sources"][0].update({
+            "id": "sentinel-1-rtc",
+            "name": "Sentinel-1 RTC",
+            "status": "healthy",
+            "scene_count": 1,
             "last_successful_acquisition": "2026-12-26T14:00:00Z",
-        }]
+        })
         current = PublishingTests().manifest()
-        current["sources"] = [{
-            "id": "sentinel-1-rtc", "status": "failing", "scene_count": 0,
+        current["sources"][0].update({
+            "id": "sentinel-1-rtc",
+            "name": "Sentinel-1 RTC",
+            "status": "failing",
+            "scene_count": 0,
             "last_successful_acquisition": None,
-        }]
+        })
         current["observations"] = []
         result = merge(previous, current)
         source = result["manifest"]["sources"][0]
