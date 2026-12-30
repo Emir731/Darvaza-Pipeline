@@ -363,6 +363,17 @@ def discover_firms(source_id: str, api_source: str, resolution: int, lookback_da
     return observations, None
 
 
+def classify_firms_source(successful_requests: int, failures: int, scene_count: int) -> tuple[str, str]:
+    """Do not call an empty successful catalogue query healthy."""
+    if successful_requests and scene_count > 0:
+        return ("degraded", "partial") if failures else ("healthy", "success")
+    if successful_requests:
+        return "degraded", "partial"
+    if failures:
+        return "failing", "failed"
+    return "not_connected", "skipped"
+
+
 def main() -> int:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     ASSET_ROOT.mkdir(parents=True, exist_ok=True)
@@ -451,21 +462,9 @@ def main() -> int:
         subset = firms_found[source_id]
         successes = firms_success[source_id]
         failures = firms_errors[source_id]
-        if successes:
-            status = "healthy"
-            run_status = "partial" if failures else "success"
-            stage = "discovery"
-            scene_count = len(subset)
-        elif failures:
-            status = "failing"
-            run_status = "failed"
-            stage = "discovery"
-            scene_count = 0
-        else:
-            status = "not_connected"
-            run_status = "skipped"
-            stage = "credentials"
-            scene_count = 0
+        scene_count = len(subset)
+        status, run_status = classify_firms_source(successes, len(failures), scene_count)
+        stage = "discovery" if successes or failures else "credentials"
         sources[source_id].update({
             "status": status, "last_checked": iso(firms_started),
             "last_successful_acquisition": max((x["acquired_at"] for x in subset), default=None),
