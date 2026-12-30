@@ -174,6 +174,15 @@ def main() -> int:
     previous = json.loads(args.previous.read_text(encoding="utf-8"))
     current = json.loads(args.current.read_text(encoding="utf-8"))
     result = merge(previous, current)
+    merged_manifest = result["manifest"]
+    previous_processed = sum(is_processed(row) for row in previous.get("observations", []))
+    merged_processed = sum(is_processed(row) for row in merged_manifest.get("observations", []))
+    if merged_processed < previous_processed:
+        raise RuntimeError(
+            f"Historical processed-scene preservation failed: {merged_processed} < {previous_processed}"
+        )
+    result["processed_observations_after_merge"] = merged_processed
+    result["previous_processed_observations"] = previous_processed
     args.current.write_text(
         json.dumps(result["manifest"], indent=2) + "\n", encoding="utf-8"
     )
