@@ -208,7 +208,8 @@ jobs:
           PY
           mkdir -p central-data/assets
           if [ -d build/assets ]; then cp -R build/assets/. central-data/assets/; fi
-          cp build/manifest.json central-data/manifest.json
+          # merge_processing.py already writes the merged manifest to central-data/manifest.json.
+          # Do not overwrite it with the discovery-only manifest: that drops historical processed scenes.
           # Keep previously published date-pair metadata when discovery refreshes the catalogue.
           python scripts/merge_change_products.py central-data/manifest.json
           if [ -f central-data/geography/catalog.json ]; then
