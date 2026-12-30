@@ -30,22 +30,26 @@ def classify_status(code: int) -> str:
 def request_status(url: str) -> tuple[int | None, str | None]:
     headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
     last_error = None
-    for attempt in range(2):
+    for attempt in range(3):
         for method in ("HEAD", "GET"):
             try:
                 request = Request(url, headers={**headers, "Range": "bytes=0-0"}, method=method)
                 with urlopen(request, timeout=TIMEOUT) as response:
                     return int(response.status), None
             except HTTPError as error:
-                if error.code in (401, 403, 405) and method == "HEAD":
+                if method == "HEAD":
                     last_error = f"HTTP {error.code}; trying GET"
                     continue
+                if error.code in (429, 500, 502, 503, 504) and attempt < 2:
+                    last_error = f"HTTP {error.code}; retrying"
+                    time.sleep(1.5 * (attempt + 1))
+                    break
                 return int(error.code), str(error)
             except (URLError, TimeoutError, OSError) as error:
                 last_error = str(error)
                 break
-        if attempt == 0:
-            time.sleep(1.5)
+        if attempt < 2:
+            time.sleep(1.5 * (attempt + 1))
     return None, last_error or "request failed"
 
 def collect_sources(registry: dict) -> list[dict]:
