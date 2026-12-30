@@ -96,10 +96,10 @@ class RemainingGeographyBackupTests(unittest.TestCase):
         urls = jrc_monthly_urls("50E_40N", 2024, 12)
         self.assertEqual(
             urls[0],
-            "https://s3.waw4-1.cloudferro.com/swift/v1/global-surface-water/MonthlyHistory/2024/2024_12/monthlyhistory_50E_40N_v1_5_2024_12.tif",
+            "https://s3.waw4-1.cloudferro.com/swift/v1/global-surface-water/download2024/monthlyhistory/VER1-5/2024/2024_12/monthlyhistory_50E_40N_v1_5_2024_12.tif",
         )
         self.assertIn("data.source.coop", urls[1])
-        self.assertIn("/download2024/monthlyhistory/VER1-5/", urls[2])
+        self.assertIn("/MonthlyHistory/2024/2024_12/", urls[2])
 
     def test_land_cover_crosswalk_matches_published_io_lulc_legend(self):
         self.assertEqual(IO_LULC_TO_BROAD_CLASS, {
