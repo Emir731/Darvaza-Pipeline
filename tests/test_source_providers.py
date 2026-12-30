@@ -1,5 +1,6 @@
 import unittest
 from scripts.check_source_providers import classify_status, collect_sources
+from scripts.discover_scenes import classify_firms_source
 
 class ProviderHealthTests(unittest.TestCase):
     def test_http_status_classification(self):
@@ -9,6 +10,15 @@ class ProviderHealthTests(unittest.TestCase):
         self.assertEqual(classify_status(429), "rate_limited")
         self.assertEqual(classify_status(503), "unavailable")
         self.assertEqual(classify_status(404), "unavailable")
+
+    def test_empty_modis_query_is_not_healthy(self):
+        self.assertEqual(classify_firms_source(2, 0, 0), ("degraded", "partial"))
+
+    def test_modis_with_observations_is_healthy(self):
+        self.assertEqual(classify_firms_source(2, 0, 4), ("healthy", "success"))
+
+    def test_modis_failed_queries_are_failing(self):
+        self.assertEqual(classify_firms_source(0, 2, 0), ("failing", "failed"))
 
     def test_source_collection_includes_primary_backup_and_context(self):
         registry = {"modules": [{
