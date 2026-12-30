@@ -4,10 +4,11 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 import rasterio
 from rasterio.transform import from_origin
 
-from scripts.process_landsat_pairs import build_pairs, _crater_preview_window
+from scripts.process_landsat_pairs import build_pairs, _crater_preview_window, _write_layer_preview
 
 
 class LandsatPairTests(unittest.TestCase):
@@ -58,6 +59,24 @@ class LandsatPairTests(unittest.TestCase):
         self.assertEqual(cropped.shape, cropped_valid.shape)
         self.assertEqual(cropped_transform.a, 30)
         self.assertEqual(cropped_transform.e, -30)
+
+    def test_delta_preview_is_transparent_pixel_only_overlay_with_measured_scale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "delta.png"
+            values = np.array([[-0.02, 0.0], [0.01, 0.04]], dtype=np.float32)
+            valid = np.array([[True, False], [True, True]])
+            limit = _write_layer_preview(
+                values, valid, output, "MNDWI difference", ("MNDWI", -0.5, 0.5, "RdBu_r"),
+                delta=True,
+            )
+            self.assertAlmostEqual(limit, 0.04, places=5)
+            with Image.open(output).convert("RGBA") as image:
+                self.assertEqual(image.size, (2, 2))
+                alpha = np.asarray(image)[:, :, 3]
+                self.assertEqual(int(alpha[0, 1]), 0)
+                self.assertGreater(int(alpha[0, 0]), 0)
+                self.assertGreater(int(alpha[1, 0]), 0)
+                self.assertGreater(int(alpha[1, 1]), 0)
 
     def test_rejects_short_temporal_gap(self):
         with tempfile.TemporaryDirectory() as tmp:
