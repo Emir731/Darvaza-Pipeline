@@ -152,7 +152,20 @@ def _crater_preview_window(values, valid, transform):
 def _write_layer_preview(values, valid, output: Path, title: str, spec, transform=None, delta=False):
     label, vmin, vmax, cmap = spec
     if delta:
-        vmin, vmax, cmap = (-15.0, 15.0, "RdBu_r") if label == "Land surface temperature" else (-0.5, 0.5, "RdBu_r")
+        # A Leaflet imageOverlay must contain only the georeferenced pixels.
+        # Titles, axes and colour bars belong in the HTML legend below the map.
+        if not np.asarray(valid, dtype=bool).any():
+            raise ValueError("Cannot render a delta preview without common valid pixels")
+        finite = np.asarray(values, dtype=np.float32)[np.asarray(valid, dtype=bool)]
+        limit = float(np.nanpercentile(np.abs(finite), 98))
+        if not np.isfinite(limit) or limit <= 0:
+            limit = 1.0
+        norm = matplotlib.colors.Normalize(vmin=-limit, vmax=limit, clip=True)
+        rgba = matplotlib.colormaps["RdBu_r"](norm(np.nan_to_num(values, nan=0.0)))
+        rgba[..., 3] = np.where(valid, 0.92, 0.0)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        plt.imsave(output, rgba)
+        return limit
     fig, ax = plt.subplots(figsize=(6, 5), dpi=140)
     image = ax.imshow(np.ma.masked_where(~valid, values), vmin=vmin, vmax=vmax, cmap=cmap)
     if transform is not None:
@@ -167,6 +180,7 @@ def _write_layer_preview(values, valid, output: Path, title: str, spec, transfor
     fig.tight_layout()
     fig.savefig(output, bbox_inches="tight")
     plt.close(fig)
+    return None
 
 
 def _quadrant_change_summary(delta, valid, transform):
@@ -299,7 +313,7 @@ def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
                                      f"{spec[0]} · {before_dt.date().isoformat()}", spec, preview_transform)
                 _write_layer_preview(after_preview_values, after_preview_valid, output_dir / layer_previews["after"],
                                      f"{spec[0]} · {after_dt.date().isoformat()}", spec, preview_transform)
-                _write_layer_preview(delta_preview_values, delta_preview_valid, output_dir / layer_previews["delta"],
+                delta_scale_limit = _write_layer_preview(delta_preview_values, delta_preview_valid, output_dir / layer_previews["delta"],
                                      f"{spec[0]} difference · after − before", spec, preview_transform, delta=True)
                 pairs.append({
                     "id": stem,
@@ -316,6 +330,7 @@ def build_pairs(report_path: Path, source_dir: Path, output_dir: Path) -> dict:
                     "preview_crater_center_wgs84": [58.43933, 40.25258],
                     "preview_crater_crop_applied": crater_crop,
                     "common_valid_pixel_pct": round(valid_pct, 2),
+                    "delta_scale_limit_98pct": round(float(delta_scale_limit), 6),
                     "spatial_change_summary": spatial_change_summary,
                     "files": files,
                     "preview": preview,
