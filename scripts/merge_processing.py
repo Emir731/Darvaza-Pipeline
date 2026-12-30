@@ -90,29 +90,44 @@ def merge(previous: dict, current: dict) -> dict:
         current_runs = current_runs[-1000:]
     current["pipeline_runs"] = current_runs
 
-    # Source counts represent the retained full catalogue, not just the latest
-    # incremental lookback window.
+    # Source metadata must be merged alongside observations. A fresh discovery
+    # can return an older lookback-window timestamp than the last-known-good archive.
+    previous_sources = {
+        source.get("id"): source for source in previous.get("sources", [])
+        if source.get("id")
+    }
     by_source = {}
     for observation in current_observations:
         by_source.setdefault(observation.get("source_id"), []).append(observation)
     for source in current.get("sources", []):
-        rows = by_source.get(source.get("id"), [])
+        source_id = source.get("id")
+        rows = by_source.get(source_id, [])
+        old_source = previous_sources.get(source_id, {})
         if rows:
             source["scene_count"] = len(rows)
-            source["last_successful_acquisition"] = max(
-                (
-                    value for value in [
-                        source.get("last_successful_acquisition"),
-                        *(row.get("acquired_at") for row in rows if row.get("acquired_at")),
-                    ] if value
-                ),
-                default=None,
+        elif old_source.get("scene_count"):
+            source["scene_count"] = max(
+                int(source.get("scene_count") or 0),
+                int(old_source.get("scene_count") or 0),
             )
-            # A transient discovery failure must not erase evidence of prior
-            # successfully processed products. Keep the source visibly degraded,
-            # not failing, while the last-known-good archive remains available.
-            if source.get("status") == "failing" and any(is_processed(row) for row in rows):
-                source["status"] = "degraded"
+        acquisitions = [
+            value for value in [
+                source.get("last_successful_acquisition"),
+                old_source.get("last_successful_acquisition"),
+                *(row.get("acquired_at") for row in rows if row.get("acquired_at")),
+            ] if value
+        ]
+        if acquisitions:
+            source["last_successful_acquisition"] = max(acquisitions)
+
+        # A transient discovery failure must not erase evidence of prior
+        # successfully processed products. Keep the source visibly degraded,
+        # not failing, while the last-known-good archive remains available.
+        if source.get("status") == "failing" and (
+            any(is_processed(row) for row in rows)
+            or (old_source.get("scene_count", 0) and old_source.get("status") in ("healthy", "degraded"))
+        ):
+            source["status"] = "degraded"
 
     current_observations.sort(key=lambda row: str(row.get("acquired_at") or ""), reverse=True)
 
