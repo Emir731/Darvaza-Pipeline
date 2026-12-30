@@ -58,6 +58,33 @@ class MergeProcessingTests(unittest.TestCase):
         self.assertNotIn("DISCOVERY_ONLY", [x["code"] for x in obs["quality_flags"]])
         self.assertEqual(merged["pipeline_runs"][0]["id"], "landsat-run-1")
 
+    def test_transient_discovery_failure_keeps_processed_rtc_source_degraded(self):
+        previous = PublishingTests().manifest()
+        old = previous["observations"][0]
+        old.update({
+            "source_id": "sentinel-1-rtc",
+            "scene_id": "rtc-processed-1",
+            "id": "sentinel-1-rtc:rtc-processed-1",
+            "processed_at": "2026-12-26T15:00:00Z",
+            "processing_version": "darvaza-s1-rtc/0.1",
+            "assets": [{"id": "rtc-cog", "role": "cog", "href": "rtc.tif", "media_type": "image/tiff"}],
+        })
+        previous["sources"] = [{
+            "id": "sentinel-1-rtc", "status": "healthy", "scene_count": 1,
+            "last_successful_acquisition": "2026-12-26T14:00:00Z",
+        }]
+        current = PublishingTests().manifest()
+        current["sources"] = [{
+            "id": "sentinel-1-rtc", "status": "failing", "scene_count": 0,
+            "last_successful_acquisition": None,
+        }]
+        current["observations"] = []
+        result = merge(previous, current)
+        source = result["manifest"]["sources"][0]
+        self.assertEqual(source["status"], "degraded")
+        self.assertEqual(source["scene_count"], 1)
+        self.assertEqual(source["last_successful_acquisition"], "2026-12-26T14:00:00Z")
+
     def test_preserves_candidate_and_quality_rejection_history(self):
         previous = PublishingTests().manifest()
         previous["time_series"]["crater_segmentation"] = {
