@@ -1,4 +1,8 @@
-"""Preserve published raster products when the discovery workflow refreshes the catalogue."""
+"""Merge fresh discovery into the historical catalogue and preserve published raster products.
+
+The merged manifest is written in place to the --current path; the workflow must then
+copy that merged file into its canonical dataset staging directory before publishing.
+"""
 from __future__ import annotations
 
 import argparse
