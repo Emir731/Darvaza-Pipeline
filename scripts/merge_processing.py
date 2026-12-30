@@ -103,6 +103,11 @@ def merge(previous: dict, current: dict) -> dict:
                 (row.get("acquired_at") for row in rows if row.get("acquired_at")),
                 default=source.get("last_successful_acquisition"),
             )
+            # A transient discovery failure must not erase evidence of prior
+            # successfully processed products. Keep the source visibly degraded,
+            # not failing, while the last-known-good archive remains available.
+            if source.get("status") == "failing" and any(is_processed(row) for row in rows):
+                source["status"] = "degraded"
 
     current_observations.sort(key=lambda row: str(row.get("acquired_at") or ""), reverse=True)
 
