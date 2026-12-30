@@ -460,30 +460,40 @@ def jrc_tile_names(bounds):
     return [f"{label(lon,'E','W')}_{label(lat,'N','S')}" for lon in lons for lat in lats]
 
 # Re-run source-level QA after the non-finite DEM and zero-coverage JRC handling fixes.
+def jrc_monthly_urls(tile, year=2024, month=12):
+    """Official public JRC V1.5 listing first, then independent mirrors."""
+    filename=f"monthlyhistory_{tile}_v1_5_{year}_{month:02d}.tif"
+    return [
+        f"https://s3.waw4-1.cloudferro.com/swift/v1/global-surface-water/MonthlyHistory/{year}/{year}_{month:02d}/{filename}",
+        f"https://data.source.coop/epoch/jrc-global-surface-water-monthly/v1_5/{year}/{year}_{month:02d}/{filename}",
+        f"https://s3.waw4-1.cloudferro.com/swift/v1/global-surface-water/download2024/monthlyhistory/VER1-5/{year}/{year}_{month:02d}/{filename}",
+    ]
+
+
 def jrc_monthly_reference(aoi,transform,width,height,inside,out_dir,year=2024,month=12):
     # MonthlyHistory values: 0=no observation, 1=not water, 2=water.
-    west,south,east,north=aoi.bounds
     tiles=jrc_tile_names(aoi.bounds)
     ref=np.full((height,width),np.nan,dtype=np.float32); used=[]
     for tile in tiles:
-        filename=f"monthlyhistory_{tile}_v1_5_{year}_{month:02d}.tif"
-        urls=[
-            f"https://data.source.coop/epoch/jrc-global-surface-water-monthly/v1_5/{year}/{year}_{month:02d}/{filename}",
-            f"https://s3.waw4-1.cloudferro.com/swift/v1/global-surface-water/download2024/monthlyhistory/VER1-5/{year}/{year}_{month:02d}/{filename}",
-        ]
+        urls=jrc_monthly_urls(tile,year,month)
         tile_ok=False; tile_errors=[]
         for url in urls:
-            try:
-                with rasterio.open(url) as src:
-                    temp=np.full((height,width),np.nan,dtype=np.float32)
-                    reproject(source=rasterio.band(src,1),destination=temp,src_transform=src.transform,src_crs=src.crs,src_nodata=0,dst_transform=transform,dst_crs="EPSG:4326",dst_nodata=np.nan,resampling=Resampling.nearest)
-                    fill=inside&np.isfinite(temp)&~np.isfinite(ref)
-                    ref[fill]=temp[fill]
-                    used.append({"tile":tile,"url":url,"crs":src.crs.to_string() if src.crs else None,"source_resolution":list(src.res) if src.res else None,"valid_pixels_added":int(fill.sum())})
-                    tile_ok=True
+            for attempt in range(3):
+                try:
+                    with rasterio.open(url) as src:
+                        temp=np.full((height,width),np.nan,dtype=np.float32)
+                        reproject(source=rasterio.band(src,1),destination=temp,src_transform=src.transform,src_crs=src.crs,src_nodata=0,dst_transform=transform,dst_crs="EPSG:4326",dst_nodata=np.nan,resampling=Resampling.nearest)
+                        fill=inside&np.isfinite(temp)&~np.isfinite(ref)
+                        ref[fill]=temp[fill]
+                        used.append({"tile":tile,"url":url,"crs":src.crs.to_string() if src.crs else None,"source_resolution":list(src.res) if src.res else None,"valid_pixels_added":int(fill.sum())})
+                        tile_ok=True
                     break
-            except Exception as exc:
-                tile_errors.append(f"{url}: {type(exc).__name__}: {str(exc)[:180]}")
+                except Exception as exc:
+                    tile_errors.append(f"{url} (attempt {attempt+1}/3): {type(exc).__name__}: {str(exc)[:180]}")
+                    if attempt < 2:
+                        time.sleep(min(2 ** (attempt + 1), 8))
+            if tile_ok:
+                break
         if not tile_ok:
             used.append({"tile":tile,"errors":tile_errors})
     valid=inside&np.isin(ref,[1,2])
