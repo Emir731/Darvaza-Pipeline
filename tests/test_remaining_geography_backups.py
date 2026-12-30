@@ -10,7 +10,8 @@ from scripts.process_elevation_backups import determine_overall_status
 from scripts.process_remaining_geography_backups import (
     comparison_metrics, hillshade, vector_overlap_metrics, jrc_tile_names,
     WORLD_COVER_TO_BROAD_CLASS, IO_LULC_TO_BROAD_CLASS, landsat_ndwi,
-    rasterio_env_options, water_catalogue_endpoints, cached_module_report
+    rasterio_env_options, water_catalogue_endpoints, cached_module_report,
+    jrc_monthly_urls
 )
 
 class RemainingGeographyBackupTests(unittest.TestCase):
@@ -90,6 +91,15 @@ class RemainingGeographyBackupTests(unittest.TestCase):
     def test_jrc_tile_names_use_northwest_latitude_edges(self):
         tiles = jrc_tile_names((52.0, 35.0, 56.8, 42.5))
         self.assertEqual(tiles, ["50E_50N", "50E_40N"])
+
+    def test_jrc_monthly_history_uses_official_public_v15_listing_first(self):
+        urls = jrc_monthly_urls("50E_40N", 2024, 12)
+        self.assertEqual(
+            urls[0],
+            "https://s3.waw4-1.cloudferro.com/swift/v1/global-surface-water/MonthlyHistory/2024/2024_12/monthlyhistory_50E_40N_v1_5_2024_12.tif",
+        )
+        self.assertIn("data.source.coop", urls[1])
+        self.assertIn("/download2024/monthlyhistory/VER1-5/", urls[2])
 
     def test_land_cover_crosswalk_matches_published_io_lulc_legend(self):
         self.assertEqual(IO_LULC_TO_BROAD_CLASS, {
