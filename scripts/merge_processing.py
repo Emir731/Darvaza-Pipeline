@@ -100,8 +100,13 @@ def merge(previous: dict, current: dict) -> dict:
         if rows:
             source["scene_count"] = len(rows)
             source["last_successful_acquisition"] = max(
-                (row.get("acquired_at") for row in rows if row.get("acquired_at")),
-                default=source.get("last_successful_acquisition"),
+                (
+                    value for value in [
+                        source.get("last_successful_acquisition"),
+                        *(row.get("acquired_at") for row in rows if row.get("acquired_at")),
+                    ] if value
+                ),
+                default=None,
             )
             # A transient discovery failure must not erase evidence of prior
             # successfully processed products. Keep the source visibly degraded,
