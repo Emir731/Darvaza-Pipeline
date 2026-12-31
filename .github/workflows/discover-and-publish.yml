@@ -12,6 +12,9 @@ on:
     # otherwise every rapid fix commit fans out duplicate workflow_run publishers.
     paths:
       - "config/**"
+      - "geography/source-registry.json"
+      - "scripts/validate_source_registry.py"
+      - "tests/test_source_registry.py"
       - "scripts/**"
       - "tests/**"
       - "requirements.txt"
@@ -72,6 +75,9 @@ jobs:
 
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
+      - name: Validate per-module primary and supporting source strategy
+        run: python scripts/validate_source_registry.py geography/source-registry.json
+
 
       - name: Discover catalogue items
         env:
