@@ -17,7 +17,7 @@ def fixture():
         "schema_version": "1.0.0",
         "policy": {k: "Required policy" for k in ("principle", "fallback", "disagreement", "missing_data")},
         "modules": modules,
-        "automation_status": {"registry": "implemented_in_this_change", "validation": "implemented_in_this_change", "scheduled_provider_health": "not_implemented", "cross_sensor_raster_ingestion": "not_implemented", "automatic_fusion": "not_implemented", "note": "Fixture for validator tests"}
+        "automation_status": {"registry": "implemented_in_this_change", "validation": "implemented_in_this_change", "scheduled_provider_health": "not_implemented", "cross_sensor_raster_ingestion": "not_implemented", "automatic_fusion": "not_implemented", "sensor_hierarchy": "implemented_in_registry", "note": "Fixture for validator tests"}
     }
 
 class SourceRegistryTests(unittest.TestCase):
