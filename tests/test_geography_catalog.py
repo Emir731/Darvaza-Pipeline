@@ -179,13 +179,24 @@ class GeographyCatalogTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "current Copernicus mesh provenance"):
                 validate(self.write_catalog(data, folder))
 
-    def test_topography_rejects_an_unconnected_copernicus_dem_as_the_live_layer(self):
+    def test_topography_accepts_published_copernicus_dem_and_rejects_wrong_source(self):
         data = sample_catalog()
         topography = next(item for item in data["modules"] if item["id"] == "topography")
-        topography["datasets"][0]["name"] = "Copernicus DEM GLO-30"
-        topography["datasets"][0]["provider"] = "Copernicus"
+        topography["type"] = "dem"
+        topography["datasets"][0].update({
+            "name": "Copernicus DEM GLO-30 public COG",
+            "provider": "ESA / Copernicus",
+            "url": "https://copernicus-dem-30m.s3.amazonaws.com/readme.html",
+        })
+        topography["display_note"] = (
+            "The published national overview mesh is 720 × 540; "
+            "GLO-90 only where GLO-30 coverage is missing; not a 30 m national display."
+        )
         with tempfile.TemporaryDirectory() as folder:
-            with self.assertRaisesRegex(ValueError, "actual Esri World Hillshade"):
+            validate(self.write_catalog(data, folder))
+        topography["datasets"][0]["url"] = "https://example.org/not-copernicus"
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(ValueError, "public Copernicus GLO-30 source"):
                 validate(self.write_catalog(data, folder))
 
     def test_climate_metadata_requires_the_published_reference_normals_caveats(self):
