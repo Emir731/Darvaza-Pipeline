@@ -97,6 +97,10 @@ jobs:
         continue-on-error: true
         id: unit-tests
         run: python -m unittest discover -s tests -v
+      - name: Validate per-module primary and supporting source strategy
+        id: source-registry
+        continue-on-error: true
+        run: python scripts/validate_source_registry.py geography/source-registry.json
       - name: Set checkpoint cache date
         id: checkpoint-date
         continue-on-error: true
@@ -778,6 +782,7 @@ jobs:
           COMPILE: ${{ steps.compile.outcome || 'not-run' }}
           ACTIONLINT: ${{ steps.actionlint.outcome || 'not-run' }}
           UNIT_TESTS: ${{ steps.unit-tests.outcome || 'not-run' }}
+          SOURCE_REGISTRY: ${{ steps.source-registry.outcome || 'not-run' }}
           ELEVATION: ${{ steps.process-elevation.outcome || 'not-run' }}
           CLIMATE: ${{ steps.process-climate.outcome || 'not-run' }}
           TEMPERATURE: ${{ steps.process-temperature.outcome || 'not-run' }}
@@ -797,7 +802,7 @@ jobs:
           python - <<'PY'
           import json, os
           from pathlib import Path
-          keys = ["PIPELINE_CHECKOUT","BOUNDARY_CHECKOUT","PYTHON_SETUP","DEPENDENCIES","CHECKPOINT_DATE","CREDENTIALS","COMPILE","ACTIONLINT","UNIT_TESTS","ELEVATION","CLIMATE","TEMPERATURE","CHANGE","SENTINEL2","LANDSAT","SENTINEL1","REMAINING","MOISTURE","LANDCOVER_HISTORY","RASTER_PAIRS","PAIR_PUBLISH","CANONICAL_MANIFEST","MODULE_QA","PUBLISH"]
+          keys = ["PIPELINE_CHECKOUT","BOUNDARY_CHECKOUT","PYTHON_SETUP","DEPENDENCIES","CHECKPOINT_DATE","CREDENTIALS","COMPILE","ACTIONLINT","UNIT_TESTS","SOURCE_REGISTRY","ELEVATION","CLIMATE","TEMPERATURE","CHANGE","SENTINEL2","LANDSAT","SENTINEL1","REMAINING","MOISTURE","LANDCOVER_HISTORY","RASTER_PAIRS","PAIR_PUBLISH","CANONICAL_MANIFEST","MODULE_QA","PUBLISH"]
           rows = {key.lower(): os.environ.get(key, "not-run") for key in keys}
           failures = {k:v for k,v in rows.items() if v not in ("success", "skipped")}
           pair_report = Path("build/module-backups/darvaza/change/raster-pairs-report.json")
