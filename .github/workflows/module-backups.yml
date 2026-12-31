@@ -1,10 +1,6 @@
 name: Process and publish climate temperature change and Darvaza backups
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/module-backups.yml
   workflow_dispatch:
     inputs:
       days_back:
@@ -27,10 +23,28 @@ on:
         required: false
         type: boolean
         default: true
-  workflow_run:
-    workflows: ["Discover and publish satellite observations"]
-    types: [completed]
-    branches: [main]
+  workflow_call:
+    inputs:
+      days_back:
+        description: Historical archive lookback in days
+        required: false
+        type: number
+        default: 20000
+      max_scenes:
+        description: Maximum scenes per source processor
+        required: false
+        type: number
+        default: 1000
+      change_max_scenes:
+        description: Maximum NEW MODIS NDVI scenes per platform; verified scene checkpoints are reused
+        required: false
+        type: number
+        default: 32
+      full_archive:
+        description: Process the full available historical archive
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -43,7 +57,6 @@ concurrency:
 
 jobs:
   process-and-publish:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
