@@ -22,29 +22,26 @@
   "modules": [
     {
       "id": "topography",
-      "measurement_group": "shaded-relief-visualization",
+      "measurement_group": "elevation-model",
       "primary": {
-        "id": "ESRI_WORLD_HILLSHADE",
-        "name": "Esri World Hillshade",
-        "provider": "Esri",
-        "resolution": "Multi-source rendered hillshade; no single national pixel size stated",
-        "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer",
+        "id": "COPERNICUS_DEM_GLO30",
+        "name": "Copernicus DEM GLO-30",
+        "provider": "ESA Copernicus / AWS Open Data",
+        "resolution": "30 m source DSM; reprojected to a 720 × 540 national summary grid for pairwise DEM comparison",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/readme.html",
         "role": "primary",
-        "measurement_group": "shaded-relief-visualization",
+        "measurement_group": "elevation-model",
         "automatic_substitution": false,
         "integration_status": "connected_primary_layer"
       },
-      "backups": [],
-      "quality_gate": "Esri World Hillshade remains the visual reference and is not treated as elevation. Copernicus DEM, NASADEM and ALOS are processed as separate elevation rasters and derived hillshades; only the elevation rasters are compared pairwise on a common national grid.",
-      "scientific_limitations": "Esri is a rendered hillshade, not an elevation measurement. DEM-to-DEM differences are screening diagnostics only because vertical datums and DSM/DTM semantics may differ; the national 720 × 540 grid is not native 30 m resolution.",
-      "context_sources": [
+      "backups": [
         {
-          "id": "COPERNICUS_DEM_GLO30",
-          "name": "Copernicus DEM GLO-30",
-          "provider": "ESA Copernicus / AWS Open Data",
-          "resolution": "30 m source DSM; reprojected to a 720 × 540 national summary grid for pairwise DEM comparison",
-          "url": "https://copernicus-dem-30m.s3.amazonaws.com/readme.html",
-          "role": "context_only",
+          "id": "NASADEM_HGT",
+          "name": "NASADEM",
+          "provider": "NASA / USGS",
+          "resolution": "30 m elevation model; separately reprojected to the same national summary grid and used for DEM-to-DEM comparison",
+          "url": "https://lpdaac.usgs.gov/products/nasadem_hgtv001/",
+          "role": "backup",
           "measurement_group": "elevation-model",
           "automatic_substitution": false,
           "integration_status": "pipeline_implemented_pending_verified_rerun"
@@ -55,24 +52,42 @@
           "provider": "JAXA",
           "resolution": "~30 m DSM; separately reprojected to the same national summary grid and used for DEM-to-DEM comparison",
           "url": "https://www.eorc.jaxa.jp/ALOS/en/aw3d30/",
-          "role": "context_only",
-          "measurement_group": "elevation-model",
-          "automatic_substitution": false,
-          "integration_status": "pipeline_implemented_pending_verified_rerun"
-        },
-        {
-          "id": "NASADEM_HGT",
-          "name": "NASADEM",
-          "provider": "NASA / USGS",
-          "resolution": "30 m elevation model; separately reprojected to the same national summary grid and used for DEM-to-DEM comparison",
-          "url": "https://lpdaac.usgs.gov/products/nasadem_hgtv001/",
-          "role": "context_only",
+          "role": "backup",
           "measurement_group": "elevation-model",
           "automatic_substitution": false,
           "integration_status": "pipeline_implemented_pending_verified_rerun"
         }
       ],
-      "backup_policy": "No directly comparable backup is currently configured; contextual datasets are not substitutes."
+      "quality_gate": "Copernicus DEM is the primary elevation model; NASADEM and ALOS are supporting DEMs. Esri World Hillshade is display context only. Compare DEMs only on a common valid grid after vertical-datum and DSM/DTM semantics review.",
+      "scientific_limitations": "These are static elevation products, not annual observations; they do not create year-to-year elevation change. DEM differences are screening diagnostics, not ground-truth accuracy.",
+      "context_sources": [
+        {
+          "id": "ESRI_WORLD_HILLSHADE",
+          "name": "Esri World Hillshade",
+          "provider": "Esri",
+          "resolution": "Multi-source rendered hillshade; no single national pixel size stated",
+          "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer",
+          "role": "context_only",
+          "measurement_group": "shaded-relief-visualization",
+          "automatic_substitution": false,
+          "integration_status": "connected_primary_layer"
+        }
+      ],
+      "backup_policy": "Compare same-variable DEM products only after datum/surface semantics review; never substitute a rendered hillshade for elevation.",
+      "source_strategy": {
+        "primary_source_id": "COPERNICUS_DEM_GLO30",
+        "primary_source_class": "satellite_derived_elevation_product",
+        "rationale": "Copernicus DEM GLO-30 is the primary elevation measurement; NASADEM and ALOS are independent DEM cross-checks. Esri hillshade is visual context only.",
+        "supporting_source_ids": [
+          "NASADEM_HGT",
+          "ALOS_AW3D30",
+          "ESRI_WORLD_HILLSHADE"
+        ],
+        "fusion_mode": "cross_sensor_validation_only",
+        "fusion_gate": "Only compare after common-grid alignment, vertical-datum review, surface-model semantics review, and valid-overlap QA.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "desertification",
@@ -127,7 +142,21 @@
           "integration_status": "context_only_not_a_backup"
         }
       ],
-      "backup_policy": "Cross-platform same-product-family check only. No temporal match means no comparison claim; Landsat and Sentinel-2 remain context-only until countrywide matched products are ingested."
+      "backup_policy": "Cross-platform same-product-family check only. No temporal match means no comparison claim; Landsat and Sentinel-2 remain context-only until countrywide matched products are ingested.",
+      "source_strategy": {
+        "primary_source_id": "MODIS_MOD13Q1",
+        "primary_source_class": "satellite_observation_or_derived_product",
+        "rationale": "MODIS Terra MOD13Q1 is the stable long-term primary NDVI series; Aqua adds an overpass/platform cross-check, while Sentinel-2 and Landsat add higher-resolution optical evidence after calibration.",
+        "supporting_source_ids": [
+          "MODIS_MYD13Q1_AQUA",
+          "LANDSAT_C2_L2",
+          "SENTINEL2_L2A"
+        ],
+        "fusion_mode": "calibrated_feature_level",
+        "fusion_gate": "Apply sensor-specific QA; harmonize reflectance/index definitions, spatial support and seasonal windows before fusion. Never interpret NDVI alone as desertification.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "rivers",
@@ -182,7 +211,21 @@
           "integration_status": "context_only_not_a_backup"
         }
       ],
-      "backup_policy": "Independent cross-check only; never silently substitute."
+      "backup_policy": "Independent cross-check only; never silently substitute.",
+      "source_strategy": {
+        "primary_source_id": "OSM_WATERWAYS",
+        "primary_source_class": "authoritative_geospatial_dataset",
+        "rationale": "OpenStreetMap is the primary mapped network; HydroRIVERS is the independent network cross-check. Satellite water masks are contextual and cannot replace river topology.",
+        "supporting_source_ids": [
+          "HYDRORIVERS",
+          "SENTINEL2_WATER",
+          "SENTINEL1_WATER"
+        ],
+        "fusion_mode": "no_satellite_fusion",
+        "fusion_gate": "Compare vector topology and geometry with documented tolerances; satellite detections remain context only.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "water",
@@ -248,7 +291,22 @@
           "integration_status": "context_only_not_a_backup"
         }
       ],
-      "backup_policy": "Independent cross-check only; never silently substitute."
+      "backup_policy": "Independent cross-check only; never silently substitute.",
+      "source_strategy": {
+        "primary_source_id": "JRC_GSW",
+        "primary_source_class": "satellite_observation_or_derived_product",
+        "rationale": "JRC Global Surface Water is the long-term historical occurrence baseline; Sentinel-2 optical and Sentinel-1 SAR are complementary current-observation streams.",
+        "supporting_source_ids": [
+          "SENTINEL1_WATER",
+          "SENTINEL2_WATER",
+          "GRACE_FO",
+          "WHYMAP"
+        ],
+        "fusion_mode": "cross_sensor_validation_only",
+        "fusion_gate": "Keep optical and SAR water evidence separate until co-registration, seasonal/water-level matching, and sensor-specific water-mask QA pass.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "land-cover",
@@ -303,7 +361,21 @@
           "integration_status": "context_only_not_a_backup"
         }
       ],
-      "backup_policy": "Independent product/classifier cross-check only; both products derive from Sentinel-2, so do not claim independent sensor confirmation or accuracy."
+      "backup_policy": "Independent product/classifier cross-check only; both products derive from Sentinel-2, so do not claim independent sensor confirmation or accuracy.",
+      "source_strategy": {
+        "primary_source_id": "ESA_WORLDCOVER",
+        "primary_source_class": "satellite_observation_or_derived_product",
+        "rationale": "ESA WorldCover is the primary 10 m land-cover product; IO LULC provides a same-year product cross-check, while Dynamic World and MODIS add separate temporal/resolution context.",
+        "supporting_source_ids": [
+          "IO_LULC_ANNUAL_V02",
+          "DYNAMIC_WORLD",
+          "MODIS_MCD12Q1"
+        ],
+        "fusion_mode": "cross_sensor_validation_only",
+        "fusion_gate": "Use class crosswalks, same-year windows, common valid pixels and independent accuracy references; agreement between Sentinel-2-derived products is not independent sensor validation.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "geology",
@@ -346,7 +418,20 @@
           "integration_status": "context_only_not_a_backup"
         }
       ],
-      "backup_policy": "No directly comparable backup is currently configured; contextual datasets are not substitutes."
+      "backup_policy": "No directly comparable backup is currently configured; contextual datasets are not substitutes.",
+      "source_strategy": {
+        "primary_source_id": "GEM_ACTIVE_FAULTS",
+        "primary_source_class": "authoritative_geospatial_dataset",
+        "rationale": "GEM Global Active Faults is the primary curated fault reference; available geological datasets are contextual, not satellite substitutes.",
+        "supporting_source_ids": [
+          "ONEGEOLOGY",
+          "MACROSTRAT"
+        ],
+        "fusion_mode": "no_satellite_fusion",
+        "fusion_gate": "Do not infer fault absence or validate fault traces from optical imagery alone; require geological mapping or field evidence.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "elevation-3d",
@@ -420,7 +505,21 @@
       "quality_gate": "Only count a DEM as downloaded and processed when at least one source tile was actually read and contributed valid national-grid pixels, coverage is at least 90%, and the output passes COG validation. A coverage value alone is not proof of successful source ingestion.",
       "scientific_limitations": "NASADEM and ALOS are separate elevation products; vertical datums and DSM/DTM semantics are not assumed equivalent. Pairwise differences are screening diagnostics, not ground-truth accuracy.",
       "context_sources": [],
-      "backup_policy": "Independent cross-check only; never silently substitute."
+      "backup_policy": "Independent cross-check only; never silently substitute.",
+      "source_strategy": {
+        "primary_source_id": "COPERNICUS_DEM_GLO30",
+        "primary_source_class": "satellite_derived_elevation_product",
+        "rationale": "Copernicus DEM GLO-30 is primary; NASADEM, ALOS AW3D30 and FABDEM are supporting elevation products where available.",
+        "supporting_source_ids": [
+          "NASADEM_HGT",
+          "ALOS_AW3D30",
+          "FABDEM"
+        ],
+        "fusion_mode": "cross_sensor_validation_only",
+        "fusion_gate": "Require source-tile ingestion, common-grid overlap, vertical-datum and DSM/DTM semantics review, plus COG QA before comparison.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "caspian-coast",
@@ -474,7 +573,21 @@
       "quality_gate": "Compare season- and water-level-matched observations; these are water masks, not survey-grade shoreline positions or proof of retreat.",
       "scientific_limitations": "Compare season- and water-level-matched observations; these are water masks, not survey-grade shoreline positions or proof of retreat.",
       "context_sources": [],
-      "backup_policy": "Independent cross-check only; never silently substitute."
+      "backup_policy": "Independent cross-check only; never silently substitute.",
+      "source_strategy": {
+        "primary_source_id": "JRC_GSW",
+        "primary_source_class": "satellite_observation_or_derived_product",
+        "rationale": "JRC Global Surface Water is the historical baseline; Landsat and Sentinel-2 optical observations plus Sentinel-1 SAR provide complementary shoreline/water-mask evidence.",
+        "supporting_source_ids": [
+          "LANDSAT_C2_L2",
+          "SENTINEL2_L2A",
+          "SENTINEL1_GRD"
+        ],
+        "fusion_mode": "cross_sensor_validation_only",
+        "fusion_gate": "Compare season- and water-level-matched masks after co-registration; never treat pixel masks as survey-grade shoreline positions.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "climate",
@@ -540,7 +653,22 @@
           "integration_status": "temperature_comparison_reference_configured_pending_first_success"
         }
       ],
-      "backup_policy": "Independent cross-check only; never silently substitute."
+      "backup_policy": "Independent cross-check only; never silently substitute.",
+      "source_strategy": {
+        "primary_source_id": "GPM_IMERG",
+        "primary_source_class": "satellite_observation_or_derived_product",
+        "rationale": "GPM IMERG is the satellite precipitation primary; CHIRPS and ECMWF IFS are supporting estimates with different input/model characteristics.",
+        "supporting_source_ids": [
+          "CHIRPS",
+          "ECMWF_IFS",
+          "ERA5",
+          "ERA5_LAND"
+        ],
+        "fusion_mode": "cross_sensor_validation_only",
+        "fusion_gate": "Align accumulation periods and units; distinguish satellite precipitation from blended/model estimates and preserve each source series.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "change-detection",
@@ -594,7 +722,21 @@
       "quality_gate": "MODIS Terra MOD13Q1 and Aqua MYD13Q1 are processed separately; only pixel_reliability == 0 is accepted. Same-tile comparisons retain composite dates and overlap masks. High-resolution Landsat/Sentinel-2 remains a separate evidence stream.",
       "scientific_limitations": "NDVI differences are vegetation-index screening signals, not proof of desertification or land change. Terra/Aqua compositing windows and overpass times differ; no automatic averaging or categorical change claim.",
       "context_sources": [],
-      "backup_policy": "Independent cross-check only; never silently substitute."
+      "backup_policy": "Independent cross-check only; never silently substitute.",
+      "source_strategy": {
+        "primary_source_id": "MODIS_MOD13Q1",
+        "primary_source_class": "satellite_observation_or_derived_product",
+        "rationale": "MODIS Terra NDVI is the consistent long-term primary; Aqua, Sentinel-2 and Landsat provide supporting time-series or higher-resolution evidence.",
+        "supporting_source_ids": [
+          "LANDSAT_C2_L2",
+          "SENTINEL2_L2A",
+          "MODIS_AQUA_NDVI"
+        ],
+        "fusion_mode": "calibrated_feature_level",
+        "fusion_gate": "Require QA masks, season/date matching, spatial harmonization and sensor-specific calibration; do not average incompatible pixel values.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "temperature",
@@ -648,7 +790,21 @@
       "quality_gate": "Terra MOD11A1 and Aqua MYD11A1 are separately processed with QC_Day mandatory QA bits 0-1 == 00. Compare only same-day intersecting tiles; different overpass times remain a known source of disagreement.",
       "scientific_limitations": "Land-surface temperature is not air temperature or crater flame/core temperature. Terra/Aqua overpasses are not simultaneous; per-tile coverage and QA are reported separately.",
       "context_sources": [],
-      "backup_policy": "Independent cross-check only; never silently substitute."
+      "backup_policy": "Independent cross-check only; never silently substitute.",
+      "source_strategy": {
+        "primary_source_id": "MODIS_LST",
+        "primary_source_class": "satellite_observation_or_derived_product",
+        "rationale": "MODIS Terra daytime LST is the primary long-term series; Aqua, VIIRS and Landsat ST provide supporting observations at different overpass times and spatial scales.",
+        "supporting_source_ids": [
+          "LANDSAT_ST",
+          "VIIRS_LST",
+          "MODIS_AQUA_LST"
+        ],
+        "fusion_mode": "cross_sensor_validation_only",
+        "fusion_gate": "Compare only valid QA pixels with time/overpass and effective-resolution metadata; LST is not air or crater-core temperature.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     },
     {
       "id": "darvaza",
@@ -703,7 +859,21 @@
           "integration_status": "context_only_not_a_backup"
         }
       ],
-      "backup_policy": "Independent cross-check only; never silently substitute."
+      "backup_policy": "Independent cross-check only; never silently substitute.",
+      "source_strategy": {
+        "primary_source_id": "LANDSAT_C2_L2",
+        "primary_source_class": "satellite_observation_or_derived_product",
+        "rationale": "Landsat Collection 2 Level-2 is the primary long-term optical/thermal observation stream; Sentinel-2 supplies higher-resolution optical evidence and Sentinel-1 RTC supplies a distinct radar evidence stream.",
+        "supporting_source_ids": [
+          "SENTINEL1_RTC",
+          "SENTINEL2_L2A",
+          "VIIRS_FIRMS"
+        ],
+        "fusion_mode": "separate_evidence_streams",
+        "fusion_gate": "Keep optical reflectance, thermal LST, SAR backscatter, NDVI and FIRMS detections as distinct measurements. Fuse only at feature/decision level after time/space alignment and independent QA.",
+        "automatic_primary_failover": false,
+        "preserve_source_specific_outputs": true
+      }
     }
   ],
   "automation_status": {
@@ -712,7 +882,8 @@
     "scheduled_provider_health": "implemented_weekly_and_manual",
     "cross_sensor_raster_ingestion": "multi_module_processors_implemented_pending_live_run_validation",
     "automatic_fusion": "not_implemented",
-    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed. A real download/process/compare/publish workflow now exists for the elevation-3d module: Copernicus DEM primary plus NASADEM and ALOS World 3D backups, each covering the full national grid in the 2026-12-09 run. This does not complete the other 11 modules; vertical datum and DSM/DTM semantics still require review, and no automatic fusion is enabled. Public Hugging Face dataset listing independently confirms the three DEM GeoTIFFs and report.json under geography/backups/elevation-3d. Dedicated climate (TerraClimate/ERA5 city-month), temperature (MODIS Terra/Aqua daily LST), change-detection (MODIS Terra/Aqua 16-day NDVI), and Darvaza (Landsat, Sentinel-1 RTC, Sentinel-2 L2A) backup processors and a scheduled publisher are being added; statuses remain pending until first successful data publication. Climate backup implementation now uses accessible Open-Meteo ERA5-Land daily city series compared with ERA5; the previously proposed TerraClimate Zarr route was removed after its storage endpoint denied public access.",
-    "provider_health_report": "geography/source-provider-health.json"
+    "note": "Registry, consistency validation, weekly/manual provider URL reachability monitoring, and publication of the timestamped health report to the canonical Hugging Face dataset are implemented. This is a link/service reachability check only; it does not prove product availability or ingestion. Cross-sensor raster ingestion and approved fusion remain unimplemented and are not claimed. A real download/process/compare/publish workflow now exists for the elevation-3d module: Copernicus DEM primary plus NASADEM and ALOS World 3D backups, each covering the full national grid in the 2026-12-09 run. This does not complete the other 11 modules; vertical datum and DSM/DTM semantics still require review, and no automatic fusion is enabled. Public Hugging Face dataset listing independently confirms the three DEM GeoTIFFs and report.json under geography/backups/elevation-3d. Dedicated climate (TerraClimate/ERA5 city-month), temperature (MODIS Terra/Aqua daily LST), change-detection (MODIS Terra/Aqua 16-day NDVI), and Darvaza (Landsat, Sentinel-1 RTC, Sentinel-2 L2A) backup processors and a scheduled publisher are being added; statuses remain pending until first successful data publication. Climate backup implementation now uses accessible Open-Meteo ERA5-Land daily city series compared with ERA5; the previously proposed TerraClimate Zarr route was removed after its storage endpoint denied public access. Per-module primary/supporting-source hierarchy is now defined in geography/source-registry.json. It distinguishes satellite-derived products from authoritative non-satellite references, preserves separate optical/SAR/thermal evidence streams, and forbids automatic primary failover. This registry is a validated architecture contract; it does not by itself prove every supporting source is ingested or that automatic fusion is implemented.",
+    "provider_health_report": "geography/source-provider-health.json",
+    "sensor_hierarchy": "implemented_in_registry"
   }
 }
