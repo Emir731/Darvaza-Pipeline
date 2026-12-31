@@ -50,10 +50,38 @@ def validate(path: Path) -> dict:
                 raise ValueError(f"{sid} is not compatible with measurement group {module['measurement_group']}")
             if source.get("automatic_substitution") is not False:
                 raise ValueError(f"{sid} must prohibit silent automatic substitution")
+        strategy = module.get("source_strategy")
+        if not isinstance(strategy, dict):
+            raise ValueError(f"{module['id']} needs an explicit source_strategy")
+        if strategy.get("primary_source_id") != module["primary"]["id"]:
+            raise ValueError(f"{module['id']} source_strategy primary must match module.primary")
+        if strategy.get("primary_source_class") not in {
+            "satellite_observation_or_derived_product",
+            "satellite_derived_elevation_product",
+            "authoritative_geospatial_dataset",
+        }:
+            raise ValueError(f"{module['id']} has an unsupported primary_source_class")
+        support_ids = strategy.get("supporting_source_ids")
+        if not isinstance(support_ids, list) or len(support_ids) != len(set(support_ids)):
+            raise ValueError(f"{module['id']} supporting_source_ids must be a unique array")
+        if strategy["primary_source_id"] in support_ids or not set(support_ids).issubset(seen_sources):
+            raise ValueError(f"{module['id']} source_strategy references unknown or duplicate sources")
+        if strategy.get("fusion_mode") not in {
+            "cross_sensor_validation_only", "calibrated_feature_level",
+            "separate_evidence_streams", "no_satellite_fusion",
+        }:
+            raise ValueError(f"{module['id']} needs an explicit scientifically safe fusion_mode")
+        for key in ("rationale", "fusion_gate"):
+            if not strategy.get(key):
+                raise ValueError(f"{module['id']} source_strategy.{key} is required")
+        if strategy.get("automatic_primary_failover") is not False:
+            raise ValueError(f"{module['id']} must prohibit silent primary-source failover")
+        if strategy.get("preserve_source_specific_outputs") is not True:
+            raise ValueError(f"{module['id']} must preserve source-specific outputs")
         if not module.get("quality_gate") or not module.get("scientific_limitations") or not module.get("backup_policy"):
             raise ValueError(f"{module['id']} needs quality_gate, scientific_limitations and backup_policy")
     status = data.get("automation_status", {})
-    for key in ("registry", "validation", "scheduled_provider_health", "cross_sensor_raster_ingestion", "automatic_fusion", "note"):
+    for key in ("registry", "validation", "scheduled_provider_health", "cross_sensor_raster_ingestion", "automatic_fusion", "sensor_hierarchy", "note"):
         if key not in status:
             raise ValueError(f"automation_status.{key} must be explicit")
     if status["registry"] != "implemented_in_this_change" or status["validation"] != "implemented_in_this_change":
