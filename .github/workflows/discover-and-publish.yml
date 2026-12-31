@@ -19,6 +19,7 @@ on:
       - "tests/**"
       - "requirements.txt"
       - ".github/workflows/discover-and-publish.yml"
+      - ".github/workflows/module-backups.yml"
       # Workflow-only maintenance commits must not launch a new full archive.
       # Use workflow_dispatch when discovery itself needs an intentional rerun.
   workflow_dispatch:
@@ -40,16 +41,13 @@ permissions:
   actions: read
   contents: read
 
-concurrency:
-  # All canonical Hugging Face writers share one lock. This serializes dataset mutations
-  # without polling another workflow (which can deadlock when workflow_run starts backups).
-  group: darvaza-hf-dataset-publish
-  cancel-in-progress: false
-
 jobs:
   discover:
     name: Discover scenes and FIRMS detections
     runs-on: ubuntu-latest
+    concurrency:
+      group: darvaza-hf-dataset-publish
+      cancel-in-progress: false
     timeout-minutes: 360
     steps:
       - name: Check out pipeline
@@ -272,3 +270,12 @@ jobs:
 # Re-run full historical discovery after the Landsat sampling test fix.
 
 # Retry the historical archive from the Landsat scene-level recovery checkpoint.
+
+  process-modules:
+    name: Run checkpointed module processing and publication
+    needs: discover
+    uses: ./.github/workflows/module-backups.yml
+    secrets: inherit
+    with:
+      days_back: ${{ inputs.days_back || 20000 }}
+      full_archive: ${{ github.event_name != 'workflow_dispatch' || inputs.full_archive }}
