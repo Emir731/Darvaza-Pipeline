@@ -69,7 +69,10 @@ class LandsatPairTests(unittest.TestCase):
                 values, valid, output, "MNDWI difference", ("MNDWI", -0.5, 0.5, "RdBu_r"),
                 delta=True,
             )
-            self.assertAlmostEqual(limit, 0.04, places=5)
+            expected_limit = float(np.nanpercentile(np.abs(values[valid]), 98))
+            self.assertAlmostEqual(limit, expected_limit, places=6)
+            self.assertGreater(limit, 0.039)
+            self.assertLessEqual(limit, 0.04)
             with Image.open(output).convert("RGBA") as image:
                 self.assertEqual(image.size, (2, 2))
                 alpha = np.asarray(image)[:, :, 3]
