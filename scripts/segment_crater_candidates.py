@@ -236,7 +236,35 @@ def main():
     catalog=Client.open(CATALOG,modifier=planetary_computer.sign_inplace)
     search=catalog.search(collections=["sentinel-2-l2a"],bbox=BBOX,datetime=f"{start.date()}/{end.date()}",
       query={"eo:cloud_cover":{"lt":CLOUD_MAX}},limit=500)
-    discovered=sorted(search.items(),key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
+    # Retry transient STAC 429/5xx and service-unavailable responses. Never
+    # turn a provider outage into a false empty-scene success.
+    discovered_items = None
+    last_error = None
+    for attempt in range(5):
+        try:
+            discovered_items = list(search.items())
+            break
+        except Exception as exc:
+            message = str(exc).lower()
+            transient = any(token in message for token in (
+                "service is unavailable", "temporarily unavailable",
+                "too many requests", "429", "500", "502", "503", "504",
+                "gateway timeout", "timed out", "connection reset",
+                "connection aborted", "remote end closed"
+            ))
+            if not transient or attempt == 4:
+                raise
+            last_error = exc
+            delay = min(30, 3 * (2 ** attempt))
+            print(f"Transient Sentinel-2 STAC error (attempt {attempt + 1}/5): {exc}; retrying in {delay}s")
+            import time
+            time.sleep(delay)
+            # Recreate pagination after a partial page read failure.
+            search = catalog.search(collections=["sentinel-2-l2a"],bbox=BBOX,datetime=f"{start.date()}/{end.date()}",
+              query={"eo:cloud_cover":{"lt":CLOUD_MAX}},limit=500)
+    if discovered_items is None:
+        raise RuntimeError(f"Sentinel-2 STAC discovery failed after retries: {last_error}")
+    discovered=sorted(discovered_items,key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
     existing = existing_processed_scene_ids("sentinel-2-l2a", "sentinel2-candidate/")
     # Also use the accumulated candidate-scene history as the authoritative
     # idempotency index for this product family.
