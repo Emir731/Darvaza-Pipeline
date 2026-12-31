@@ -15,6 +15,7 @@ on:
       - "scripts/**"
       - "tests/**"
       - "requirements.txt"
+      - ".github/workflows/discover-and-publish.yml"
       # Workflow-only maintenance commits must not launch a new full archive.
       # Use workflow_dispatch when discovery itself needs an intentional rerun.
   workflow_dispatch:
