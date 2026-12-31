@@ -213,15 +213,15 @@ def validate(path: Path) -> dict:
         raise ValueError("elevation-3d display_note contains stale 100-point sampling metadata")
 
     topography = next(item for item in modules if item.get("id") == "topography")
-    hillshade = topography["datasets"][0]
-    if hillshade.get("name") != "Esri World Hillshade" or hillshade.get("provider") != "Esri":
-        raise ValueError("topography must identify the actual Esri World Hillshade layer source")
-    if "World_Hillshade/MapServer" not in hillshade.get("url", ""):
-        raise ValueError("topography dataset URL must identify the live Esri World Hillshade service")
+    dem = topography["datasets"][0]
+    if dem.get("name") != "Copernicus DEM GLO-30 public COG" or dem.get("provider") != "ESA / Copernicus":
+        raise ValueError("topography must identify the published Copernicus DEM GLO-30 raster source")
+    if "copernicus-dem-30m.s3.amazonaws.com" not in dem.get("url", ""):
+        raise ValueError("topography dataset URL must identify the public Copernicus DEM GLO-30 product")
     topography_note = topography.get("display_note", "")
-    for phrase in ("not a numeric DEM", "Copernicus DEM raster processing is not part of this hillshade layer", "not a 30 m display or a 30 m slope map"):
+    for phrase in ("numeric raster elevations in metres", "720 × 540", "not a 30 m national display", "not a survey-grade terrain model"):
         if phrase not in topography_note:
-            raise ValueError(f"topography display_note must distinguish live hillshade from DEM/slope products: {phrase}")
+            raise ValueError(f"topography display_note must document the published numeric DEM and its display limits: {phrase}")
 
     desertification = next(item for item in modules if item.get("id") == "desertification")
     desertification_note = desertification.get("display_note", "")
