@@ -11,7 +11,7 @@ def fixture():
             "id": mid, "measurement_group": "same-variable",
             "primary": {"id": mid + "_P", "name": "Primary", "provider": "A", "resolution": "10 m", "url": "https://example.org/a", "role": "primary", "measurement_group": "same-variable", "automatic_substitution": False, "integration_status": "connected_primary_layer"},
             "backups": [{"id": mid + "_B", "name": "Backup", "provider": "B", "resolution": "20 m", "url": "https://example.org/b", "role": "backup", "measurement_group": "same-variable", "automatic_substitution": False, "integration_status": "candidate_not_yet_ingested_as_module_product"}],
-            "context_sources": [], "backup_policy": "Independent cross-check only.", "quality_gate": "Check QA and dates", "scientific_limitations": "Not interchangeable without alignment."
+            "context_sources": [], "backup_policy": "Independent cross-check only.", "quality_gate": "Check QA and dates", "scientific_limitations": "Not interchangeable without alignment.", "source_strategy": {"primary_source_id": mid + "_P", "primary_source_class": "satellite_observation_or_derived_product", "rationale": "Primary source rationale", "supporting_source_ids": [mid + "_B"], "fusion_mode": "cross_sensor_validation_only", "fusion_gate": "Align date and grid", "automatic_primary_failover": False, "preserve_source_specific_outputs": True}
         })
     return {
         "schema_version": "1.0.0",
@@ -30,6 +30,7 @@ class SourceRegistryTests(unittest.TestCase):
     def test_exact_twelve_modules_and_source_records(self):
         result = self.run_validate(fixture())
         self.assertEqual(len(result["modules"]), 12)
+        self.assertTrue(all("source_strategy" in module for module in result["modules"]))
 
     def test_rejects_incompatible_backup_measurement(self):
         data = fixture()
@@ -52,7 +53,26 @@ class SourceRegistryTests(unittest.TestCase):
     def test_rejects_missing_backup(self):
         data = fixture()
         data["modules"][0]["backups"] = []
+        data["modules"][0]["source_strategy"]["supporting_source_ids"] = []
         with self.assertRaisesRegex(ValueError, "has no compatible backup"):
+            self.run_validate(data)
+
+    def test_rejects_unknown_supporting_source(self):
+        data = fixture()
+        data["modules"][0]["source_strategy"]["supporting_source_ids"] = ["NOT_REGISTERED"]
+        with self.assertRaisesRegex(ValueError, "unknown or duplicate"):
+            self.run_validate(data)
+
+    def test_rejects_automatic_primary_failover(self):
+        data = fixture()
+        data["modules"][0]["source_strategy"]["automatic_primary_failover"] = True
+        with self.assertRaisesRegex(ValueError, "silent primary-source failover"):
+            self.run_validate(data)
+
+    def test_rejects_unsafe_fusion_mode(self):
+        data = fixture()
+        data["modules"][0]["source_strategy"]["fusion_mode"] = "average_everything"
+        with self.assertRaisesRegex(ValueError, "scientifically safe fusion_mode"):
             self.run_validate(data)
 
 if __name__ == "__main__":
