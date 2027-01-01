@@ -23,9 +23,11 @@ on:
       - "scripts/merge_change_products.py"
       - "scripts/download_hf_dataset.py"
       - "scripts/sync_huggingface_dataset.py"
+      - "scripts/segment_crater_candidates.py"
+      - ".github/workflows/discover-and-publish.yml"
       - "requirements.txt"
-      # Workflow and processor maintenance commits do not launch a full archive.
-      # Use workflow_dispatch for an intentional discovery/processing rerun.
+      # A deliberate [full-archive] commit marker enables the historical backfill.
+      # Checkpointed module processors reuse successful outputs and retry only missing/failed work.
   workflow_dispatch:
     inputs:
       days_back:
