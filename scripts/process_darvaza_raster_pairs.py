@@ -20,6 +20,7 @@ MIN_GAP_DAYS=int(os.getenv("PAIR_MIN_GAP_DAYS","30"))
 MIN_VALID_PCT=float(os.getenv("PAIR_MIN_VALID_PCT","20"))
 MAX_PAIRS=int(os.getenv("PAIR_MAX_PAIRS","250"))
 MAX_PAIRS_PER_SENSOR=int(os.getenv("PAIR_MAX_PAIRS_PER_SENSOR","100"))
+S1_YEAR_PAIR_DOY_TOLERANCE=int(os.getenv("S1_YEAR_PAIR_DOY_TOLERANCE","20"))
 
 def read(path):
     with rasterio.open(path) as ds:
@@ -164,7 +165,7 @@ def matched_sentinel1_year_pairs(scenes):
         by_year[dt.year].append((dt,row))
     years=sorted(by_year)
     selected=[]
-    tolerance=int(os.getenv("S1_YEAR_PAIR_DOY_TOLERANCE","20"))
+    tolerance=S1_YEAR_PAIR_DOY_TOLERANCE
     for previous_year,current_year in zip(years,years[1:]):
         if current_year-previous_year != 1:
             continue
