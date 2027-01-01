@@ -18,7 +18,7 @@ ROOT=Path("build/module-backups/darvaza")
 OUT=ROOT/"change"
 MIN_GAP_DAYS=int(os.getenv("PAIR_MIN_GAP_DAYS","30"))
 MIN_VALID_PCT=float(os.getenv("PAIR_MIN_VALID_PCT","20"))
-MAX_PAIRS=int(os.getenv("PAIR_MAX_PAIRS","250"))
+MAX_PAIRS=int(os.getenv("PAIR_MAX_PAIRS","250"))\nMAX_PAIRS_PER_SENSOR=int(os.getenv("PAIR_MAX_PAIRS_PER_SENSOR","100"))
 
 def read(path):
     with rasterio.open(path) as ds:
@@ -127,6 +127,7 @@ def entries():
     return sorted(out,key=lambda x:x["acquired_at"])
 
 def matched_date_pairs(scenes):
+    """Match optical scenes by exact calendar/seasonal buckets as before."""
     from collections import defaultdict
     buckets=defaultdict(list)
     for row in scenes:
@@ -146,6 +147,47 @@ def matched_date_pairs(scenes):
             key=(before["scene_id"],after["scene_id"])
             selected[key]=(before,after)
     return sorted(selected.values(),key=lambda pair:(pair[0]["acquired_at"],pair[1]["acquired_at"]))
+
+
+def matched_sentinel1_year_pairs(scenes):
+    """Match S1 acquisitions across adjacent years on the same relative orbit.
+
+    Exact month/day matching is too strict for a 6/12-day repeat orbit and
+    often yields zero pairs when leap years shift the acquisition calendar.
+    Preserve pass geometry and pair closest day-of-year acquisitions only.
+    """
+    from collections import defaultdict
+    by_year=defaultdict(list)
+    for row in scenes:
+        dt=datetime.fromisoformat(row["acquired_at"].replace("Z","+00:00"))
+        by_year[dt.year].append((dt,row))
+    years=sorted(by_year)
+    selected=[]
+    tolerance=int(os.getenv("S1_YEAR_PAIR_DOY_TOLERANCE","20"))
+    for previous_year,current_year in zip(years,years[1:]):
+        if current_year-previous_year != 1:
+            continue
+        before_rows=sorted(by_year[previous_year],key=lambda x:x[0])
+        after_rows=sorted(by_year[current_year],key=lambda x:x[0])
+        candidates=[]
+        for before_dt,before in before_rows:
+            for after_dt,after in after_rows:
+                doy_gap=abs(before_dt.timetuple().tm_yday-after_dt.timetuple().tm_yday)
+                doy_gap=min(doy_gap,366-doy_gap)
+                hour_gap=abs((before_dt.hour*60+before_dt.minute)-(after_dt.hour*60+after_dt.minute))
+                if doy_gap<=tolerance and hour_gap<=60:
+                    candidates.append((doy_gap,hour_gap,before_dt,after_dt,before,after))
+        used_before=set()
+        used_after=set()
+        for _,__,before_dt,after_dt,before,after in sorted(candidates,key=lambda x:(x[0],x[1],x[3])):
+            if before["scene_id"] in used_before or after["scene_id"] in used_after:
+                continue
+            if (after_dt-before_dt).days < 300:
+                continue
+            used_before.add(before["scene_id"])
+            used_after.add(after["scene_id"])
+            selected.append((before,after))
+    return sorted(selected,key=lambda pair:(pair[0]["acquired_at"],pair[1]["acquired_at"]))
 
 def build_moisture_pairs():
     source=ROOT/"surface-moisture/era5-land-soil-moisture-hourly.json"
@@ -245,9 +287,15 @@ def build():
     rows=entries(); grouped={}
     for row in rows: grouped.setdefault((row["sensor"],row["group"]),[]).append(row)
     pairs=[]; skipped=[]
-    for (sensor,group),scenes in grouped.items():
+    # Process Sentinel-1 first so optical pair volume cannot starve the radar module.
+    ordered_groups=sorted(grouped.items(),key=lambda item:(0 if item[0][0]=="sentinel-1-rtc" else 1,item[0][0],item[0][1]))
+    for (sensor,group),scenes in ordered_groups:
         scenes.sort(key=lambda x:x["acquired_at"])
-        for before,after in matched_date_pairs(scenes):
+        sensor_pair_count=0
+        matcher=matched_sentinel1_year_pairs if sensor=="sentinel-1-rtc" else matched_date_pairs
+        for before,after in matcher(scenes):
+            if sensor_pair_count>=MAX_PAIRS_PER_SENSOR:
+                break
             bd=datetime.fromisoformat(before["acquired_at"].replace("Z","+00:00"))
             ad=datetime.fromisoformat(after["acquired_at"].replace("Z","+00:00"))
             gap=(ad-bd).total_seconds()/86400
@@ -287,7 +335,7 @@ def build():
                       "negative_change_pct":round(float((d[valid]<0).mean()*100),2),
                       "files":{"delta":cog.name},"preview":png.name,
                       "before_preview":before_png.name,"after_preview":after_png.name,
-                      "assets":{},"scientific_status":"exploratory_not_independently_validated"})
+                      "assets":{},"scientific_status":"exploratory_not_independently_validated"})\n                    sensor_pair_count+=1
                 except Exception as exc:
                     skipped.append({"sensor":sensor,"product":product,"before":before["scene_id"],"after":after["scene_id"],"reason":f"{type(exc).__name__}: {str(exc)[:200]}"})
                 if len(pairs)>=MAX_PAIRS: break
