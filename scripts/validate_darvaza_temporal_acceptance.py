@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import requests
+from urllib.parse import quote
 
 
 def year(value):
@@ -12,10 +14,25 @@ def year(value):
     return text[:4] if len(text) >= 4 and text[:4].isdigit() else None
 
 
+def asset_exists(href: str, root: Path) -> bool:
+    value = str(href)
+    if value.startswith(("https://", "http://")):
+        url = value
+    elif (root / value).is_file():
+        return True
+    else:
+        url = "https://huggingface.co/datasets/drake31/darvaza-watch-data/resolve/main/" + quote(value, safe="/")
+    try:
+        response = requests.head(url, allow_redirects=True, timeout=30)
+        return response.status_code == 200
+    except requests.RequestException:
+        return False
+
+
 def published_pair(row, root: Path) -> bool:
     before, after = year(row.get("before_date")), year(row.get("after_date"))
     assets = row.get("assets") or {}
-    delta = assets.get("delta") or (row.get("files") or {}).get("delta")
+    delta = assets.get("delta") or (row.get("files") or {}).get("delta") or assets.get("matched_segments")
     preview = assets.get("delta_preview") or row.get("preview")
     bounds = row.get("preview_bounds_wgs84")
     if not before or not after or before == after:
@@ -24,12 +41,7 @@ def published_pair(row, root: Path) -> bool:
         return False
     if not all(isinstance(value, (int, float)) for value in bounds):
         return False
-    for href in (delta, preview):
-        if str(href).startswith(("https://", "http://")):
-            continue
-        if not (root / str(href)).is_file():
-            return False
-    return True
+    return asset_exists(delta, root) and asset_exists(preview, root)
 
 
 def validate(manifest: dict, root: Path) -> dict:
