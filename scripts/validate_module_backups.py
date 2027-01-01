@@ -277,12 +277,19 @@ def main():
             unresolved.append(f"{module_id}: {module_status}")
 
     unique_unresolved = list(dict.fromkeys(unresolved))
-    status = "all_available_module_streams_processed_with_explicit_gaps" if unique_unresolved else "all_12_module_streams_processed_review_pending"
+    status = ("all_available_site_module_streams_processed_with_unresolved_items" if unique_unresolved else ("all_21_site_module_streams_automated_qa_passed_with_explicit_source_gaps" if water_source_gaps else "all_21_site_module_streams_automated_qa_passed"))
     summary = {
         "schema_version": "1.2.0",
         "status": status,
-        "module_count": 12,
+        "module_count": 21,
+        "geography_module_count": 12,
         "darvaza_submodule_count": 9,
+        "site_module_scope": [
+            "topography", "desertification", "rivers", "water", "land-cover", "geology",
+            "elevation-3d", "caspian-coast", "climate", "change-detection", "temperature", "darvaza",
+            "surface-temperature", "active-fire", "vegetation-ndvi", "surface-moisture",
+            "surface-reflectance", "radar-backscatter", "land-cover", "terrain-elevation", "crater-morphology"
+        ],
         "darvaza_submodules": darvaza_submodules,
         "modules": {
             "topography": {"status": "processed_review_pending" if topo_primary.get("status") == "processed" else "unresolved", "dem_sources": len(topography.get("dem_sources", [])), "report": "topography/report.json"},
@@ -322,7 +329,7 @@ def main():
     (ROOT / "module-backup-qa.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     if unique_unresolved:
-        raise SystemExit("STRICT MODULE QA FAILED: one or more of the 12 geography modules lacks a verified comparable backup stream; see unresolved_modules above. No incomplete module set may be published as final.")
+        raise SystemExit("STRICT SITE MODULE QA FAILED: one or more of the 21 site module streams lacks required source-to-publication evidence; see unresolved_modules above. No incomplete site module set may be published as final.")
 
 if __name__ == "__main__":
     main()
