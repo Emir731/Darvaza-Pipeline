@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: darvaza-hf-dataset-publish
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   temporal-acceptance:
@@ -53,4 +53,6 @@ jobs:
       - name: Hard gate all five required published year comparisons
         run: python scripts/validate_darvaza_temporal_acceptance.py central-data/manifest.json --dataset-root central-data
       - name: Publish only changed manifest and new elevation assets
-        run: python scripts/sync_huggingface_dataset.py --folder central-data --commit-message "data: publish ICESat-2 temporal elevation comparisons"
+        run: >-
+          python scripts/sync_huggingface_dataset.py --folder central-data
+          --commit-message "data: publish ICESat-2 temporal elevation comparisons"
