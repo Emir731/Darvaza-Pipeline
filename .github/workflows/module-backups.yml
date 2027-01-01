@@ -1,6 +1,14 @@
 name: Process and publish climate temperature change and Darvaza backups
 
 on:
+  # QA-only edits rerun this orchestrator directly; processor checkpoints
+  # preserve successful data products and only invalid/missing work is rebuilt.
+  push:
+    branches: [main]
+    paths:
+      - "scripts/validate_module_backups.py"
+      - "tests/test_darvaza_pair_previews.py"
+      - ".github/workflows/module-backups.yml"
   workflow_dispatch:
     inputs:
       days_back:
