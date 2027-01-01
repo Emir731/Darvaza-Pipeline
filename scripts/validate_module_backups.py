@@ -287,8 +287,8 @@ def main():
         "site_module_scope": [
             "topography", "desertification", "rivers", "water", "land-cover", "geology",
             "elevation-3d", "caspian-coast", "climate", "change-detection", "temperature", "darvaza",
-            "surface-temperature", "active-fire", "vegetation-ndvi", "surface-moisture",
-            "surface-reflectance", "radar-backscatter", "land-cover", "terrain-elevation", "crater-morphology"
+            "darvaza/surface-temperature", "darvaza/active-fire", "darvaza/vegetation-ndvi", "darvaza/surface-moisture",
+            "darvaza/surface-reflectance", "darvaza/radar-backscatter", "darvaza/land-cover", "darvaza/terrain-elevation", "darvaza/crater-morphology"
         ],
         "darvaza_submodules": darvaza_submodules,
         "modules": {
