@@ -337,8 +337,42 @@ def main() -> int:
     source.update({
         "status": "healthy", "last_checked": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "last_successful_acquisition": max(x["after_acquired_at"] for x in pairs),
-        "scene_count": len(granules), "native_resolution_m": 100,
+        "scene_count": len({scene for pair in pairs for scene in (pair["before_scene_id"], pair["after_scene_id"])}),
+        "native_resolution_m": 100,
     })
+    published_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    existing_observations = {row.get("id") for row in manifest.get("observations", [])}
+    for pair in pairs:
+        for side in ("before", "after"):
+            scene_id = pair[f"{side}_scene_id"]
+            observation_id = "icesat2-atl08-" + re.sub(r"[^A-Za-z0-9_.-]", "-", scene_id)
+            if observation_id in existing_observations:
+                continue
+            manifest.setdefault("observations", []).append({
+                "id": observation_id, "source_id": "icesat-2-atl08",
+                "scene_id": scene_id, "acquired_at": pair[f"{side}_acquired_at"],
+                "processed_at": published_at, "processing_version": "icesat2-atl08-repeat-track/1.0",
+                "cloud_cover_pct": None, "valid_pixel_pct": None, "crs": "EPSG:4326",
+                "resolution_m": 100,
+                "quality_flags": ["terrain_photons>=5", "height_uncertainty<=2m",
+                                  "same_RGT_same_beam_spatial_match"],
+                "assets": [{
+                    "id": pair["id"] + "-matched-segments",
+                    "href": pair["assets"]["matched_segments"],
+                    "title": "Matched ICESat-2 ATL08 terrain segments",
+                    "media_type": "application/geo+json", "role": "change",
+                }],
+                "provenance": {
+                    "pipeline_repository": "https://github.com/Emir731/Darvaza-Pipeline",
+                    "commit_sha": os.getenv("GITHUB_SHA", ""),
+                    "run_id": os.getenv("GITHUB_RUN_ID", ""),
+                    "processing_version": "icesat2-atl08-repeat-track/1.0",
+                    "input_scene_ids": [scene_id],
+                    "software": ["Python", "h5py", "NumPy", "SciPy", "Matplotlib"],
+                    "published_at": published_at,
+                },
+            })
+            existing_observations.add(observation_id)
     args.manifest.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps({
         "source": "icesat-2-atl08", "granules_found": len(granules),
