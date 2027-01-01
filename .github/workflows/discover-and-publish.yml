@@ -15,13 +15,17 @@ on:
       - "geography/source-registry.json"
       - "scripts/validate_source_registry.py"
       - "tests/test_source_registry.py"
-      - "scripts/**"
-      - "tests/**"
+      - "scripts/discover_scenes.py"
+      - "scripts/analyze_firms.py"
+      - "scripts/build_validation_matrix.py"
+      - "scripts/validate_manifest.py"
+      - "scripts/merge_processing.py"
+      - "scripts/merge_change_products.py"
+      - "scripts/download_hf_dataset.py"
+      - "scripts/sync_huggingface_dataset.py"
       - "requirements.txt"
-      - ".github/workflows/discover-and-publish.yml"
-      - ".github/workflows/module-backups.yml"
-      # Workflow-only maintenance commits must not launch a new full archive.
-      # Use workflow_dispatch when discovery itself needs an intentional rerun.
+      # Workflow and processor maintenance commits do not launch a full archive.
+      # Use workflow_dispatch for an intentional discovery/processing rerun.
   workflow_dispatch:
     inputs:
       days_back:
