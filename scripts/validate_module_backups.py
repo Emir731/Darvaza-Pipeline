@@ -212,7 +212,6 @@ def main():
         if row.get("product") == "crater_morphology"
         and row.get("scientific_status") == "exploratory_candidates_not_verified"
         and row.get("change_method") == "experimental_candidate_consensus_difference"
-        and row.get("published_at")
     ]
     candidate_year_pairs = year_pair_count(candidate_history_rows)
     elevation_history = optional_load(ROOT / "topography-dem/historical-elevation-pairs-report.json")
