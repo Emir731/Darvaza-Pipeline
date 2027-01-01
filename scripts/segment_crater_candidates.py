@@ -280,7 +280,7 @@ def main():
             "Previously published historical candidate scenes are preserved and may still be used for dated exploratory comparisons.",
             "This outage report is not evidence that no Sentinel-2 scenes exist.",
             "No candidate is a verified crater boundary."]}
-        (OUT/"segmentation-report.json").write_text(json.dumps(report,indent=2)+"\\n")
+        (OUT/"segmentation-report.json").write_text(json.dumps(report,indent=2)+"\n")
         print("SENTINEL-2 DISCOVERY UNAVAILABLE: preserved historical archive; downstream historical comparisons may continue.")
         return
     discovered=sorted(discovered_items,key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
@@ -309,9 +309,13 @@ def main():
     if not items:
         report={"generated_at":end.isoformat(),"collection":"sentinel-2-l2a","aoi":CFG["name"],
           "method":"Sentinel-2 L2A spectral feature threshold ensemble; connected components constrained to a central search zone",
-          "processed_count":0,"failed_count":0,"results":[],"failures":[],
+          "processing_version":SEGMENTATION_VERSION,"processed_count":0,"failed_count":0,
+          "quality_rejected_count":0,"results":[],"failures[],
+          "discovery_status":"success_no_unprocessed_scenes",
           "scientific_status":"exploratory_candidates_not_verified",
-          "limitations":["No unprocessed Sentinel-2 L2A scenes were found in the requested lookback window."]}
+          "limitations":["STAC discovery succeeded, but no unprocessed Sentinel-2 L2A scenes were found in the requested lookback window.",
+            "Previously published historical candidate scenes remain available for temporal comparisons.",
+            "No candidate is a verified crater boundary."]}
         (OUT/"segmentation-report.json").write_text(json.dumps(report,indent=2)+"\n")
         print("NO NEW SENTINEL-2 SCENES: candidate masks already exist for this lookback window.")
         return
