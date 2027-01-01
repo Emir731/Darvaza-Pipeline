@@ -24,6 +24,7 @@ on:
       - "scripts/download_hf_dataset.py"
       - "scripts/sync_huggingface_dataset.py"
       - "scripts/segment_crater_candidates.py"
+      - "scripts/process_darvaza_raster_pairs.py"
       - ".github/workflows/discover-and-publish.yml"
       - "requirements.txt"
       # A deliberate [full-archive] commit marker enables the historical backfill.
