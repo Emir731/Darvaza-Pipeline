@@ -10,7 +10,7 @@ REQUIRED_SOURCE = {"id", "name", "provider", "instrument", "product_family", "se
 REQUIRED_OBSERVATION = {"id", "source_id", "scene_id", "acquired_at", "processed_at", "processing_version", "cloud_cover_pct", "valid_pixel_pct", "crs", "resolution_m", "quality_flags", "assets", "provenance"}
 REQUIRED_PROVENANCE = {"pipeline_repository", "commit_sha", "run_id", "processing_version", "input_scene_ids", "software", "published_at"}
 VALID_STATUSES = {"not_connected", "pending", "healthy", "degraded", "failing"}
-VALID_SENSING = {"optical", "sar", "thermal", "optical_thermal"}
+VALID_SENSING = {"optical", "sar", "thermal", "optical_thermal", "laser_altimetry"}
 VALID_ASSET_ROLES = {"thumbnail", "preview", "cog", "mask", "change", "metadata"}
 
 def require_iso(value, label, nullable=False):
