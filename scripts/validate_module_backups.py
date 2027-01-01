@@ -33,6 +33,20 @@ def year_pair_count(rows):
                 count += 1
     return count
 
+def has_static_dem_comparison(report):
+    """Require a real common-pixel comparison between independently sourced static DEMs."""
+    valid = []
+    for row in report.get("backups", []):
+        comparison = row.get("comparison", {})
+        if (
+            row.get("status") == "downloaded_and_processed"
+            and comparison.get("status") == "comparison_only_vertical_datum_and_surface_semantics_must_be_reviewed"
+            and comparison.get("overlap_pixels", 0) >= 100
+        ):
+            valid.append(row)
+    return bool(valid)
+
+
 def cog(path):
     p = Path(path)
     if not p.is_file() or p.stat().st_size < 1000:
@@ -186,8 +200,11 @@ def main():
         any(x.get("role") == "primary" and x.get("status") == "downloaded_processed" for x in land_sources)
         and any(x.get("role") == "backup" and x.get("status") == "downloaded_processed" for x in land_sources)
     )
-    terrain_ok = elevation_primary_ok and len(backups) >= 2 and all(
-        x.get("status") == "downloaded_and_processed" for x in backups
+    terrain_ok = (
+        elevation_primary_ok
+        and len(backups) >= 2
+        and all(x.get("status") == "downloaded_and_processed" for x in backups)
+        and has_static_dem_comparison(elevation)
     )
     # A scene archive is not a year-to-year comparison. These five Darvaza
     # streams are mandatory acceptance gates and require at least one published,
@@ -216,11 +233,14 @@ def main():
     candidate_year_pairs = year_pair_count(candidate_history_rows)
     elevation_history = optional_load(ROOT / "topography-dem/historical-elevation-pairs-report.json")
     elevation_year_pairs = year_pair_count(elevation_history.get("pairs", []))
+    # Only streams with scientifically valid dated observations are temporal
+    # acceptance gates. Copernicus DEM, NASADEM and ALOS are static products;
+    # their valid comparison is cross-source DEM consistency, not year-to-year
+    # terrain change. Do not manufacture temporal pairs from static surfaces.
     required_year_pairs = {
         "surface-reflectance": reflectance_year_pairs,
         "radar-backscatter": radar_year_pairs,
         "land-cover": landcover_year_pairs,
-        "terrain-elevation": elevation_year_pairs,
         "crater-morphology": candidate_year_pairs,
     }
     for module_id, count in required_year_pairs.items():
@@ -235,7 +255,14 @@ def main():
         "surface-reflectance": {"status": "processed_review_pending" if surface_reflectance_ok and reflectance_year_pairs >= 1 else "unresolved", "published_year_pairs": reflectance_year_pairs, "source": "Sentinel-2 L2A / Landsat C2 L2", "report": "darvaza/landsat/processing-report.json"},
         "radar-backscatter": {"status": "processed_review_pending" if radar_ok and radar_year_pairs >= 1 else "unresolved", "published_year_pairs": radar_year_pairs, "source": "Sentinel-1 RTC", "report": "darvaza/sentinel1/sentinel1-rtc-report.json"},
         "land-cover": {"status": "processed_review_pending" if land_cover_ok and landcover_year_pairs >= 1 else "unresolved", "published_year_pairs": landcover_year_pairs, "source": "ESA WorldCover / IO LULC", "report": "land-cover/report.json"},
-        "terrain-elevation": {"status": "processed_review_pending" if terrain_ok and elevation_year_pairs >= 1 else "unresolved", "published_year_pairs": elevation_year_pairs, "source": "Copernicus DEM / NASADEM / ALOS", "report": "topography-dem/report.json"},
+        "terrain-elevation": {
+            "status": "processed_review_pending" if terrain_ok else "unresolved",
+            "comparison_type": "static_cross_source_dem_consistency",
+            "temporal_change_status": "not_available_static_dem_sources",
+            "published_year_pairs": elevation_year_pairs,
+            "source": "Copernicus DEM / NASADEM / ALOS",
+            "report": "topography-dem/report.json",
+        },
         "crater-morphology": {"status": "exploratory_candidates_not_verified" if morphology_ok and candidate_year_pairs >= 1 else "unresolved", "published_year_pairs": candidate_year_pairs, "source": "Sentinel-2 L2A candidate segmentation", "manifest_field": "time_series.crater_segmentation"},
     }
     for module_id, row in darvaza_submodules.items():
@@ -376,6 +403,7 @@ def main():
             "HydroRIVERS and OSM use different network inclusion rules; comparison is structural, not discharge validation.",
             "Land-cover class legends differ; agreement is a broad crosswalk screening metric, not a formal accuracy assessment.",
             "DEM products may use different vertical datums and DSM/DTM semantics; pairwise differences are not ground-truth accuracy.",
+            "Copernicus DEM, NASADEM and ALOS are static elevation products; no year-to-year terrain change is claimed without dated repeat elevation observations.",
             "Geology fault compilations have different scales and source lineage; missing mapped traces do not prove absence of faults.",
             "JRC monthly surface-water classification is not a groundwater-depth or long-term occurrence substitute.",
             "All successful processing remains review-pending; no ground-truth accuracy claim is made.",

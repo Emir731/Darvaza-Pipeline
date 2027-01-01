@@ -9,9 +9,41 @@ from pathlib import Path
 from scripts.analyze_firms import _make_fire_pairs
 from scripts.publish_darvaza_raster_pairs import publish
 from scripts.process_darvaza_raster_pairs import matched_sentinel1_year_pairs
+from scripts.validate_module_backups import has_static_dem_comparison
 
 
 class DarvazaPairPreviewTests(unittest.TestCase):
+    def test_static_dem_comparison_is_valid_temporal_elevation_fallback(self):
+        report = {
+            "backups": [{
+                "status": "downloaded_and_processed",
+                "comparison": {
+                    "status": "comparison_only_vertical_datum_and_surface_semantics_must_be_reviewed",
+                    "overlap_pixels": 1200,
+                },
+            }],
+        }
+        self.assertTrue(has_static_dem_comparison(report))
+
+    def test_static_dem_comparison_rejects_insufficient_or_unreviewable_overlap(self):
+        too_small = {
+            "backups": [{
+                "status": "downloaded_and_processed",
+                "comparison": {
+                    "status": "comparison_only_vertical_datum_and_surface_semantics_must_be_reviewed",
+                    "overlap_pixels": 99,
+                },
+            }],
+        }
+        wrong_semantics = {
+            "backups": [{
+                "status": "downloaded_and_processed",
+                "comparison": {"status": "not_comparable", "overlap_pixels": 500},
+            }],
+        }
+        self.assertFalse(has_static_dem_comparison(too_small))
+        self.assertFalse(has_static_dem_comparison(wrong_semantics))
+
     def test_sentinel1_year_matcher_handles_repeat_orbit_calendar_drift(self):
         scenes = [
             {"scene_id": "s1-2020", "acquired_at": "2020-02-20T02:10:00Z"},
