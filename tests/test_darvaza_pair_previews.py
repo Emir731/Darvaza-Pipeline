@@ -8,9 +8,29 @@ from pathlib import Path
 
 from scripts.analyze_firms import _make_fire_pairs
 from scripts.publish_darvaza_raster_pairs import publish
+from scripts.process_darvaza_raster_pairs import matched_sentinel1_year_pairs
 
 
 class DarvazaPairPreviewTests(unittest.TestCase):
+    def test_sentinel1_year_matcher_handles_repeat_orbit_calendar_drift(self):
+        scenes = [
+            {"scene_id": "s1-2020", "acquired_at": "2020-02-20T02:10:00Z"},
+            {"scene_id": "s1-2021", "acquired_at": "2021-02-18T02:12:00Z"},
+            {"scene_id": "s1-2022", "acquired_at": "2022-02-19T14:03:00Z"},
+        ]
+        pairs = matched_sentinel1_year_pairs(scenes)
+        self.assertEqual(
+            [(before["scene_id"], after["scene_id"]) for before, after in pairs],
+            [("s1-2020", "s1-2021")],
+        )
+
+    def test_sentinel1_year_matcher_rejects_different_season_and_time(self):
+        scenes = [
+            {"scene_id": "s1-2020", "acquired_at": "2020-02-20T02:10:00Z"},
+            {"scene_id": "s1-2021", "acquired_at": "2021-07-20T14:10:00Z"},
+        ]
+        self.assertEqual(matched_sentinel1_year_pairs(scenes), [])
+
     def test_publisher_handles_raster_triplets_and_delta_only_context_pairs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
