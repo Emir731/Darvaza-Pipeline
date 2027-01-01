@@ -13,6 +13,23 @@ def load(path):
         raise RuntimeError(f"Required report missing: {p}")
     return json.loads(p.read_text(encoding="utf-8"))
 
+def optional_load(path):
+    p = Path(path)
+    if not p.is_file():
+        return {}
+    return json.loads(p.read_text(encoding="utf-8"))
+
+def year_pair_count(rows):
+    count = 0
+    for row in rows or []:
+        before = str(row.get("before_date") or row.get("before_acquired_at") or "")
+        after = str(row.get("after_date") or row.get("after_acquired_at") or "")
+        if len(before) >= 4 and len(after) >= 4 and before[:4].isdigit() and after[:4].isdigit() and before[:4] != after[:4]:
+            files = row.get("files") or {}
+            if row.get("preview") and (files.get("delta") or row.get("cog") or row.get("delta_cog")):
+                count += 1
+    return count
+
 def cog(path):
     p = Path(path)
     if not p.is_file() or p.stat().st_size < 1000:
@@ -169,16 +186,45 @@ def main():
     terrain_ok = elevation_primary_ok and len(backups) >= 2 and all(
         x.get("status") == "downloaded_and_processed" for x in backups
     )
+    # A scene archive is not a year-to-year comparison. These five Darvaza
+    # streams are mandatory acceptance gates and require at least one published,
+    # same-variable, cross-year derived product with its source dates and asset.
+    raster_pairs = optional_load(ROOT / "darvaza/change/raster-pairs-report.json")
+    raster_pair_rows = raster_pairs.get("pairs", [])
+    reflectance_year_pairs = year_pair_count([
+        x for x in raster_pair_rows if str(x.get("product", "")).startswith("reflectance_")
+    ])
+    radar_year_pairs = year_pair_count([
+        x for x in raster_pair_rows
+        if x.get("source_id") == "sentinel-1-rtc" and x.get("product") in {"vv", "vh", "backscatter"}
+    ])
+    landcover_history = optional_load(ROOT / "darvaza/change/landcover-history-report.json")
+    landcover_year_pairs = year_pair_count(landcover_history.get("pairs", []))
+    candidate_history = optional_load(ROOT / "darvaza/crater-segmentation/temporal-pairs-report.json")
+    candidate_year_pairs = year_pair_count(candidate_history.get("pairs", []))
+    elevation_history = optional_load(ROOT / "topography-dem/historical-elevation-pairs-report.json")
+    elevation_year_pairs = year_pair_count(elevation_history.get("pairs", []))
+    required_year_pairs = {
+        "surface-reflectance": reflectance_year_pairs,
+        "radar-backscatter": radar_year_pairs,
+        "land-cover": landcover_year_pairs,
+        "terrain-elevation": elevation_year_pairs,
+        "crater-morphology": candidate_year_pairs,
+    }
+    for module_id, count in required_year_pairs.items():
+        if count < 1:
+            unresolved.append(f"darvaza:{module_id}: zero published cross-year comparison products; minimum required is 1")
+
     darvaza_submodules = {
         "surface-temperature": {"status": "processed_review_pending" if surface_temperature_ok else "unresolved", "source": "MODIS Terra/Aqua LST", "report": "temperature/report.json"},
         "active-fire": {"status": "processed_review_pending" if fire_ok else "unresolved", "source": "NASA FIRMS VIIRS/MODIS", "manifest_field": "observations[source_id=viirs-375m|modis-thermal].assets[*.csv]"},
         "vegetation-ndvi": {"status": "processed_review_pending" if vegetation_ndvi_ok else "unresolved", "source": "Sentinel-2 L2A or MODIS Terra/Aqua", "report": "darvaza/sentinel2/sentinel2-report.json"},
         "surface-moisture": {"status": "processed_review_pending" if moisture_ok else "unresolved", "source": "ECMWF ERA5-Land via Open-Meteo", "report": "darvaza/surface-moisture/report.json"},
-        "surface-reflectance": {"status": "processed_review_pending" if surface_reflectance_ok else "unresolved", "source": "Sentinel-2 L2A / Landsat C2 L2", "report": "darvaza/landsat/processing-report.json"},
-        "radar-backscatter": {"status": "processed_review_pending" if radar_ok else "unresolved", "source": "Sentinel-1 RTC", "report": "darvaza/sentinel1/sentinel1-rtc-report.json"},
-        "land-cover": {"status": "processed_review_pending" if land_cover_ok else "unresolved", "source": "ESA WorldCover / IO LULC", "report": "land-cover/report.json"},
-        "terrain-elevation": {"status": "processed_review_pending" if terrain_ok else "unresolved", "source": "Copernicus DEM / NASADEM / ALOS", "report": "topography-dem/report.json"},
-        "crater-morphology": {"status": "exploratory_candidates_not_verified" if morphology_ok else "unresolved", "source": "Sentinel-2 L2A candidate segmentation", "manifest_field": "time_series.crater_segmentation"},
+        "surface-reflectance": {"status": "processed_review_pending" if surface_reflectance_ok and reflectance_year_pairs >= 1 else "unresolved", "published_year_pairs": reflectance_year_pairs, "source": "Sentinel-2 L2A / Landsat C2 L2", "report": "darvaza/landsat/processing-report.json"},
+        "radar-backscatter": {"status": "processed_review_pending" if radar_ok and radar_year_pairs >= 1 else "unresolved", "published_year_pairs": radar_year_pairs, "source": "Sentinel-1 RTC", "report": "darvaza/sentinel1/sentinel1-rtc-report.json"},
+        "land-cover": {"status": "processed_review_pending" if land_cover_ok and landcover_year_pairs >= 1 else "unresolved", "published_year_pairs": landcover_year_pairs, "source": "ESA WorldCover / IO LULC", "report": "land-cover/report.json"},
+        "terrain-elevation": {"status": "processed_review_pending" if terrain_ok and elevation_year_pairs >= 1 else "unresolved", "published_year_pairs": elevation_year_pairs, "source": "Copernicus DEM / NASADEM / ALOS", "report": "topography-dem/report.json"},
+        "crater-morphology": {"status": "exploratory_candidates_not_verified" if morphology_ok and candidate_year_pairs >= 1 else "unresolved", "published_year_pairs": candidate_year_pairs, "source": "Sentinel-2 L2A candidate segmentation", "manifest_field": "time_series.crater_segmentation"},
     }
     for module_id, row in darvaza_submodules.items():
         if row["status"] in {"unresolved"}:
