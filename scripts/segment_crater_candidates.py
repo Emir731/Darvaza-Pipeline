@@ -252,9 +252,12 @@ def main():
                 "gateway timeout", "timed out", "connection reset",
                 "connection aborted", "remote end closed"
             ))
-            if not transient or attempt == 4:
+            if not transient:
                 raise
             last_error = exc
+            if attempt == 4:
+                print(f"Sentinel-2 STAC remained unavailable after 5 attempts: {exc}")
+                break
             delay = min(30, 3 * (2 ** attempt))
             print(f"Transient Sentinel-2 STAC error (attempt {attempt + 1}/5): {exc}; retrying in {delay}s")
             import time
@@ -263,7 +266,23 @@ def main():
             search = catalog.search(collections=["sentinel-2-l2a"],bbox=BBOX,datetime=f"{start.date()}/{end.date()}",
               query={"eo:cloud_cover":{"lt":CLOUD_MAX}},limit=500)
     if discovered_items is None:
-        raise RuntimeError(f"Sentinel-2 STAC discovery failed after retries: {last_error}")
+        # Preserve the canonical historical candidate archive and allow the
+        # downstream temporal-pair stage to work from already published scenes.
+        # This is NOT an empty-scene success: the outage is explicit in the report.
+        report={"generated_at":end.isoformat(),"collection":"sentinel-2-l2a","aoi":CFG["name"],
+          "method":"Sentinel-2 L2A spectral feature threshold ensemble; connected components constrained to a central search zone",
+          "processing_version":SEGMENTATION_VERSION,"processed_count":0,"failed_count":0,
+          "quality_rejected_count":0,"results":[],"failures":[],
+          "discovery_status":"temporarily_unavailable_after_retries",
+          "discovery_error":f"{type(last_error).__name__}: {str(last_error)[:500]}",
+          "scientific_status":"exploratory_candidates_not_verified",
+          "limitations":["Sentinel-2 STAC discovery was unavailable after five attempts; no new scenes were acquired in this run.",
+            "Previously published historical candidate scenes are preserved and may still be used for dated exploratory comparisons.",
+            "This outage report is not evidence that no Sentinel-2 scenes exist.",
+            "No candidate is a verified crater boundary."]}
+        (OUT/"segmentation-report.json").write_text(json.dumps(report,indent=2)+"\\n")
+        print("SENTINEL-2 DISCOVERY UNAVAILABLE: preserved historical archive; downstream historical comparisons may continue.")
+        return
     discovered=sorted(discovered_items,key=lambda x:x.datetime or datetime.min.replace(tzinfo=timezone.utc),reverse=True)
     existing = existing_processed_scene_ids("sentinel-2-l2a", "sentinel2-candidate/")
     # Also use the accumulated candidate-scene history as the authoritative
