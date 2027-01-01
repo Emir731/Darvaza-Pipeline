@@ -500,12 +500,23 @@
           "measurement_group": "elevation-model",
           "automatic_substitution": false,
           "integration_status": "candidate_not_yet_ingested_as_module_product"
+        },
+        {
+          "id": "ICESAT2_ATL08",
+          "name": "NASA ICESat-2 ATL08 terrain height",
+          "provider": "NASA NSIDC DAAC",
+          "resolution": "100 m along-track terrain segments; sparse repeat tracks, not a continuous raster",
+          "url": "https://nsidc.org/data/atl08",
+          "role": "backup",
+          "measurement_group": "elevation-model",
+          "automatic_substitution": false,
+          "integration_status": "pipeline_implemented_pending_first_success"
         }
       ],
-      "quality_gate": "Only count a DEM as downloaded and processed when at least one source tile was actually read and contributed valid national-grid pixels, coverage is at least 90%, and the output passes COG validation. A coverage value alone is not proof of successful source ingestion.",
-      "scientific_limitations": "NASADEM and ALOS are separate elevation products; vertical datums and DSM/DTM semantics are not assumed equivalent. Pairwise differences are screening diagnostics, not ground-truth accuracy.",
+      "quality_gate": "Only count a DEM as downloaded and processed when at least one source tile was actually read and contributed valid national-grid pixels, coverage is at least 90%, and the output passes COG validation. A coverage value alone is not proof of successful source ingestion. ICESat-2 ATL08 is an independent sparse along-track check only; compare repeated RGT/beam segments and preserve point sampling without interpolating a continuous DEM.",
+      "scientific_limitations": "NASADEM and ALOS are separate elevation products; vertical datums and DSM/DTM semantics are not assumed equivalent. Pairwise differences are screening diagnostics, not ground-truth accuracy. ICESat-2 ATL08 supplies sparse 100 m terrain segments, not a continuous crater-scale elevation surface; non-polar terrain estimates require cautious quality screening.",
       "context_sources": [],
-      "backup_policy": "Independent cross-check only; never silently substitute.",
+      "backup_policy": "Independent cross-check only; never silently substitute. ATL08 is a repeat-track altimetry cross-check only; do not mosaic its sparse points into a dense DEM.",
       "source_strategy": {
         "primary_source_id": "COPERNICUS_DEM_GLO30",
         "primary_source_class": "satellite_derived_elevation_product",
@@ -513,7 +524,8 @@
         "supporting_source_ids": [
           "NASADEM_HGT",
           "ALOS_AW3D30",
-          "FABDEM"
+          "FABDEM",
+          "ICESAT2_ATL08"
         ],
         "fusion_mode": "cross_sensor_validation_only",
         "fusion_gate": "Require source-tile ingestion, common-grid overlap, vertical-datum and DSM/DTM semantics review, plus COG QA before comparison.",
