@@ -18,7 +18,8 @@ ROOT=Path("build/module-backups/darvaza")
 OUT=ROOT/"change"
 MIN_GAP_DAYS=int(os.getenv("PAIR_MIN_GAP_DAYS","30"))
 MIN_VALID_PCT=float(os.getenv("PAIR_MIN_VALID_PCT","20"))
-MAX_PAIRS=int(os.getenv("PAIR_MAX_PAIRS","250"))\nMAX_PAIRS_PER_SENSOR=int(os.getenv("PAIR_MAX_PAIRS_PER_SENSOR","100"))
+MAX_PAIRS=int(os.getenv("PAIR_MAX_PAIRS","250"))
+MAX_PAIRS_PER_SENSOR=int(os.getenv("PAIR_MAX_PAIRS_PER_SENSOR","100"))
 
 def read(path):
     with rasterio.open(path) as ds:
@@ -335,7 +336,8 @@ def build():
                       "negative_change_pct":round(float((d[valid]<0).mean()*100),2),
                       "files":{"delta":cog.name},"preview":png.name,
                       "before_preview":before_png.name,"after_preview":after_png.name,
-                      "assets":{},"scientific_status":"exploratory_not_independently_validated"})\n                    sensor_pair_count+=1
+                      "assets":{},"scientific_status":"exploratory_not_independently_validated"})
+                    sensor_pair_count+=1
                 except Exception as exc:
                     skipped.append({"sensor":sensor,"product":product,"before":before["scene_id"],"after":after["scene_id"],"reason":f"{type(exc).__name__}: {str(exc)[:200]}"})
                 if len(pairs)>=MAX_PAIRS: break
