@@ -310,7 +310,7 @@ def main():
         report={"generated_at":end.isoformat(),"collection":"sentinel-2-l2a","aoi":CFG["name"],
           "method":"Sentinel-2 L2A spectral feature threshold ensemble; connected components constrained to a central search zone",
           "processing_version":SEGMENTATION_VERSION,"processed_count":0,"failed_count":0,
-          "quality_rejected_count":0,"results":[],"failures[],
+          "quality_rejected_count":0,"results":[],"failures":[],
           "discovery_status":"success_no_unprocessed_scenes",
           "scientific_status":"exploratory_candidates_not_verified",
           "limitations":["STAC discovery succeeded, but no unprocessed Sentinel-2 L2A scenes were found in the requested lookback window.",
